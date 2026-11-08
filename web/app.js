@@ -221,10 +221,16 @@
 
     var head = el('div', 't-head');
     var name = el('h3', 't-name');
+    var actions = el('div', 't-actions');
     var btn = el('button', 'btn small t-toggle');
     btn.type = 'button';
+    var removeBtn = el('button', 'btn small danger t-remove');
+    removeBtn.type = 'button';
+    removeBtn.textContent = 'Remover';
+    actions.appendChild(btn);
+    actions.appendChild(removeBtn);
     head.appendChild(name);
-    head.appendChild(btn);
+    head.appendChild(actions);
 
     var bar = el('div', 'bar');
     var fill = el('div', 'bar-fill');
@@ -232,9 +238,16 @@
 
     var meta = el('div', 't-meta');
     var pctEl = el('span', 't-pct');
+    var metaRight = el('span', 't-meta-right');
+    var seqEl = el('span', 'tag t-seq');
+    seqEl.textContent = 'sequencial';
+    seqEl.title = 'peças baixadas em ordem, do começo para o fim';
+    seqEl.hidden = true;
     var sizeEl = el('span', 'muted small');
+    metaRight.appendChild(seqEl);
+    metaRight.appendChild(sizeEl);
     meta.appendChild(pctEl);
-    meta.appendChild(sizeEl);
+    meta.appendChild(metaRight);
 
     var stats = el('div', 'stats');
     function stat(label) {
@@ -274,9 +287,13 @@
       root: root,
       name: name,
       toggle: btn,
+      remove: removeBtn,
+      error: null,
+      removing: false,
       paused: false,
       fill: fill,
       pct: pctEl,
+      seq: seqEl,
       size: sizeEl,
       down: downEl,
       up: upEl,
@@ -295,6 +312,10 @@
       togglePause(c);
     });
 
+    removeBtn.addEventListener('click', function () {
+      removeTorrent(c);
+    });
+
     cards[hash] = c;
     dom.list.appendChild(root);
     return c;
@@ -307,6 +328,7 @@
     c.paused = isPaused(t);
     c.toggle.textContent = c.paused ? 'Retomar' : 'Pausar';
     c.toggle.disabled = false;
+    c.seq.hidden = !t.sequentialDownload;
 
     var pct = clampPct((typeof t.percentDone === 'number' ? t.percentDone : 0) * 100);
     c.fill.style.width = pct.toFixed(1) + '%';
@@ -373,9 +395,7 @@
   }
 
   function fileRow(c, f, playable) {
-    var tag = playable ? 'button' : 'div';
-    var row = el(tag, 'file' + (playable ? ' file-playable' : ' file-static'));
-    if (playable) row.type = 'button';
+    var row = el('div', 'file' + (playable ? '' : ' file-static'));
 
     var top = el('div', 'file-top');
     var nameEl = el('span', 'file-name');
@@ -397,17 +417,22 @@
       sub.appendChild(tagEl);
     }
 
-    row.appendChild(top);
-    row.appendChild(sub);
-
     var entry = { el: row, pct: pctEl, index: f.index, file: f };
     c.rows.push(entry);
 
     if (playable) {
-      row.addEventListener('click', function () {
-        openPlayer(c.hash, f, String(f.name || ('arquivo ' + f.index)));
+      var playBtn = el('button', 'btn small primary file-play');
+      playBtn.type = 'button';
+      playBtn.textContent = '▶ Assistir';
+      playBtn.addEventListener('click', function () {
+        openPlayer(c.hash, entry.file,
+          String(entry.file.name || ('arquivo ' + entry.file.index)));
       });
+      top.appendChild(playBtn);
     }
+
+    row.appendChild(top);
+    row.appendChild(sub);
 
     return row;
   }
@@ -438,6 +463,65 @@
       .catch(function () { /* falha de rede: a próxima poll corrige a UI */ })
       .then(function () {
         return pollTorrents();
+      });
+  }
+
+  /* ------------------------------------------------------------- remover */
+
+  function showCardError(c, msg) {
+    if (!c.error) {
+      c.error = el('p', 'error small');
+      c.error.hidden = true;
+      c.root.insertBefore(c.error, c.root.children[1] || null);
+    }
+    c.error.textContent = msg || '';
+    c.error.hidden = !msg;
+    if (msg && !c.error.parentNode) {
+      c.root.insertBefore(c.error, c.root.children[1] || null);
+    }
+  }
+
+  function removeTorrent(c) {
+    if (c.removing) return;
+    var name = c.name.textContent || c.hash;
+    if (!window.confirm('Remover "' + name + '" e apagar os arquivos baixados do disco?')) {
+      return;
+    }
+
+    c.removing = true;
+    showCardError(c, '');
+    c.remove.disabled = true;
+    c.remove.textContent = 'Removendo…';
+
+    fetch('/api/torrents/' + hashUrl(c.hash), {
+      method: 'DELETE',
+      headers: { Accept: 'application/json' }
+    })
+      .then(function (res) {
+        return res.text().then(function (text) {
+          var data = null;
+          try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
+          if (!res.ok) {
+            var msg = data && data.error ? String(data.error)
+              : 'falha ao remover torrent (' + res.status + ')';
+            throw new Error(msg);
+          }
+          return data;
+        });
+      })
+      .then(function () {
+        if (state.open && state.open.hash === c.hash) closePlayer();
+        return pollTorrents();
+      })
+      .catch(function (err) {
+        var msg = err && err.message ? err.message : 'falha ao remover torrent.';
+        if (err instanceof TypeError) msg = 'não foi possível falar com o backend.';
+        showCardError(c, msg);
+      })
+      .then(function () {
+        c.removing = false;
+        c.remove.disabled = false;
+        c.remove.textContent = 'Remover';
       });
   }
 
@@ -614,6 +698,7 @@
     hls.on(Hls.Events.MANIFEST_PARSED, function () {
       if (token !== state.token) return;
       clearHint();
+      tryPlay();
     });
 
     hls.on(Hls.Events.FRAG_LOADED, function () {
@@ -623,6 +708,7 @@
 
     hls.loadSource(url);
     hls.attachMedia(dom.video);
+    tryPlay();
   }
 
   function scheduleRetry(token) {
@@ -645,12 +731,18 @@
     }, RETRY_MS);
   }
 
+  function tryPlay() {
+    var p = dom.video.play();
+    if (p && typeof p.catch === 'function') {
+      p.catch(function () { /* autoplay pode ser bloqueado */ });
+    }
+  }
+
   function startDirect(token) {
     if (token !== state.token || !state.open) return;
     dom.video.src = '/stream/' + hashUrl(state.open.hash) + '/' + state.open.index;
     try { dom.video.load(); } catch (e) { /* noop */ }
-    var p = dom.video.play();
-    if (p && typeof p.catch === 'function') p.catch(function () { /* autoplay pode ser bloqueado */ });
+    tryPlay();
   }
 
   function onBuffering() {

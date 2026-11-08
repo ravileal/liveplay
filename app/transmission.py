@@ -9,6 +9,7 @@ Implements the exact interface required by CONTRACT.md:
     .torrent(hash_str) -> dict
     .set_sequential(hash_str, on=True) -> None
     .pause(hash_str) / .resume(hash_str) -> None
+    .remove(hash_str, delete_data=True) -> None
 
 The classic 409 / X-Transmission-Session-Id handshake is handled transparently
 (one retry).  Torrent `files` and `fileStats` are merged by index into a single
@@ -40,6 +41,8 @@ TORRENT_FIELDS = [
     "pieceCount",
     "pieceSize",
     "pieces",
+    "sequentialDownload",
+    "sequential_download",
     "files",
     "fileStats",
 ]
@@ -193,6 +196,15 @@ class Transmission:
 
     def resume(self, hash_str: str) -> None:
         self.call("torrent-start", {"ids": [hash_str]})
+        # torrent-start does not preserve the per-torrent flag in every
+        # Transmission build, so re-assert it after starting.
+        self.set_sequential(hash_str, True)
+
+    def remove(self, hash_str: str, delete_data: bool = True) -> None:
+        self.call(
+            "torrent-remove",
+            {"ids": [hash_str], "delete-local-data": bool(delete_data)},
+        )
 
     # --------------------------------------------------------------- helpers
     @staticmethod

@@ -183,6 +183,15 @@ body {
   background: transparent;
 }
 
+.btn.danger {
+  background: transparent;
+  border-color: #663a3a;
+  color: #efa7a3;
+}
+
+.btn.danger:hover { background: #2a1b1b; }
+.btn.danger:active { background: #352020; }
+
 .btn.tab {
   border-radius: 8px;
   color: var(--muted);
@@ -259,6 +268,14 @@ body {
   overflow-wrap: anywhere;
 }
 
+.t-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .t-toggle { flex: 0 0 auto; }
 
 .bar {
@@ -287,6 +304,12 @@ body {
 .t-pct {
   font-variant-numeric: tabular-nums;
   color: var(--text);
+}
+
+.t-meta-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .stats {
@@ -371,39 +394,21 @@ body {
   display: block;
   width: 100%;
   text-align: left;
-  background: transparent;
-  border: 1px solid transparent;
+  background: #121517;
+  border: 1px solid #1f2429;
   border-radius: 7px;
   font: inherit;
   color: var(--text);
   padding: 7px 8px;
 }
 
-.file-playable {
-  cursor: pointer;
-  background: #121517;
-  border-color: #1f2429;
-}
-
-.file-playable:hover {
-  background: #1b2024;
-  border-color: #2b3238;
-}
-
-.file-playable:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-
 .file-static {
-  background: #121517;
-  border-color: #1f2429;
   opacity: 0.72;
 }
 
 .file-top {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 10px;
 }
 
@@ -421,6 +426,13 @@ body {
   font-size: 0.76rem;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+}
+
+.btn.file-play {
+  flex: 0 0 auto;
+  min-width: 0;
+  padding: 4px 9px;
+  font-size: 0.76rem;
 }
 
 .file-sub {

@@ -7,6 +7,9 @@ Lives at `/home/ravi/projects/torrent-play-poc`, completely outside `anime-track
 - Transmission 4.1.3 (lscr.io/linuxserver/transmission:latest) supports **per-torrent** `sequential_download`:
   `torrent-set {"ids":[1],"sequential_download":true}` → success, echoed back by `torrent-get`.
 - Session-level `session-set {"sequential_download":true}` also accepted.
+- `torrent-get` echoes the per-torrent flag back as **`sequential_download` (snake_case)** in 4.1.3, not
+  `sequentialDownload`. Verified with a raw `torrent-get`. The client therefore requests both spellings and the API
+  emits the camelCase `sequentialDownload`, preferring `sequential_download` when present.
 - `torrent-get` returns `pieces` as a **base64 bitfield** (1 bit per piece, MSB first), plus `pieceCount`, `pieceSize`.
 - `torrent-get` files entries carry `length`, `bytesCompleted`, `name`, `begin_piece`, `end_piece`.
   **There is no `offset` field** (comes back null in 4.1.3): compute a file's byte offset by cumulatively summing the
@@ -55,12 +58,20 @@ class Transmission:
     def torrent(self, hash_str: str) -> dict      # raise KeyError if absent
     def set_sequential(self, hash_str: str, on: bool = True) -> None
     def pause(self, hash_str: str) -> None
-    def resume(self, hash_str: str) -> None
+    def resume(self, hash_str: str) -> None          # torrent-start + set_sequential(True)
+    def remove(self, hash_str: str, delete_data: bool = True) -> None   # torrent-remove
 ```
 Fields requested by `torrents()`: `id, hashString, name, percentDone, rateDownload, rateUpload, eta, status,
-sizeWhenDone, leftUntilDone, peersConnected, downloadDir, pieceCount, pieceSize, pieces, files, fileStats`.
+sizeWhenDone, leftUntilDone, peersConnected, downloadDir, pieceCount, pieceSize, pieces, sequentialDownload,
+sequential_download, files, fileStats`. Both `sequentialDownload` and `sequential_download` are requested because
+4.1.3 answers with the snake_case name; `_list_torrents` emits `sequentialDownload` as
+`bool(t.get("sequential_download", t.get("sequentialDownload", False)))`.
 `files` must be merged with `fileStats` into: `{index, name, length, bytesCompleted, wanted, offset, begin_piece, end_piece}`.
 After `add_magnet`, if metadata is not yet available (`files` empty), poll `torrent-get` up to 60 s for it.
+
+Sequential download is enforced on every path: `add_magnet` sets it per torrent, `resume` re-asserts it after
+`torrent-start`, and `main()` sets `session-set {"sequential_download": true}` as a best-effort session default at
+startup (a failure only logs a warning). `remove` also deletes local data by default.
 
 ## StreamEngine — `app/stream.py`
 Standard library only, `ffmpeg` binary available in the image. Exact public interface:
@@ -96,8 +107,9 @@ Rules:
 | GET | `/static/{file}` | serve `web/{file}` (js/css) |
 | GET | `/api/health` | `{"ok":true}` (also used by healthcheck) |
 | POST | `/api/torrents` | body `{"magnet":"..."}` → `{"hash","id","name"}`; 400 on bad input |
-| GET | `/api/torrents` | `{"torrents":[{hash,id,name,percentDone,rateDownload,rateUpload,eta,status,sizeWhenDone,leftUntilDone,peersConnected,files:[...]}]}` |
+| GET | `/api/torrents` | `{"torrents":[{hash,id,name,percentDone,rateDownload,rateUpload,eta,status,sizeWhenDone,leftUntilDone,peersConnected,sequentialDownload,files:[...]}]}` |
 | POST | `/api/torrents/{hash}/pause` \| `/resume` | `{"ok":true}` |
+| DELETE | `/api/torrents/{hash}` | no body; stops its HLS remuxers, `torrent-remove` with `delete-local-data`, drops `{hash}_*` from `HLS_DIR` → `{"ok":true,"deleted":true}`; 404 if unknown |
 | GET | `/api/torrents/{hash}/pieces` | `{"pieceCount","pieceSize","bitfield"}` (base64) for the buffer map |
 | GET | `/stream/{hash}/{index}` | raw bytes; honours `Range` (`bytes=a-b`, `bytes=a-`) → 206 + `Content-Range`, else 200; `Content-Length` = full file length; blocks until bytes exist |
 | GET | `/hls/{hash}/{index}/index.m3u8` | playlist (`application/vnd.apple.mpegurl`, `Cache-Control: no-store`), starts ffmpeg |
@@ -107,9 +119,17 @@ Errors as JSON `{"error":"..."}` with proper status. CORS `*` on `/api/*`.
 ## Front — `web/`
 Single page, no build step, no framework. hls.js from `https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js`.
 - magnet input + “Adicionar” (POST /api/torrents), Enter also submits, error shown inline.
-- torrent cards: name, progress %, ↓/↑ speed, peers, ETA, pause/resume; poll `/api/torrents` every 1.5 s.
-- file list per torrent (video files first): name, size, per-file progress; click → player.
-- player panel: `<video controls autoplay muted>`; mode toggle **HLS** (default) / **Direto**; retry button;
+- torrent cards: name, progress %, ↓/↑ speed, peers, ETA, Pausar/Retomar, Remover; poll `/api/torrents` every 1.5 s.
+- **Remover** (`btn small danger`) confirms with the torrent name, sends `DELETE /api/torrents/{hash}` (URL-encoded),
+  disables itself and reads `Removendo…` while the request runs; on success closes the player if it was showing
+  that torrent and re-polls, on failure shows the server message in an inline `<p class="error small">` in the card.
+- file list per torrent (video files first): name, size, per-file progress; rows are plain `div.file`, and each
+  video row carries an explicit `▶ Assistir` button (`btn small primary file-play`) that opens the player.
+  Non-video rows keep the `não reproduzível` tag and have no button.
+- a `span.tag` reading `sequencial` appears in the card meta while `sequentialDownload` is true
+  (`title="peças baixadas em ordem, do começo para o fim"`), hidden otherwise.
+- player panel: `<video controls autoplay playsinline>` (not muted); mode toggle **HLS** (default) / **Direto**;
+  retry button; `play()` is called after `loadSource`/`src` and on `MANIFEST_PARSED` (rejection ignored);
   on HLS error `NETWORK`/404 keep retrying every 2 s; show a “buffering” line while segments are not ready.
 - buffer map: 200 cells from `/api/torrents/{hash}/pieces`, refreshed every 2 s, green = downloaded.
 - PT-BR labels, dark UI, readable on mobile.

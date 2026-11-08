@@ -13,6 +13,7 @@ import logging
 import mimetypes
 import os
 import re
+import shutil
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote, urlsplit
@@ -118,7 +119,7 @@ class Handler(BaseHTTPRequestHandler):
     # ------------------------------------------------------------ responses
     def _cors_headers(self):
         self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Range")
         self.send_header("Access-Control-Expose-Headers", "Content-Range, Content-Length")
 
@@ -236,6 +237,26 @@ class Handler(BaseHTTPRequestHandler):
             sys.stderr.flush()
             return self._json(500, {"error": "internal error"})
 
+    # --------------------------------------------------------------- delete
+    def do_DELETE(self):
+        path = unquote(urlsplit(self.path).path)
+        try:
+            m = re.fullmatch(r"/api/torrents/(%s)" % HASH_RE, path)
+            if not m:
+                return self._json(404, {"error": "not found"})
+            return self._delete_torrent(m.group(1))
+        except KeyError:
+            return self._json(404, {"error": "torrent not found"})
+        except TransmissionError as exc:
+            return self._json(502, {"error": str(exc)})
+        except (BrokenPipeError, ConnectionResetError):
+            return
+        except Exception as exc:
+            sys.stderr.write("error on %s: %s: %s\n"
+                             % (path, type(exc).__name__, exc))
+            sys.stderr.flush()
+            return self._json(500, {"error": "internal error"})
+
     # --------------------------------------------------------------- static
     def _serve_static(self, name: str):
         if (not name or "/" in name or "\\" in name
@@ -294,9 +315,42 @@ class Handler(BaseHTTPRequestHandler):
                 "sizeWhenDone": t.get("sizeWhenDone", 0),
                 "leftUntilDone": t.get("leftUntilDone", 0),
                 "peersConnected": t.get("peersConnected", 0),
+                "sequentialDownload": bool(t.get("sequential_download", t.get("sequentialDownload", False))),
                 "files": t.get("files", []),
             })
         self._json(200, {"torrents": out})
+
+    def _delete_torrent(self, hash_str: str):
+        t = RPC.torrent(hash_str)
+        for f in t.get("files") or []:
+            try:
+                ENGINE.stop_hls(hash_str, int(f.get("index", 0)))
+            except Exception:  # no remuxer running for this file
+                pass
+
+        RPC.remove(hash_str, delete_data=True)
+        self._remove_hls_files(hash_str, t.get("hashString") or hash_str)
+        self._json(200, {"ok": True, "deleted": True})
+
+    def _remove_hls_files(self, hash_str: str, resolved: str):
+        root = os.path.abspath(ENGINE.hls_dir)
+        prefixes = (str(hash_str) + "_", str(resolved) + "_")
+        try:
+            entries = list(os.scandir(root))
+        except OSError:
+            return
+        for entry in entries:
+            if not entry.name.startswith(prefixes):
+                continue
+            try:
+                if entry.is_dir(follow_symlinks=False):
+                    shutil.rmtree(entry.path)
+                else:
+                    os.unlink(entry.path)
+            except OSError as exc:
+                sys.stderr.write("could not remove %s: %s\n"
+                                 % (entry.path, exc))
+                sys.stderr.flush()
 
     def _pieces(self, hash_str: str):
         try:
@@ -442,6 +496,14 @@ def main():
         os.environ.get("TRANSMISSION_PASS", ""),
     )
     ENGINE = StreamEngine(RPC, DOWNLOAD_DIR, HLS_DIR, SELF_URL)
+
+    # Best effort: make sequential download the session default as well, so
+    # torrents added outside this app still download from the start.
+    try:
+        RPC.call("session-set", {"sequential_download": True})
+    except TransmissionError as exc:
+        logging.getLogger("torrent-play").warning(
+            "could not enable sequential download by default: %s", exc)
 
     httpd = Server(("0.0.0.0", LISTEN_PORT), Handler)
     sys.stderr.write("listening on 0.0.0.0:%d (web=%s, downloads=%s)\n"
