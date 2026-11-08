@@ -77,9 +77,11 @@ docker exec torrent-play-transmission transmission-remote --session-info | grep 
 
 ## Limites conhecidos
 
-- **Vídeo continua em stream copy**: H.264 toca em qualquer navegador; HEVC/AV1 dependem do navegador e do
-  hardware (Chrome no Linux normalmente não toca HEVC) — para esses casos seria preciso transcodificar o
-  vídeo, o que está fora do escopo do PoC.
+- **Vídeo é copiado ou recodificado conforme o codec**: H.264 8-bit 4:2:0 continua em stream copy
+  (`-c:v copy`), sem perda de qualidade e com CPU desprezível; HEVC, AV1 e Hi10P/4:2:2/4:4:4 são
+  recodificados automaticamente para H.264 8-bit (`libx264 veryfast`, CRF 21), com custo de CPU
+  proporcional ao tamanho do arquivo. `HLS_VIDEO_TRANSCODE=off` desliga a recodificação e
+  `force` recodifica sempre.
 - **Áudio é sempre recodificado para AAC estéreo 160k**, então AC3, DTS, FLAC e MP3 tocam em qualquer
   navegador. O custo é CPU baixo (só o áudio), mas não é bit-exact.
 - **MP4 sem faststart** (`moov` depois do `mdat`, como o Sintel.mp4) não tem nada decodificável até o fim
@@ -99,7 +101,7 @@ docker exec torrent-play-transmission transmission-remote --session-info | grep 
 bash test/smoke.sh
 ```
 
-Roda o fluxo E2E contra a stack já no ar: health → POST do magnet do Sintel → espera `percentDone > 2%` →
+Roda o fluxo E2E contra a stack já no ar: health → POST do magnet do Big Buck Bunny → espera `percentDone > 2%` →
 escolhe o maior vídeo → range de 1 MiB em `/stream` (espera 206) → playlist HLS com `#EXTINF` + primeiro
 segmento não vazio. Imprime uma tabela PASS/FAIL com o tempo e o `percentDone` de cada passo e sai com
 código ≠ 0 em caso de falha. `BASE_URL` e `MAGNET` podem ser sobrescritos por variável de ambiente.

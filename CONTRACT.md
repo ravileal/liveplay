@@ -44,7 +44,8 @@ torrent-play-poc/
 - `app` — built from `app/Dockerfile`, container name `torrent-play-app`, publishes `8099:8080`.
   Volumes `./data/downloads:/downloads` (**same path inside both containers**), `./data/hls:/tmp/hls`.
   Env: `TRANSMISSION_URL=http://transmission:9091/transmission/rpc`, `DOWNLOAD_DIR=/downloads`,
-  `SELF_URL=http://127.0.0.1:8080`, `HLS_DIR=/tmp/hls`, `LISTEN_PORT=8080`.
+  `SELF_URL=http://127.0.0.1:8080`, `HLS_DIR=/tmp/hls`, `LISTEN_PORT=8080`,
+  `HLS_VIDEO_TRANSCODE=auto`.
   `depends_on: transmission` + healthcheck on `/api/health`.
 
 ## Transmission RPC client — `app/transmission.py`
@@ -91,14 +92,26 @@ Rules:
   piece `p` is done iff bit `p` set. Poll every 250 ms, back off to 1 s after 10 s, raise `TimeoutError` at `timeout`.
 - `read_available` returns whatever is on disk up to the first not-yet-downloaded piece boundary (never blocks).
 - `stream_chunks` yields 256 KiB chunks, blocking per chunk via `wait_for_bytes`; stops at file end (`length` from metadata).
-- HLS: `ffmpeg -hide_banner -loglevel warning -nostdin -i {self_url}/stream/{hash}/{index}
-  -map 0:v:0 -map 0:a:0? -c:v copy -c:a aac -ac 2 -b:a 160k -f hls -hls_time 4 -hls_playlist_type event
+- HLS: one ffmpeg per (hash, index):
+  `ffmpeg -hide_banner -loglevel warning -nostdin -i {self_url}/stream/{hash}/{index}
+  -map 0:v:0 -map 0:a:0? <video> -c:a aac -ac 2 -b:a 160k -f hls -hls_time 4 -hls_playlist_type event
   -hls_list_size 0 -hls_segment_type fmp4 -hls_fmp4_init_filename init.mp4
-  -hls_segment_filename {hls_dir}/{hash}_{index}/seg%05d.m4s {hls_dir}/{hash}_{index}/index.m3u8`
-  One process per (hash, index), guarded by a lock; auto-killed after 600 s without a request.
-  A dead remuxer is retried with capped backoff (3 s → 30 s) while the file is incomplete — never disabled.
-  Audio is transcoded because MSE rejects MP3/AC3 inside fMP4 (`isTypeSupported('video/mp4;codecs="avc1.640028,mp3"')`
-  is false in Chrome); video stays a stream copy.
+  -hls_segment_filename {hls_dir}/{hash}_{index}/seg%05d.m4s {hls_dir}/{hash}_{index}/index.m3u8`,
+  where `<video>` is `-c:v copy` when the probed video codec is browser-playable (`h264` 8-bit 4:2:0,
+  `vp8`, `vp9`, `av1`) and
+  `-c:v libx264 -preset veryfast -crf 21 -pix_fmt yuv420p -profile:v high -level 5.1
+  -force_key_frames expr:gte(t,n_forced*4)` otherwise (keyframes on 4 s boundaries keep segments 4 s
+  and seekable). The transcode branch also passes `-re` on the input (before `-i`), so encoding is
+  paced to realtime; stream copy stays unpaced. This keeps CPU bounded to roughly one core instead
+  of pinning the host. The decision comes from `ffprobe -select_streams v:0 -show_entries
+  stream=codec_name,pix_fmt` on the local partial file with an 8 s timeout; any probe failure falls back
+  to stream copy. HEVC must be transcoded because Chrome on Linux has no HEVC decoder: a remux would
+  load the playlist but leave the player black. One process per (hash, index), guarded by a lock;
+  auto-killed after 600 s without a request. A dead remuxer is retried with capped backoff (3 s → 30 s)
+  while the file is incomplete — never disabled. Audio is always transcoded because MSE rejects
+  MP3/AC3 inside fMP4 (`isTypeSupported('video/mp4;codecs="avc1.640028,mp3"')` is false in Chrome).
+  Env: `HLS_VIDEO_TRANSCODE` (`auto`|`off`|`force`, default `auto`), `HLS_PROBE_TIMEOUT` (seconds,
+  default `8`), `HLS_TRANSCODE_PRESET` (default `veryfast`), `HLS_TRANSCODE_CRF` (default `21`).
 
 ## HTTP API — `app/main.py` (ThreadingHTTPServer, stdlib only)
 | Method | Path | Behaviour |
@@ -130,7 +143,8 @@ Single page, no build step, no framework. hls.js from `https://cdn.jsdelivr.net/
   (`title="peças baixadas em ordem, do começo para o fim"`), hidden otherwise.
 - player panel: `<video controls autoplay playsinline>` (not muted); mode toggle **HLS** (default) / **Direto**;
   retry button; `play()` is called after `loadSource`/`src` and on `MANIFEST_PARSED` (rejection ignored);
-  on HLS error `NETWORK`/404 keep retrying every 2 s; show a “buffering” line while segments are not ready.
+  on HLS error `NETWORK`/404 keep retrying every 2 s; hls.js is created with `startPosition: 0` so playback
+  always begins at 0 even when the event playlist is already long; show a “buffering” line while segments are not ready.
 - buffer map: 200 cells from `/api/torrents/{hash}/pieces`, refreshed every 2 s, green = downloaded.
 - PT-BR labels, dark UI, readable on mobile.
 

@@ -39,6 +39,19 @@ HLS_TERM_GRACE = 3.0
 REAPER_INTERVAL = 5.0
 HLS_RESTART_BACKOFF = (3.0, 6.0, 12.0, 24.0, 30.0)
 
+# --- video policy ----------------------------------------------------------
+# auto: stream copy when the browser can decode the source, else transcode to
+# H.264. off: always stream copy (old behaviour). force: always transcode.
+HLS_VIDEO_MODE = os.environ.get("HLS_VIDEO_TRANSCODE", "auto").strip().lower()
+HLS_PROBE_TIMEOUT = float(os.environ.get("HLS_PROBE_TIMEOUT", "8"))
+TRANSCODE_PRESET = os.environ.get("HLS_TRANSCODE_PRESET", "veryfast")
+TRANSCODE_CRF = os.environ.get("HLS_TRANSCODE_CRF", "21")
+# Codecs MSE plays in Chrome/Firefox on Linux. HEVC is deliberately absent:
+# Chrome on Linux has no decoder, so a remux would produce a silent black player.
+BROWSER_VIDEO_CODECS = {"h264", "vp8", "vp9", "av1"}
+# 8-bit 4:2:0 only; Hi10P/4:2:2/4:4:4 H.264 is not decodable in browsers.
+BROWSER_H264_PIX_FMTS = {"yuv420p", "yuvj420p"}
+
 # How long a blocking read waits for pieces before giving up.
 STREAM_WAIT_TIMEOUT = float(os.environ.get("STREAM_WAIT_TIMEOUT", "1800"))
 
@@ -70,6 +83,7 @@ class StreamEngine:
 
         self._lock = threading.RLock()
         self._hls: dict[tuple[str, int], _HlsProc] = {}
+        self._plans: dict[tuple[str, int], str] = {}
         self._reaper: threading.Thread | None = None
         self._stop = threading.Event()
 
@@ -456,23 +470,95 @@ class StreamEngine:
         except Exception:  # noqa: BLE001 - a probe must never fail the request
             return
 
+    def _video_plan(self, hash_str: str, file_index: int) -> str:
+        """Return ``"copy"`` or ``"transcode"`` for one video file.
+
+        Probes the local partial file with ``ffprobe`` once per (hash, index)
+        and caches only positive results, so a transient failure (metadata not
+        there yet, ffprobe error, timeout) retries on the next spawn. Any
+        failure falls back to ``"copy"``, which never breaks playback.
+        """
+        mode = HLS_VIDEO_MODE
+        if mode == "off":
+            return "copy"
+        if mode == "force":
+            return "transcode"
+        # Unrecognised values behave like "auto".
+        key = (str(hash_str).lower(), int(file_index))
+        cached = self._plans.get(key)
+        if cached is not None:
+            return cached
+        try:
+            torrent = self._torrent(hash_str)
+            entry = self._file_entry(torrent, file_index)
+            path = self._path_from_entry(entry, torrent, hash_str, file_index)
+            probe = subprocess.run(
+                [
+                    "ffprobe",
+                    "-v", "error",
+                    "-select_streams", "v:0",
+                    "-show_entries", "stream=codec_name,pix_fmt",
+                    "-of", "default=noprint_wrappers=1:nokey=1",
+                    path,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=HLS_PROBE_TIMEOUT,
+            )
+            lines = [line.strip() for line in (probe.stdout or "").splitlines() if line.strip()]
+            codec = lines[0].lower()          # empty output raises IndexError
+            pix_fmt = lines[1].lower() if len(lines) > 1 else ""
+        except Exception as exc:  # noqa: BLE001 - a probe must never break playback
+            log.debug("hls video probe failed for %s/%s: %s", hash_str, file_index, exc)
+            return "copy"
+        plan = "copy"
+        if codec not in BROWSER_VIDEO_CODECS:
+            plan = "transcode"
+        elif codec == "h264" and pix_fmt not in BROWSER_H264_PIX_FMTS:
+            plan = "transcode"
+        log.info("hls %s/%s: video %s/%s -> %s", hash_str, file_index, codec, pix_fmt, plan)
+        self._plans[key] = plan
+        return plan
+
     def _spawn_locked(self, hash_str: str, file_index: int, out_dir: str, restarts: int) -> _HlsProc:
         os.makedirs(out_dir, exist_ok=True)
         playlist = os.path.join(out_dir, "index.m3u8")
         log_path = os.path.join(out_dir, "ffmpeg.log")
-        # Video is a stream copy (no re-encode, no quality loss, cheap CPU), but
-        # audio is always transcoded to AAC stereo because browser MSE rejects
+        # Video is stream-copied when the browser can decode the source (H.264
+        # 8-bit 4:2:0, VP8/VP9, AV1), and otherwise re-encoded to H.264 8-bit:
+        # an HEVC/Hi10P remux would load a playlist but stay black in Chrome.
+        # Audio is always transcoded to AAC stereo because browser MSE rejects
         # MP3/AC3/DTS inside fragmented MP4, which would leave the player stuck
         # on the first segment.
+        plan = self._video_plan(hash_str, file_index)
+        if plan == "transcode":
+            video_args = [
+                "-c:v", "libx264",
+                "-preset", TRANSCODE_PRESET,
+                "-crf", TRANSCODE_CRF,
+                "-pix_fmt", "yuv420p",
+                "-profile:v", "high",
+                "-level", "5.1",
+                # Keyframes every 4 s line up with -hls_time 4, keeping segments
+                # at 4 s and independently seekable.
+                "-force_key_frames", "expr:gte(t,n_forced*4)",
+            ]
+        else:
+            video_args = ["-c:v", "copy"]
+        # Transcoding is paced to realtime with -re so a single viewer cannot
+        # saturate the host; stream copy stays unpaced because it costs almost
+        # nothing.
+        input_args = ["-re"] if plan == "transcode" else []
         cmd = [
             "ffmpeg",
             "-hide_banner",
             "-loglevel", "warning",
             "-nostdin",
+            *input_args,
             "-i", f"{self.self_url}/stream/{hash_str}/{file_index}",
             "-map", "0:v:0",
             "-map", "0:a:0?",
-            "-c:v", "copy",
+            *video_args,
             "-c:a", "aac",
             "-ac", "2",
             "-b:a", "160k",

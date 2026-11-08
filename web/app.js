@@ -683,6 +683,9 @@
     var hls = new Hls({
       enableWorker: true,
       lowLatencyMode: false,
+      // Always start at the beginning of the file: the playlist is a growing
+      // EVENT list, so hls.js would otherwise start at the live edge.
+      startPosition: 0,
       backBufferLength: 30,
       manifestLoadingTimeOut: 20000,
       fragLoadingTimeOut: 30000

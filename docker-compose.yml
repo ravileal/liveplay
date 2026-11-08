@@ -37,6 +37,7 @@ services:
       SELF_URL: http://127.0.0.1:8080
       HLS_DIR: /tmp/hls
       LISTEN_PORT: "8080"
+      HLS_VIDEO_TRANSCODE: "${HLS_VIDEO_TRANSCODE:-auto}"
     volumes:
       - ./data/downloads:/downloads
       - ./data/hls:/tmp/hls
