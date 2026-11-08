@@ -1,0 +1,132 @@
+# CONTRACT — torrent-play-poc
+
+Standalone PoC: paste a magnet → Transmission downloads → play the video **while it is still downloading**.
+Lives at `/home/ravi/projects/torrent-play-poc`, completely outside `anime-tracker`. No host automation: everything runs in `docker compose`.
+
+## Verified facts (do not re-litigate)
+- Transmission 4.1.3 (lscr.io/linuxserver/transmission:latest) supports **per-torrent** `sequential_download`:
+  `torrent-set {"ids":[1],"sequential_download":true}` → success, echoed back by `torrent-get`.
+- Session-level `session-set {"sequential_download":true}` also accepted.
+- `torrent-get` returns `pieces` as a **base64 bitfield** (1 bit per piece, MSB first), plus `pieceCount`, `pieceSize`.
+- `torrent-get` files entries carry `length`, `bytesCompleted`, `name`, `begin_piece`, `end_piece`.
+  **There is no `offset` field** (comes back null in 4.1.3): compute a file's byte offset by cumulatively summing the
+  `length` of the preceding files in the `files` array (torrent layout order).
+- Public legal test magnet (Sintel, CC-BY, ~129 MB, 49 peers): see `test/smoke.sh`.
+- Host: docker 29.7.2, compose 5.5.0. Host ports 8099 (app) and 9099 (transmission RPC, debugging) are FREE.
+
+## Layout (fixed)
+```
+torrent-play-poc/
+  CONTRACT.md
+  docker-compose.yml
+  README.md
+  app/
+    Dockerfile
+    main.py            # HTTP server + routing + static files
+    transmission.py    # Transmission RPC client
+    stream.py          # StreamEngine: piece-aware blocking reader + HLS remux manager
+  web/
+    index.html
+    app.js
+    style.css
+  test/
+    smoke.sh
+```
+
+## Services
+- `transmission` — `lscr.io/linuxserver/transmission:latest`, container name `torrent-play-transmission`.
+  No auth (internal network only). Volumes `./data/transmission:/config`, `./data/downloads:/downloads`.
+  Publish `9099:9091` for debugging. Peer port not published (default 51413 inside).
+  Env: `PUID=1000 PGID=1000 TZ=America/Sao_Paulo`.
+- `app` — built from `app/Dockerfile`, container name `torrent-play-app`, publishes `8099:8080`.
+  Volumes `./data/downloads:/downloads` (**same path inside both containers**), `./data/hls:/tmp/hls`.
+  Env: `TRANSMISSION_URL=http://transmission:9091/transmission/rpc`, `DOWNLOAD_DIR=/downloads`,
+  `SELF_URL=http://127.0.0.1:8080`, `HLS_DIR=/tmp/hls`, `LISTEN_PORT=8080`.
+  `depends_on: transmission` + healthcheck on `/api/health`.
+
+## Transmission RPC client — `app/transmission.py`
+Standard library only. Class `Transmission`:
+```python
+class Transmission:
+    def __init__(self, url: str, user: str = "", password: str = ""): ...
+    def call(self, method: str, arguments: dict | None = None) -> dict:   # handles 409 session-id, retries once
+    def add_magnet(self, magnet: str) -> dict     # torrent-add + torrent-set sequential_download=True; returns torrent dict
+    def torrents(self) -> list[dict]              # rich fields, see below
+    def torrent(self, hash_str: str) -> dict      # raise KeyError if absent
+    def set_sequential(self, hash_str: str, on: bool = True) -> None
+    def pause(self, hash_str: str) -> None
+    def resume(self, hash_str: str) -> None
+```
+Fields requested by `torrents()`: `id, hashString, name, percentDone, rateDownload, rateUpload, eta, status,
+sizeWhenDone, leftUntilDone, peersConnected, downloadDir, pieceCount, pieceSize, pieces, files, fileStats`.
+`files` must be merged with `fileStats` into: `{index, name, length, bytesCompleted, wanted, offset, begin_piece, end_piece}`.
+After `add_magnet`, if metadata is not yet available (`files` empty), poll `torrent-get` up to 60 s for it.
+
+## StreamEngine — `app/stream.py`
+Standard library only, `ffmpeg` binary available in the image. Exact public interface:
+```python
+class StreamEngine:
+    def __init__(self, rpc: Transmission, download_dir: str, hls_dir: str, self_url: str): ...
+    def file_path(self, hash_str: str, file_index: int) -> str        # absolute on-disk path
+    def wait_for_bytes(self, hash_str: str, file_index: int, offset: int, length: int, timeout: float = 120.0) -> None
+    def read_available(self, hash_str: str, file_index: int, offset: int, length: int) -> bytes
+    def stream_chunks(self, hash_str: str, file_index: int, offset: int = 0) -> Iterator[bytes]
+    def ensure_hls(self, hash_str: str, file_index: int) -> str       # idempotent, starts ffmpeg, returns playlist path
+    def hls_file(self, hash_str: str, file_index: int, name: str) -> str  # absolute path of playlist/segment; 404 if missing
+    def stop_hls(self, hash_str: str, file_index: int) -> None
+```
+Rules:
+- Piece availability from `torrent-get` `pieces` (base64). piece = `(file.offset + offset) // pieceSize`; byte `b` of
+  piece `p` is done iff bit `p` set. Poll every 250 ms, back off to 1 s after 10 s, raise `TimeoutError` at `timeout`.
+- `read_available` returns whatever is on disk up to the first not-yet-downloaded piece boundary (never blocks).
+- `stream_chunks` yields 256 KiB chunks, blocking per chunk via `wait_for_bytes`; stops at file end (`length` from metadata).
+- HLS: `ffmpeg -hide_banner -loglevel warning -nostdin -i {self_url}/stream/{hash}/{index}
+  -map 0:v:0 -map 0:a:0? -c:v copy -c:a aac -ac 2 -b:a 160k -f hls -hls_time 4 -hls_playlist_type event
+  -hls_list_size 0 -hls_segment_type fmp4 -hls_fmp4_init_filename init.mp4
+  -hls_segment_filename {hls_dir}/{hash}_{index}/seg%05d.m4s {hls_dir}/{hash}_{index}/index.m3u8`
+  One process per (hash, index), guarded by a lock; auto-killed after 600 s without a request.
+  A dead remuxer is retried with capped backoff (3 s → 30 s) while the file is incomplete — never disabled.
+  Audio is transcoded because MSE rejects MP3/AC3 inside fMP4 (`isTypeSupported('video/mp4;codecs="avc1.640028,mp3"')`
+  is false in Chrome); video stays a stream copy.
+
+## HTTP API — `app/main.py` (ThreadingHTTPServer, stdlib only)
+| Method | Path | Behaviour |
+|---|---|---|
+| GET | `/` | serve `web/index.html` |
+| GET | `/static/{file}` | serve `web/{file}` (js/css) |
+| GET | `/api/health` | `{"ok":true}` (also used by healthcheck) |
+| POST | `/api/torrents` | body `{"magnet":"..."}` → `{"hash","id","name"}`; 400 on bad input |
+| GET | `/api/torrents` | `{"torrents":[{hash,id,name,percentDone,rateDownload,rateUpload,eta,status,sizeWhenDone,leftUntilDone,peersConnected,files:[...]}]}` |
+| POST | `/api/torrents/{hash}/pause` \| `/resume` | `{"ok":true}` |
+| GET | `/api/torrents/{hash}/pieces` | `{"pieceCount","pieceSize","bitfield"}` (base64) for the buffer map |
+| GET | `/stream/{hash}/{index}` | raw bytes; honours `Range` (`bytes=a-b`, `bytes=a-`) → 206 + `Content-Range`, else 200; `Content-Length` = full file length; blocks until bytes exist |
+| GET | `/hls/{hash}/{index}/index.m3u8` | playlist (`application/vnd.apple.mpegurl`, `Cache-Control: no-store`), starts ffmpeg |
+| GET | `/hls/{hash}/{index}/{segment}` | segment bytes (`video/mp4`), 404 if not produced yet |
+Errors as JSON `{"error":"..."}` with proper status. CORS `*` on `/api/*`.
+
+## Front — `web/`
+Single page, no build step, no framework. hls.js from `https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js`.
+- magnet input + “Adicionar” (POST /api/torrents), Enter also submits, error shown inline.
+- torrent cards: name, progress %, ↓/↑ speed, peers, ETA, pause/resume; poll `/api/torrents` every 1.5 s.
+- file list per torrent (video files first): name, size, per-file progress; click → player.
+- player panel: `<video controls autoplay muted>`; mode toggle **HLS** (default) / **Direto**; retry button;
+  on HLS error `NETWORK`/404 keep retrying every 2 s; show a “buffering” line while segments are not ready.
+- buffer map: 200 cells from `/api/torrents/{hash}/pieces`, refreshed every 2 s, green = downloaded.
+- PT-BR labels, dark UI, readable on mobile.
+
+## Acceptance (E2E)
+
+Measured on 2026-11-07 with `docker compose up -d --build` on this host, download throttled to 500 KiB/s:
+
+1. both containers healthy (`docker compose ps`), `GET /api/health` → `{"ok":true}`.
+2. `POST /api/torrents` with the Big Buck Bunny magnet (faststart MP4, real swarm) → hash returned,
+   `sequential_download` true (`transmission-remote -t <id> -i`).
+3. `curl -r 0-1048575 /stream/{hash}/1` → 206 + 1 MiB while `percentDone = 2.11%`.
+4. `GET /hls/{hash}/1/index.m3u8` → `#EXTM3U` with `#EXTINF` at `percentDone = 2.11%`; the first segment
+   (`seg00000.m4s`, 1.6 MB) is a valid 1080p H.264 + AAC fMP4 (ffprobe).
+5. Playback in a real browser (headless Chrome + hls.js) advances `currentTime` from 0 to 122 s while
+   `percentDone` goes 34% → 63%, `readyState=4`, `videoWidth=1920`, zero console errors.
+
+`test/smoke.sh` runs 1–4 automatically against the same magnet. **Sintel is not usable for step 4**: its MP4
+has `moov` after `mdat` (atom dump: `ftyp`, `free`, `mdat` @40 len 128641498, `moov` @128641538), so ffmpeg
+can only demux after the tail is on disk and HLS starts at 99.9% — measured. MKV and faststart MP4 are fine.

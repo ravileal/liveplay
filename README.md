@@ -1,0 +1,105 @@
+# torrent-play-poc
+
+PoC standalone: cole um magnet → o Transmission baixa → assista ao vídeo **enquanto ele ainda está baixando**.
+Vive fora do `anime-tracker`, sem automação no host: tudo roda em `docker compose` e os dados ficam em `./data`.
+
+## Como rodar
+
+```bash
+cd ~/projects/torrent-play-poc
+mkdir -p data/downloads data/transmission data/hls   # o app roda como uid 1000 e escreve em data/hls
+docker compose up -d --build
+```
+
+O seed `data/transmission/settings.json` já vem pronto (veja abaixo) e é ele que faz o Transmission gravar os
+arquivos direto em `/downloads`, sem as subpastas `complete/` e `incomplete/` — é esse layout que o app espera.
+
+- UI: <http://localhost:8099>
+- RPC do Transmission (só para debug): <http://localhost:9099>
+- Logs: `docker compose logs -f app` · estado: `docker compose ps` (os dois serviços têm healthcheck)
+
+Se as pastas de `./data` forem criadas pelo próprio Docker como `root`, o app não consegue escrever em `data/hls`;
+nesse caso rode `sudo chown -R 1000:1000 data` e suba de novo.
+
+### Seed do Transmission
+
+O padrão da imagem esconde o arquivo enquanto baixa: ele vai para `/downloads/complete`, para
+`/downloads/incomplete` e ainda ganha sufixo `.part` (o app procura `/downloads/<torrent>/<arquivo>`).
+O `settings.json` que fica em `data/transmission/` desliga esses três comportamentos e já liga o
+`sequential_download` na sessão. Se você apagar `./data`, recrie o seed antes de subir:
+
+```bash
+docker run --rm --entrypoint cat lscr.io/linuxserver/transmission:latest /defaults/settings.json \
+  | python3 -c 'import json,sys; d=json.load(sys.stdin); d.update({"download-dir":"/downloads","incomplete-dir-enabled":False,"rename-partial-files":False,"sequential_download":True}); json.dump(d,open("data/transmission/settings.json","w"),indent=4)'
+```
+
+## Como testar com um magnet
+
+Cole o magnet no campo da página e clique em **Adicionar** (Enter também envia). Pela API:
+
+```bash
+curl -s -X POST http://localhost:8099/api/torrents -H 'Content-Type: application/json' \
+  -d '{"magnet":"magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c&dn=Big+Buck+Bunny&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337"}'
+```
+
+Para *ver* o streaming acontecendo, limite a banda antes de clicar em play (senão o arquivo baixa em segundos):
+
+```bash
+docker exec torrent-play-transmission transmission-remote --downlimit 500   # KiB/s
+```
+
+Depois acompanhe em `GET /api/torrents` ou na própria UI (atualiza a cada 1,5 s): progresso, velocidades, peers,
+ETAs e a lista de arquivos. Clique no arquivo de vídeo para abrir o player (HLS por padrão, ou **Direto**).
+`transmission-remote --downlimit 0` volta a liberar a banda.
+
+## Como o streaming funciona
+
+1. **Download sequencial**: ao adicionar o magnet o app liga `sequential_download` no torrent via RPC
+   (`torrent-set`), então as peças chegam em ordem e o começo do arquivo fica completo antes do resto.
+2. **Leitor bloqueante por peça**: o servidor lê o bitfield `pieces` (base64) do `torrent-get`, calcula a peça
+   de cada offset e espera ela existir no disco (poll de 250 ms, backoff para 1 s) antes de devolver bytes.
+   Por isso `/stream/{hash}/{index}` nunca entrega buraco, e range requests funcionam no meio do download.
+3. **Remux HLS**: o ffmpeg lê esse mesmo endpoint HTTP e remuxa para fMP4 (segmentos de 4 s, playlist
+   crescente) em `HLS_DIR`. O vídeo continua em stream copy (`-c:v copy`), sem recodificação; o áudio é
+   sempre convertido para **AAC estéreo 160k** (`-c:a aac -ac 2`). Isso não é capricho: o MSE do
+   Chrome/Edge/Firefox recusa MP3 e AC3 dentro de MP4 fMP4 (`MediaSource.isTypeSupported(...) === false`),
+   e o player fica parado com a playlist carregada — medido com o Big Buck Bunny (H.264 + MP3).
+   Se o remux morre, o app tenta de novo com backoff (3 s → 30 s) enquanto o arquivo não estiver completo.
+4. **Modo direto**: o `<video>` consome `/stream` com range requests, útil quando o remux não é possível
+   (mas o navegador ainda precisa decodificar o codec original).
+
+A imagem do Transmission não tem variável de ambiente para nada disso: o `sequential_download` de sessão vem do
+seed de `settings.json` e o app reforça por torrent (`torrent-set`). Para conferir:
+
+```bash
+docker exec torrent-play-transmission transmission-remote --session-info | grep -i sequential
+```
+
+## Limites conhecidos
+
+- **Vídeo continua em stream copy**: H.264 toca em qualquer navegador; HEVC/AV1 dependem do navegador e do
+  hardware (Chrome no Linux normalmente não toca HEVC) — para esses casos seria preciso transcodificar o
+  vídeo, o que está fora do escopo do PoC.
+- **Áudio é sempre recodificado para AAC estéreo 160k**, então AC3, DTS, FLAC e MP3 tocam em qualquer
+  navegador. O custo é CPU baixo (só o áudio), mas não é bit-exact.
+- **MP4 sem faststart** (`moov` depois do `mdat`, como o Sintel.mp4) não tem nada decodificável até o fim
+  do arquivo chegar: o ffmpeg pede o `moov` no fim, o `/stream` segura a conexão até a peça existir e o
+  HLS só começa perto de 100%. O log mostra
+  `mp4 without faststart: ffmpeg will block until the moov atom is downloaded`. **MKV não tem esse
+  problema** (Matroska é streamável) — e MKV é o formato da biblioteca de anime.
+- **Seek além da janela baixada** bloqueia até a peça chegar — é o comportamento esperado, não um erro.
+- **HLS começa do início** do arquivo e não tem seek fino; a janela cresce conforme o download avança.
+- Magnet sem seeders fica em 0%: sem peer saudável não há o que servir.
+- **Sem autenticação**: o RPC do Transmission fica aberto e as portas são publicadas no host — é PoC local,
+  não exponha isso na internet.
+
+## Teste de fumaça
+
+```bash
+bash test/smoke.sh
+```
+
+Roda o fluxo E2E contra a stack já no ar: health → POST do magnet do Sintel → espera `percentDone > 2%` →
+escolhe o maior vídeo → range de 1 MiB em `/stream` (espera 206) → playlist HLS com `#EXTINF` + primeiro
+segmento não vazio. Imprime uma tabela PASS/FAIL com o tempo e o `percentDone` de cada passo e sai com
+código ≠ 0 em caso de falha. `BASE_URL` e `MAGNET` podem ser sobrescritos por variável de ambiente.

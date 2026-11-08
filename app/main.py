@@ -1,0 +1,459 @@
+#!/usr/bin/env python3
+"""torrent-play-poc HTTP server (standard library only).
+
+Routing, static files, Range streaming and HLS serving.  All torrent / piece
+knowledge lives in `transmission.py` and `stream.py`; this module only wires
+them to HTTP.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import mimetypes
+import os
+import re
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import unquote, urlsplit
+
+from stream import StreamEngine
+from transmission import Transmission, TransmissionError
+
+WEB_DIR = os.environ.get("WEB_DIR", "/app/web")
+DOWNLOAD_DIR = os.environ.get("DOWNLOAD_DIR", "/downloads")
+HLS_DIR = os.environ.get("HLS_DIR", "/tmp/hls")
+SELF_URL = os.environ.get("SELF_URL", "http://127.0.0.1:8080")
+LISTEN_PORT = int(os.environ.get("LISTEN_PORT", "8080"))
+
+STREAM_CHUNK = 256 * 1024
+MAX_BODY = 1024 * 1024
+
+HASH_RE = r"[0-9a-zA-Z]{32,64}"
+VIDEO_TYPES = {
+    ".mkv": "video/x-matroska",
+    ".mka": "audio/x-matroska",
+    ".mp4": "video/mp4",
+    ".m4v": "video/mp4",
+    ".mov": "video/quicktime",
+    ".webm": "video/webm",
+    ".avi": "video/x-msvideo",
+    ".ts": "video/mp2t",
+}
+STATIC_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".mjs": "application/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".ico": "image/x-icon",
+    ".woff2": "font/woff2",
+    ".map": "application/json; charset=utf-8",
+}
+
+# Constructed in main(); module-level so request handlers can reach them.
+RPC = None
+ENGINE = None
+
+
+def guess_type(name: str) -> str:
+    ext = os.path.splitext(name)[1].lower()
+    if ext in VIDEO_TYPES:
+        return VIDEO_TYPES[ext]
+    if ext in STATIC_TYPES:
+        return STATIC_TYPES[ext]
+    guessed, _ = mimetypes.guess_type(name)
+    return guessed or "application/octet-stream"
+
+
+def parse_range(header: str, total: int):
+    """Return (start, end) inclusive, None for 'no range' or 'invalid'.
+
+    Supports bytes=a-b, bytes=a- and the optional suffix form bytes=-n.
+    """
+    if not header or total <= 0:
+        return None
+    header = header.strip()
+    if not header.lower().startswith("bytes="):
+        return None
+    spec = header[6:].split(",")[0].strip()
+    if "-" not in spec:
+        return None
+    first, last = spec.split("-", 1)
+    first, last = first.strip(), last.strip()
+    try:
+        if first == "":
+            if not last.isdigit():
+                return "invalid"
+            n = int(last)
+            if n <= 0:
+                return "invalid"
+            start = max(0, total - n)
+            end = total - 1
+        else:
+            if not first.isdigit():
+                return "invalid"
+            start = int(first)
+            if last == "":
+                end = total - 1
+            elif last.isdigit():
+                end = min(int(last), total - 1)
+            else:
+                return "invalid"
+    except ValueError:
+        return "invalid"
+    if start >= total or start > end:
+        return "invalid"
+    return (start, end)
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "torrent-play-poc/0.1"
+    protocol_version = "HTTP/1.0"
+
+    # ------------------------------------------------------------ responses
+    def _cors_headers(self):
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Range")
+        self.send_header("Access-Control-Expose-Headers", "Content-Range, Content-Length")
+
+    def _json(self, status: int, obj: dict):
+        body = json.dumps(obj).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        if self.path.startswith("/api/"):
+            self._cors_headers()
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_bytes(self, body: bytes, ctype: str, status: int = 200,
+                    cache: str = "no-store"):
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", cache)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_file(self, path: str, ctype: str, cache: str = "no-store"):
+        try:
+            with open(path, "rb") as fh:
+                body = fh.read()
+        except OSError:
+            return self._json(404, {"error": "not found"})
+        self._send_bytes(body, ctype, cache=cache)
+
+    # ---------------------------------------------------------------- verbs
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self._cors_headers()
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_GET(self):
+        path = unquote(urlsplit(self.path).path)
+        try:
+            if path in ("/", "/index.html"):
+                return self._send_file(
+                    os.path.join(WEB_DIR, "index.html"),
+                    "text/html; charset=utf-8",
+                )
+
+            if path.startswith("/static/"):
+                return self._serve_static(path[len("/static/"):])
+
+            if path == "/api/health":
+                return self._json(200, {"ok": True})
+
+            if path == "/api/torrents":
+                return self._list_torrents()
+
+            m = re.fullmatch(r"/api/torrents/(%s)/pieces" % HASH_RE, path)
+            if m:
+                return self._pieces(m.group(1))
+
+            m = re.fullmatch(r"/stream/(%s)/(\d+)" % HASH_RE, path)
+            if m:
+                return self._stream(m.group(1), int(m.group(2)))
+
+            m = re.fullmatch(r"/hls/(%s)/(\d+)/(.+)" % HASH_RE, path)
+            if m:
+                return self._hls(m.group(1), int(m.group(2)), m.group(3))
+
+            return self._json(404, {"error": "not found"})
+        except (BrokenPipeError, ConnectionResetError):
+            return
+        except TransmissionError as exc:
+            self._json(502, {"error": str(exc)})
+        except Exception as exc:  # never traceback on a bad request
+            sys.stderr.write("error serving %s: %s: %s\n"
+                             % (path, type(exc).__name__, exc))
+            sys.stderr.flush()
+            self._json(500, {"error": "internal error"})
+
+    def do_POST(self):
+        path = unquote(urlsplit(self.path).path)
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        if length < 0 or length > MAX_BODY:
+            return self._json(413, {"error": "body too large"})
+        raw = self.rfile.read(length) if length else b""
+
+        try:
+            if path == "/api/torrents":
+                return self._add_torrent(raw)
+
+            m = re.fullmatch(
+                r"/api/torrents/(%s)/(pause|resume)" % HASH_RE, path
+            )
+            if m:
+                hash_str, action = m.group(1), m.group(2)
+                if action == "pause":
+                    RPC.pause(hash_str)
+                else:
+                    RPC.resume(hash_str)
+                return self._json(200, {"ok": True})
+
+            return self._json(404, {"error": "not found"})
+        except KeyError:
+            return self._json(404, {"error": "torrent not found"})
+        except TransmissionError as exc:
+            return self._json(502, {"error": str(exc)})
+        except (BrokenPipeError, ConnectionResetError):
+            return
+        except Exception as exc:
+            sys.stderr.write("error on %s: %s: %s\n"
+                             % (path, type(exc).__name__, exc))
+            sys.stderr.flush()
+            return self._json(500, {"error": "internal error"})
+
+    # --------------------------------------------------------------- static
+    def _serve_static(self, name: str):
+        if (not name or "/" in name or "\\" in name
+                or name in (".", "..") or name.startswith(".")):
+            return self._json(404, {"error": "not found"})
+        base = os.path.realpath(WEB_DIR)
+        target = os.path.realpath(os.path.join(base, name))
+        if not target.startswith(base + os.sep):
+            return self._json(404, {"error": "not found"})
+        if not os.path.isfile(target):
+            return self._json(404, {"error": "not found"})
+        self._send_file(target, guess_type(target), cache="no-cache")
+
+    # ------------------------------------------------------------------ api
+    def _add_torrent(self, raw: bytes):
+        try:
+            payload = json.loads(raw.decode("utf-8")) if raw else {}
+        except (ValueError, UnicodeDecodeError):
+            return self._json(400, {"error": "invalid json"})
+        if not isinstance(payload, dict):
+            return self._json(400, {"error": "invalid body"})
+        magnet = payload.get("magnet")
+        if not isinstance(magnet, str):
+            return self._json(400, {"error": "magnet required"})
+        magnet = magnet.strip()
+        if not magnet.lower().startswith("magnet:?"):
+            return self._json(400, {"error": "invalid magnet"})
+        if "xt=urn:btih:" not in magnet.lower():
+            return self._json(400, {"error": "invalid magnet"})
+
+        try:
+            t = RPC.add_magnet(magnet)
+        except ValueError:
+            return self._json(400, {"error": "invalid magnet"})
+        except TransmissionError as exc:
+            return self._json(400, {"error": str(exc)})
+
+        return self._json(200, {
+            "hash": t.get("hashString", ""),
+            "id": t.get("id", 0),
+            "name": t.get("name", ""),
+        })
+
+    def _list_torrents(self):
+        out = []
+        for t in RPC.torrents():
+            out.append({
+                "hash": t.get("hashString", ""),
+                "id": t.get("id", 0),
+                "name": t.get("name", ""),
+                "percentDone": t.get("percentDone", 0),
+                "rateDownload": t.get("rateDownload", 0),
+                "rateUpload": t.get("rateUpload", 0),
+                "eta": t.get("eta", -1),
+                "status": t.get("status", 0),
+                "sizeWhenDone": t.get("sizeWhenDone", 0),
+                "leftUntilDone": t.get("leftUntilDone", 0),
+                "peersConnected": t.get("peersConnected", 0),
+                "files": t.get("files", []),
+            })
+        self._json(200, {"torrents": out})
+
+    def _pieces(self, hash_str: str):
+        try:
+            t = RPC.torrent(hash_str)
+        except KeyError:
+            return self._json(404, {"error": "torrent not found"})
+        self._json(200, {
+            "pieceCount": t.get("pieceCount", 0),
+            "pieceSize": t.get("pieceSize", 0),
+            "bitfield": t.get("pieces", "") or "",
+        })
+
+    # --------------------------------------------------------------- stream
+    def _file_meta(self, hash_str: str, index: int):
+        t = RPC.torrent(hash_str)
+        files = t.get("files") or []
+        if index < 0 or index >= len(files):
+            raise KeyError(index)
+        return t, files[index]
+
+    def _stream(self, hash_str: str, index: int):
+        try:
+            _torrent, meta = self._file_meta(hash_str, index)
+        except KeyError:
+            return self._json(404, {"error": "file not found"})
+
+        total = int(meta.get("length", 0) or 0)
+        ctype = guess_type(meta.get("name", ""))
+
+        rng = parse_range(self.headers.get("Range", ""), total)
+        if rng == "invalid":
+            self.send_response(416)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Range", "bytes */%d" % total)
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return
+
+        if rng is None:
+            start, end, status = 0, total - 1, 200
+        else:
+            start, end = rng
+            status = 206
+
+        length = end - start + 1
+
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Accept-Ranges", "bytes")
+        # 206 carries the selected range length (browsers/curl rely on it);
+        # 200 carries the whole file, as the contract requires.
+        self.send_header("Content-Length", str(length))
+        if status == 206:
+            self.send_header("Content-Range",
+                             "bytes %d-%d/%d" % (start, end, total))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+
+        remaining = length
+        try:
+            for chunk in ENGINE.stream_chunks(hash_str, index, start):
+                if not chunk:
+                    continue
+                if len(chunk) > remaining:
+                    chunk = chunk[:remaining]
+                self.wfile.write(chunk)
+                self.wfile.flush()
+                remaining -= len(chunk)
+                if remaining <= 0:
+                    break
+        except (BrokenPipeError, ConnectionResetError):
+            # Player seeks / closes produce these on every request; not an error.
+            return
+        except TimeoutError:
+            sys.stderr.write("stream timeout %s/%d\n" % (hash_str, index))
+            sys.stderr.flush()
+            return
+        except OSError as exc:
+            sys.stderr.write("stream aborted %s/%d: %s\n"
+                             % (hash_str, index, exc))
+            sys.stderr.flush()
+            return
+
+    # ------------------------------------------------------------------ hls
+    def _hls(self, hash_str: str, index: int, name: str):
+        if (not name or "/" in name or "\\" in name
+                or ".." in name or name.startswith(".")):
+            return self._json(404, {"error": "not found"})
+        try:
+            ENGINE.ensure_hls(hash_str, index)
+            path = ENGINE.hls_file(hash_str, index, name)
+        except (FileNotFoundError, KeyError):
+            return self._json(404, {"error": "segment not ready"})
+        except TransmissionError as exc:
+            return self._json(502, {"error": str(exc)})
+
+        if not path or not os.path.isfile(path):
+            return self._json(404, {"error": "segment not ready"})
+
+        if name.endswith(".m3u8"):
+            return self._send_file(
+                path, "application/vnd.apple.mpegurl", cache="no-store")
+        return self._send_file(path, "video/mp4", cache="no-store")
+
+    # ------------------------------------------------------------------ log
+    def log_request(self, code="-", size="-"):
+        sys.stderr.write('%s "%s %s" %s %s\n'
+                         % (self.address_string(), self.command,
+                            self.path, code, size))
+        sys.stderr.flush()
+
+    def log_error(self, fmt, *args):
+        sys.stderr.write("http error: " + (fmt % args) + "\n")
+        sys.stderr.flush()
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+    request_queue_size = 64
+
+    def handle_error(self, request, client_address):
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (BrokenPipeError, ConnectionResetError)):
+            return
+        sys.stderr.write("connection error from %s: %s: %s\n"
+                         % (client_address[0], type(exc).__name__, exc))
+        sys.stderr.flush()
+
+
+def main():
+    global RPC, ENGINE
+    logging.basicConfig(
+        level=os.environ.get("LOG_LEVEL", "INFO").upper(),
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+        stream=sys.stderr,
+    )
+    RPC = Transmission(
+        os.environ.get("TRANSMISSION_URL",
+                       "http://transmission:9091/transmission/rpc"),
+        os.environ.get("TRANSMISSION_USER", ""),
+        os.environ.get("TRANSMISSION_PASS", ""),
+    )
+    ENGINE = StreamEngine(RPC, DOWNLOAD_DIR, HLS_DIR, SELF_URL)
+
+    httpd = Server(("0.0.0.0", LISTEN_PORT), Handler)
+    sys.stderr.write("listening on 0.0.0.0:%d (web=%s, downloads=%s)\n"
+                     % (LISTEN_PORT, WEB_DIR, DOWNLOAD_DIR))
+    sys.stderr.flush()
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()
+
+
+if __name__ == "__main__":
+    main()

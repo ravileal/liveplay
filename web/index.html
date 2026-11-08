@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101214">
+<title>Torrent Play — assistir enquanto baixa</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="wrap">
+
+  <header class="header">
+    <h1>Torrent Play</h1>
+    <p class="subtitle">Cole um magnet e assista ao vídeo enquanto ele ainda está baixando.</p>
+  </header>
+
+  <form id="magnet-form" class="card form" autocomplete="off" novalidate>
+    <label class="label" for="magnet-input">Link magnet</label>
+    <div class="input-row">
+      <input id="magnet-input" name="magnet" type="text" inputmode="url"
+             placeholder="magnet:?xt=urn:btih:..." spellcheck="false" autocapitalize="off">
+      <button id="add-btn" class="btn primary" type="submit">
+        <span id="add-spinner" class="spinner" hidden aria-hidden="true"></span>
+        <span id="add-label">Adicionar</span>
+      </button>
+    </div>
+    <p id="form-error" class="error" hidden role="alert"></p>
+    <p id="status-line" class="status" hidden>backend offline</p>
+  </form>
+
+  <section class="section" aria-labelledby="torrents-heading">
+    <div class="section-head">
+      <h2 id="torrents-heading">Torrents</h2>
+      <span id="torrent-count" class="muted small"></span>
+    </div>
+    <div id="torrents" class="torrents"></div>
+    <p id="torrents-empty" class="muted empty">Nenhum torrent ainda. Cole um link magnet acima.</p>
+  </section>
+
+  <section id="player" class="section player" hidden aria-labelledby="player-title">
+    <div class="section-head">
+      <h2 id="player-title" class="player-title">—</h2>
+      <button id="player-close" class="btn ghost small" type="button">Fechar</button>
+    </div>
+    <div class="card player-body">
+      <div class="modes" role="group" aria-label="Modo de reprodução">
+        <button id="mode-hls" class="btn tab is-active" type="button" aria-pressed="true">HLS</button>
+        <button id="mode-direct" class="btn tab" type="button" aria-pressed="false">Direto</button>
+      </div>
+      <video id="video" controls autoplay muted playsinline preload="none"></video>
+      <p id="player-hint" class="hint" hidden></p>
+      <div class="player-actions">
+        <button id="player-retry" class="btn small" type="button">Tentar de novo</button>
+      </div>
+      <div class="buffer">
+        <div class="buffer-head">
+          <span class="buffer-title">mapa de peças</span>
+          <span id="buffer-label" class="muted small"></span>
+        </div>
+        <div id="buffer-map" class="buffer-map" aria-hidden="true"></div>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

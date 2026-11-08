@@ -1,0 +1,623 @@
+"""Piece-aware blocking reader + HLS remux manager.
+
+``StreamEngine`` is the piece of the torrent-play PoC that knows *where the bytes
+are*: it asks Transmission which pieces are already on disk, blocks readers until
+the requested range is downloaded, and keeps exactly one ffmpeg per (torrent,
+file) remuxing the blocking HTTP stream into a fragmented-MP4 HLS playlist.
+
+Standard library only. ``ffmpeg`` must be on PATH.
+"""
+
+from __future__ import annotations
+
+import base64
+import logging
+import os
+import subprocess
+import threading
+import time
+from typing import TYPE_CHECKING, Iterator
+
+if TYPE_CHECKING:  # pragma: no cover - typing only, never executed
+    try:
+        from transmission import Transmission
+    except ImportError:  # pragma: no cover
+        from app.transmission import Transmission  # type: ignore[no-redef]
+
+log = logging.getLogger(__name__)
+
+# --- reader tuning ---------------------------------------------------------
+CHUNK_SIZE = 256 * 1024          # stream_chunks() chunk size
+POLL_FAST = 0.25                 # first 10 s of waiting
+POLL_SLOW = 1.0                  # after 10 s
+SLOW_AFTER = 10.0
+
+# --- HLS tuning ------------------------------------------------------------
+HLS_IDLE_TIMEOUT = 600.0         # kill ffmpeg after 10 min without a request
+HLS_START_GRACE = 90.0           # seconds a fresh remuxer may run without producing a playlist
+HLS_TERM_GRACE = 3.0
+REAPER_INTERVAL = 5.0
+HLS_RESTART_BACKOFF = (3.0, 6.0, 12.0, 24.0, 30.0)
+
+# How long a blocking read waits for pieces before giving up.
+STREAM_WAIT_TIMEOUT = float(os.environ.get("STREAM_WAIT_TIMEOUT", "1800"))
+
+
+class _HlsProc:
+    """Bookkeeping for one ffmpeg remuxer."""
+
+    __slots__ = ("proc", "out_dir", "playlist", "last_access", "restarts", "started", "next_try")
+
+    def __init__(self, proc: subprocess.Popen, out_dir: str, playlist: str, restarts: int = 0):
+        self.proc = proc
+        self.out_dir = out_dir
+        self.playlist = playlist
+        self.last_access = time.monotonic()
+        self.restarts = restarts
+        self.started = self.last_access
+        self.next_try = 0.0
+
+
+class StreamEngine:
+    """Piece-aware reader over a live Transmission download + HLS session manager."""
+
+    def __init__(self, rpc: "Transmission", download_dir: str, hls_dir: str, self_url: str):
+        self.rpc = rpc
+        self.download_dir = os.path.abspath(download_dir)
+        self.hls_dir = os.path.abspath(hls_dir)
+        self.self_url = self_url.rstrip("/")
+        self.stream_timeout = STREAM_WAIT_TIMEOUT
+
+        self._lock = threading.RLock()
+        self._hls: dict[tuple[str, int], _HlsProc] = {}
+        self._reaper: threading.Thread | None = None
+        self._stop = threading.Event()
+
+    # ------------------------------------------------------------------ meta
+    def _torrent(self, hash_str: str) -> dict:
+        """One ``torrent-get`` snapshot (raises KeyError if the torrent is gone)."""
+        return self.rpc.torrent(hash_str)
+
+    @staticmethod
+    def _files(torrent: dict) -> list:
+        return torrent.get("files") or []
+
+    def _file_entry(self, torrent: dict, file_index: int) -> dict:
+        """Return the file entry for ``file_index`` with a computed absolute offset.
+
+        Transmission 4.1.3 returns ``offset: null`` per file, so the offset is
+        derived by summing the lengths of all preceding entries (the ``files``
+        array is in torrent layout order). ``begin_piece``/``end_piece`` are only
+        used as a cross-check.
+        """
+        files = self._files(torrent)
+        if not files:
+            raise KeyError("file metadata not available yet")
+        try:
+            index = int(file_index)
+        except (TypeError, ValueError):
+            raise KeyError(f"bad file index {file_index!r}") from None
+        if index < 0 or index >= len(files):
+            raise IndexError(f"file index {index} out of range (torrent has {len(files)} files)")
+
+        raw = files[index] or {}
+        offset = 0
+        for prev in files[:index]:
+            try:
+                offset += int((prev or {}).get("length") or 0)
+            except (TypeError, ValueError):
+                continue
+
+        entry = dict(raw)
+        entry["index"] = index
+        entry["offset"] = offset
+        try:
+            entry["length"] = int(entry.get("length") or 0)
+        except (TypeError, ValueError):
+            entry["length"] = 0
+
+        self._check_piece_hint(torrent, entry)
+        return entry
+
+    def _check_piece_hint(self, torrent: dict, entry: dict) -> None:
+        """Sanity cross-check of the computed offset against begin_piece."""
+        try:
+            piece_size = int(torrent.get("pieceSize") or 0)
+            begin_piece = entry.get("begin_piece")
+            if not piece_size or begin_piece is None:
+                return
+            expected = entry["offset"] // piece_size
+            if int(begin_piece) != expected:
+                log.debug(
+                    "piece hint mismatch for file %s: begin_piece=%s expected=%s",
+                    entry.get("index"), begin_piece, expected,
+                )
+        except (TypeError, ValueError):
+            return
+
+    @staticmethod
+    def _piece_size(torrent: dict) -> int:
+        try:
+            return int(torrent.get("pieceSize") or 0)
+        except (TypeError, ValueError):
+            return 0
+
+    @staticmethod
+    def _bitfield(torrent: dict) -> bytes:
+        """Decode the base64 ``pieces`` bitfield once per snapshot."""
+        raw = torrent.get("pieces") or ""
+        if not raw:
+            return b""
+        if isinstance(raw, (bytes, bytearray)):
+            try:
+                return bytes(raw)
+            except Exception:
+                return b""
+        try:
+            return base64.b64decode(raw, validate=False)
+        except Exception:
+            log.warning("could not decode piece bitfield")
+            return b""
+
+    @staticmethod
+    def _piece_done(bits: bytes, piece: int, piece_count: int = 0) -> bool:
+        """Bit ``p`` set iff ``data[p >> 3] & (0x80 >> (p & 7))``."""
+        if piece < 0:
+            return False
+        if piece_count and piece >= piece_count:
+            return False
+        byte_index = piece >> 3
+        if byte_index >= len(bits):
+            return False
+        return bool(bits[byte_index] & (0x80 >> (piece & 7)))
+
+    def _available_until(self, torrent: dict, entry: dict, offset: int, want: int) -> int:
+        """Absolute in-file offset up to which bytes are confirmed on disk.
+
+        Clipped at the first missing piece boundary (and at end of file). A return
+        value equal to ``offset`` means the very first byte is not available yet.
+        """
+        file_len = entry["length"]
+        offset = max(0, min(int(offset), file_len))
+        end = min(offset + max(0, int(want)), file_len)
+        if end <= offset:
+            return offset
+
+        # Fully complete file: never wait on a trailing partial piece.
+        done_bytes = entry.get("bytesCompleted")
+        try:
+            done_bytes = int(done_bytes or 0)
+        except (TypeError, ValueError):
+            done_bytes = 0
+        if done_bytes >= file_len and file_len > 0:
+            return end
+
+        piece_size = self._piece_size(torrent)
+        bits = self._bitfield(torrent)
+        if not piece_size or not bits:
+            # No usable bitfield: only trust byte-level progress.
+            return max(offset, min(end, done_bytes))
+
+        try:
+            piece_count = int(torrent.get("pieceCount") or 0)
+        except (TypeError, ValueError):
+            piece_count = 0
+
+        file_off = entry["offset"]
+        first_piece = (file_off + offset) // piece_size
+        last_piece = (file_off + end - 1) // piece_size
+        for piece in range(first_piece, last_piece + 1):
+            if self._piece_done(bits, piece, piece_count):
+                continue
+            piece_start = piece * piece_size - file_off  # in-file offset of that piece
+            return max(offset, min(end, piece_start))
+        return end
+
+    # ------------------------------------------------------------ public API
+    def _path_from_entry(self, entry: dict, torrent: dict, hash_str: str, file_index: int) -> str:
+        name = str(entry.get("name") or "")
+        if not name:
+            raise FileNotFoundError(f"file {file_index} of {hash_str} has no name")
+        # Transmission may report a different downloadDir per torrent.
+        base = os.path.abspath(str(torrent.get("downloadDir") or self.download_dir))
+        # Torrent names are relative, '/'-separated, and must stay inside base.
+        parts = [p for p in name.replace("\\", "/").split("/") if p not in ("", ".", "..")]
+        if not parts:
+            raise FileNotFoundError(f"file {file_index} of {hash_str} has an unusable name")
+        path = os.path.abspath(os.path.join(base, *parts))
+        if not path.startswith(base + os.sep) and path != base:
+            raise FileNotFoundError(f"file {file_index} of {hash_str} escapes the download dir")
+        return path
+
+    def file_path(self, hash_str: str, file_index: int) -> str:
+        """Absolute on-disk path of a torrent file."""
+        torrent = self._torrent(hash_str)
+        entry = self._file_entry(torrent, file_index)
+        return self._path_from_entry(entry, torrent, hash_str, file_index)
+
+    def wait_for_bytes(
+        self,
+        hash_str: str,
+        file_index: int,
+        offset: int,
+        length: int,
+        timeout: float = 120.0,
+    ) -> None:
+        """Block until every piece covering [offset, offset+length) is on disk."""
+        want = int(length)
+        if want <= 0:
+            return
+        offset = max(0, int(offset))
+        started = time.monotonic()
+        deadline = started + float(timeout)
+        last_available = offset
+        entry: dict | None = None
+
+        while True:
+            torrent = self._torrent(hash_str)
+            entry = self._file_entry(torrent, file_index)
+            file_len = entry["length"]
+            end = min(offset + want, file_len)
+            last_available = self._available_until(torrent, entry, offset, want)
+            if last_available >= end:
+                return
+
+            now = time.monotonic()
+            if now >= deadline:
+                break
+
+            interval = POLL_SLOW if (now - started) > SLOW_AFTER else POLL_FAST
+            remaining = deadline - now
+            time.sleep(min(interval, max(0.0, remaining)))
+
+        raise TimeoutError(
+            "timed out after {elapsed:.1f}s waiting for bytes: torrent {h} file {fi} "
+            "range [{o}, {e}) but only up to {a} is on disk (file length {fl})".format(
+                elapsed=time.monotonic() - started,
+                h=hash_str,
+                fi=file_index,
+                o=offset,
+                e=min(offset + want, entry["length"] if entry else offset + want),
+                a=last_available,
+                fl=entry["length"] if entry else -1,
+            )
+        )
+
+    def read_available(self, hash_str: str, file_index: int, offset: int, length: int) -> bytes:
+        """Return the bytes that are on disk *right now*, never blocking."""
+        want = int(length)
+        if want <= 0:
+            return b""
+        offset = max(0, int(offset))
+        torrent = self._torrent(hash_str)
+        entry = self._file_entry(torrent, file_index)
+        file_len = entry["length"]
+        offset = min(offset, file_len)
+        limit = self._available_until(torrent, entry, offset, want)
+        if limit <= offset:
+            return b""
+        path = self._path_from_entry(entry, torrent, hash_str, file_index)
+        try:
+            with open(path, "rb") as fh:
+                fh.seek(offset)
+                data = fh.read(limit - offset)
+        except FileNotFoundError:
+            return b""
+        except OSError as exc:
+            log.debug("read_available: %s", exc)
+            return b""
+        return data or b""
+
+    def stream_chunks(
+        self,
+        hash_str: str,
+        file_index: int,
+        offset: int = 0,
+    ) -> Iterator[bytes]:
+        """Yield 256 KiB chunks, blocking until each chunk's pieces are present."""
+        torrent = self._torrent(hash_str)
+        entry = self._file_entry(torrent, file_index)
+        file_len = entry["length"]
+        path = self._path_from_entry(entry, torrent, hash_str, file_index)
+        position = max(0, min(int(offset), file_len))
+
+        while position < file_len:
+            want = min(CHUNK_SIZE, file_len - position)
+            try:
+                self.wait_for_bytes(
+                    hash_str, file_index, position, want, timeout=self.stream_timeout,
+                )
+            except IndexError:
+                return  # torrent vanished / file list changed
+            data = b""
+            for attempt in range(5):
+                try:
+                    with open(path, "rb") as fh:
+                        fh.seek(position)
+                        data = fh.read(want)
+                except FileNotFoundError:
+                    data = b""
+                except OSError as exc:
+                    log.debug("stream_chunks read: %s", exc)
+                    data = b""
+                if data:
+                    break
+                # Piece flags can land a beat before the write is visible.
+                time.sleep(0.2 * (attempt + 1))
+            if not data:
+                log.warning(
+                    "stream_chunks: no data at %s for %s/%s, stopping", position, hash_str, file_index,
+                )
+                return
+            yield data
+            position += len(data)
+
+    # ------------------------------------------------------------------ HLS
+    def _hls_out_dir(self, hash_str: str, file_index: int) -> str:
+        safe_hash = str(hash_str).replace(os.sep, "").replace("/", "").replace("..", "")
+        return os.path.join(self.hls_dir, f"{safe_hash}_{int(file_index)}")
+
+    def _ensure_reaper_locked(self) -> None:
+        if self._reaper is not None:
+            return
+        thread = threading.Thread(target=self._reap_loop, name="hls-reaper", daemon=True)
+        self._reaper = thread
+        thread.start()
+
+    def _reap_loop(self) -> None:
+        while not self._stop.wait(REAPER_INTERVAL):
+            now = time.monotonic()
+            with self._lock:
+                for key, entry in list(self._hls.items()):
+                    if now - entry.last_access <= HLS_IDLE_TIMEOUT:
+                        continue
+                    log.info("hls idle timeout, killing %s/%s", *key)
+                    self._kill_locked(entry)
+                    self._hls.pop(key, None)
+
+    def _kill_locked(self, entry: _HlsProc) -> None:
+        proc = entry.proc
+        if proc is None or proc.poll() is not None:
+            return
+        try:
+            proc.terminate()
+            try:
+                proc.wait(timeout=HLS_TERM_GRACE)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                try:
+                    proc.wait(timeout=HLS_TERM_GRACE)
+                except subprocess.TimeoutExpired:
+                    log.warning("ffmpeg pid %s did not die", proc.pid)
+        except OSError as exc:  # already gone
+            log.debug("kill ffmpeg: %s", exc)
+
+    def _stuck_locked(self, key: tuple[str, int], entry: _HlsProc,
+                      hash_str: str, file_index: int) -> bool:
+        """Kill and forget a live remuxer that never produced a playlist.
+
+        A fresh ffmpeg may legitimately spend a while waiting for the first
+        megabytes of a torrent, so it gets ``HLS_START_GRACE`` seconds. Past
+        that, a live process with no playlist on disk is stuck and the caller
+        must be allowed to spawn a replacement. Returns True when the entry was
+        dropped; never raises.
+        """
+        try:
+            if os.path.isfile(entry.playlist):
+                return False
+            elapsed = time.monotonic() - entry.started
+            if elapsed < HLS_START_GRACE:
+                return False
+            log.info(
+                "ffmpeg for %s/%s produced no playlist after %.0fs, killing it",
+                hash_str, file_index, elapsed,
+            )
+            self._kill_locked(entry)
+        except Exception as exc:  # noqa: BLE001 - a watchdog must never fail a request
+            log.debug("hls stuck watchdog for %s/%s: %s", hash_str, file_index, exc)
+            return False
+        self._hls.pop(key, None)
+        return True
+
+    def _warn_slow_mp4_start(self, hash_str: str, file_index: int) -> None:
+        """Warn once when ffmpeg will block on a non-faststart MP4.
+
+        With ``moov`` after ``mdat`` nothing is decodable until the whole file
+        is on disk, so ffmpeg sits silent for a long time. Probe only: any
+        failure here must never break playback.
+        """
+        try:
+            torrent = self._torrent(hash_str)
+            entry = self._file_entry(torrent, file_index)
+            length = int(entry["length"])
+            if length <= 8:
+                return
+            try:
+                done = int(entry.get("bytesCompleted") or 0)
+            except (TypeError, ValueError):
+                done = 0
+            if length > 0 and done >= length:
+                return
+            path = self._path_from_entry(entry, torrent, hash_str, file_index)
+            with open(path, "rb") as fh:
+                head = fh.read(8)
+                if len(head) < 8:
+                    return
+                size = int.from_bytes(head[0:4], "big")
+                if head[4:8] not in (b"ftyp", b"free"):
+                    return
+                fh.seek(size)
+                nxt = fh.read(8)
+            if len(nxt) < 8 or nxt[4:8] != b"mdat":
+                return
+            log.info(
+                "mp4 without faststart: ffmpeg will block until the moov atom is downloaded"
+            )
+        except Exception:  # noqa: BLE001 - a probe must never fail the request
+            return
+
+    def _spawn_locked(self, hash_str: str, file_index: int, out_dir: str, restarts: int) -> _HlsProc:
+        os.makedirs(out_dir, exist_ok=True)
+        playlist = os.path.join(out_dir, "index.m3u8")
+        log_path = os.path.join(out_dir, "ffmpeg.log")
+        # Video is a stream copy (no re-encode, no quality loss, cheap CPU), but
+        # audio is always transcoded to AAC stereo because browser MSE rejects
+        # MP3/AC3/DTS inside fragmented MP4, which would leave the player stuck
+        # on the first segment.
+        cmd = [
+            "ffmpeg",
+            "-hide_banner",
+            "-loglevel", "warning",
+            "-nostdin",
+            "-i", f"{self.self_url}/stream/{hash_str}/{file_index}",
+            "-map", "0:v:0",
+            "-map", "0:a:0?",
+            "-c:v", "copy",
+            "-c:a", "aac",
+            "-ac", "2",
+            "-b:a", "160k",
+            "-f", "hls",
+            "-hls_time", "4",
+            "-hls_playlist_type", "event",
+            "-hls_list_size", "0",
+            "-hls_segment_type", "fmp4",
+            "-hls_fmp4_init_filename", "init.mp4",
+            "-hls_segment_filename", os.path.join(out_dir, "seg%05d.m4s"),
+            playlist,
+        ]
+        self._warn_slow_mp4_start(hash_str, file_index)
+        log_fh = open(log_path, "ab", buffering=0)
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                stdin=subprocess.DEVNULL,
+                stdout=log_fh,
+                stderr=log_fh,
+                cwd=out_dir,
+                start_new_session=True,
+                close_fds=True,
+            )
+        finally:
+            log_fh.close()
+        log.info("started ffmpeg pid %s for %s/%s", proc.pid, hash_str, file_index)
+        return _HlsProc(proc, out_dir, playlist, restarts=restarts)
+
+    def _is_complete(self, hash_str: str, file_index: int) -> bool:
+        try:
+            torrent = self._torrent(hash_str)
+            entry = self._file_entry(torrent, file_index)
+        except Exception as exc:  # noqa: BLE001 - a flaky RPC must not fail the request
+            log.debug("completeness probe failed for %s/%s: %s", hash_str, file_index, exc)
+            return False
+        file_len = entry["length"]
+        try:
+            done = int(entry.get("bytesCompleted") or 0)
+        except (TypeError, ValueError):
+            done = 0
+        return file_len > 0 and done >= file_len
+
+    def ensure_hls(self, hash_str: str, file_index: int) -> str:
+        """Idempotently start the remuxer and return the playlist path.
+
+        Never gives up permanently while the file is incomplete: a dead
+        remuxer is retried with a capped backoff instead of being disabled.
+        """
+        key = (str(hash_str).lower(), int(file_index))
+        out_dir = self._hls_out_dir(hash_str, file_index)
+        playlist = os.path.join(out_dir, "index.m3u8")
+
+        # Fast path: a live remuxer for this (hash, index) is already running.
+        with self._lock:
+            self._ensure_reaper_locked()
+            entry = self._hls.get(key)
+            if entry is not None:
+                entry.last_access = time.monotonic()
+                if entry.proc is not None and entry.proc.poll() is None \
+                        and not self._stuck_locked(key, entry, hash_str, file_index):
+                    return entry.playlist
+
+        # Metadata may not have arrived yet: never spawn against a guess.
+        try:
+            torrent = self._torrent(hash_str)
+            meta = self._file_entry(torrent, file_index)
+        except (KeyError, IndexError):
+            log.debug("hls: metadata not available yet for %s/%s", hash_str, file_index)
+            with self._lock:
+                entry = self._hls.get(key)
+                if entry is not None:
+                    entry.last_access = time.monotonic()
+                    return entry.playlist
+            return playlist
+
+        # Completeness from this snapshot, so no extra RPC is needed.
+        file_len = meta["length"]
+        try:
+            done = int(meta.get("bytesCompleted") or 0)
+        except (TypeError, ValueError):
+            done = 0
+        complete = file_len > 0 and done >= file_len
+
+        now = time.monotonic()
+        with self._lock:
+            entry = self._hls.get(key)
+            target = entry.playlist if entry is not None else playlist
+            if entry is not None:
+                entry.last_access = now
+                if entry.proc is not None and entry.proc.poll() is None \
+                        and not self._stuck_locked(key, entry, hash_str, file_index):
+                    return entry.playlist
+                # Exited cleanly and left output behind: nothing left to do.
+                if entry.proc is not None and entry.proc.returncode == 0 \
+                        and os.path.isfile(entry.playlist):
+                    return entry.playlist
+            # Complete file with a finished playlist: reuse it.
+            if complete and os.path.isfile(target):
+                return target
+            # Retry backoff between spawns.
+            if entry is not None and now < entry.next_try:
+                return target
+
+            restarts = (entry.restarts + 1) if entry is not None else 1
+            # A playlist on disk means a previous run did produce output, so
+            # this is not a failure loop: start the backoff over.
+            if os.path.isfile(target):
+                restarts = 0
+            backoff = HLS_RESTART_BACKOFF[max(0, min(restarts - 1, len(HLS_RESTART_BACKOFF) - 1))]
+            spawn_dir = entry.out_dir if entry is not None else out_dir
+            if entry is not None:
+                returncode = entry.proc.returncode if entry.proc is not None else "?"
+                log.info(
+                    "ffmpeg for %s/%s exited (rc=%s), restart %s",
+                    hash_str, file_index, returncode, restarts,
+                )
+            fresh = self._spawn_locked(hash_str, file_index, spawn_dir, restarts)
+            fresh.next_try = now + backoff
+            self._hls[key] = fresh
+            return fresh.playlist
+
+    def hls_file(self, hash_str: str, file_index: int, name: str) -> str:
+        """Absolute path of a produced playlist/segment; FileNotFoundError if absent."""
+        key = (str(hash_str).lower(), int(file_index))
+        with self._lock:
+            entry = self._hls.get(key)
+            if entry is not None:
+                entry.last_access = time.monotonic()
+                out_dir = entry.out_dir
+            else:
+                out_dir = self._hls_out_dir(hash_str, file_index)
+
+        clean = str(name or "")
+        if not clean or clean != os.path.basename(clean) or clean in (".", ".."):
+            raise FileNotFoundError(name)
+        path = os.path.join(out_dir, clean)
+        if not os.path.isfile(path):
+            raise FileNotFoundError(path)
+        return path
+
+    def stop_hls(self, hash_str: str, file_index: int) -> None:
+        """Kill the remuxer for one (torrent, file), if any."""
+        key = (str(hash_str).lower(), int(file_index))
+        with self._lock:
+            entry = self._hls.pop(key, None)
+            if entry is not None:
+                self._kill_locked(entry)
