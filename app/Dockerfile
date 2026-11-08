@@ -22,6 +22,19 @@ RUN groupadd -g 1000 app \
 
 WORKDIR /app
 
+# Real-time subtitle translation: the Argos en->pt-BR model runs on CTranslate2
+# with sentencepiece only (no torch, no spacy, no stanza). The model bundle is
+# the same one `argostranslate` installs, downloaded once at build time.
+RUN pip install --no-cache-dir "ctranslate2>=4,<5" "sentencepiece>=0.2,<0.3"
+ARG ARGOS_MODEL_URL=https://argos-net.com/v1/translate-en_pb-1_9.argosmodel
+RUN mkdir -p /app/models \
+    && python -c "import urllib.request, zipfile; \
+req = urllib.request.Request('${ARGOS_MODEL_URL}', headers={'User-Agent': 'curl/8'}); \
+open('/tmp/argos.argosmodel', 'wb').write(urllib.request.urlopen(req, timeout=120).read()); \
+zipfile.ZipFile('/tmp/argos.argosmodel').extractall('/app/models')" \
+    && rm -f /tmp/argos.argosmodel \
+    && test -f /app/models/translate-en_pb-1_9/sentencepiece.model
+
 COPY app/ /app/app/
 COPY web/ /app/web/
 

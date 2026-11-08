@@ -19,6 +19,12 @@ import threading
 import time
 from typing import TYPE_CHECKING, Iterator
 
+try:
+    from translate import SubtitleTranslator
+except ImportError:  # pragma: no cover - package-style import
+    from app.translate import SubtitleTranslator
+
+
 if TYPE_CHECKING:  # pragma: no cover - typing only, never executed
     try:
         from transmission import Transmission
@@ -56,6 +62,20 @@ BROWSER_H264_PIX_FMTS = {"yuv420p", "yuvj420p"}
 SUB_TITLE_CODECS = {"subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "text"}
 # Language tags/titles treated as Portuguese when choosing the default track.
 SUB_LANG_PREFERENCE = ("pt-br", "pt", "por", "pb")
+# Real-time translation of the chosen track (Argos en->pt-BR, CPU). "auto"
+# translates an English track on the fly; "off" serves the original only.
+SUB_TRANSLATE_MODE = os.environ.get("SUB_TRANSLATE", "auto").strip().lower()
+# Debug knob: force the embedded source track by language tag (e.g. "en").
+SUB_SOURCE_LANG = os.environ.get("SUB_SOURCE_LANG", "").strip().lower()
+TRANSLATED_SUFFIX = ".pt.vtt"
+TRANSLATED_PLAYLIST = "index_vtt_pt.m3u8"
+# Labels for the original rendition when a track has no title tag.
+SUB_LANG_NAMES = {
+    "en": "Inglês", "eng": "Inglês", "es": "Espanhol", "spa": "Espanhol",
+    "ja": "Japonês", "jpn": "Japonês", "fr": "Francês", "fre": "Francês",
+    "de": "Alemão", "ger": "Alemão", "it": "Italiano", "ita": "Italiano",
+}
+
 
 # How long a blocking read waits for pieces before giving up.
 STREAM_WAIT_TIMEOUT = float(os.environ.get("STREAM_WAIT_TIMEOUT", "1800"))
@@ -115,6 +135,13 @@ class StreamEngine:
         self._hls: dict[tuple[str, int], _HlsProc] = {}
         self._plans: dict[tuple[str, int], str] = {}
         self._subs: dict[tuple[str, int], dict] = {}
+        self._translated: dict[tuple, bytes] = {}
+        self._translator = None
+        if SUB_TRANSLATE_MODE != "off":
+            self._translator = SubtitleTranslator()
+            # Load the model off the request path: the first master playlist
+            # must not pay the one-time model load.
+            threading.Thread(target=self._translator.warmup, daemon=True).start()
         self._reaper: threading.Thread | None = None
         self._stop = threading.Event()
 
@@ -624,24 +651,49 @@ class StreamEngine:
             return None
 
         chosen = None
-        for cand in candidates:  # (1) Portuguese
-            lang = cand["lang"].lower()
-            title = cand["title"].lower()
-            if any(tag in lang for tag in SUB_LANG_PREFERENCE) \
-                    or "portug" in title or "brazil" in title:
-                chosen = cand
-                break
-        if chosen is None:  # (2) first entry that is not a forced track
+        if SUB_SOURCE_LANG:  # debug: force the source track
+            matches = [cand for cand in candidates
+                       if cand["lang"].lower().startswith(SUB_SOURCE_LANG)
+                       or SUB_SOURCE_LANG in cand["title"].lower()]
+            plain = [cand for cand in matches
+                     if "forced" not in cand["title"].lower()
+                     and "sdh" not in cand["title"].lower()]
+            if plain:
+                chosen = plain[0]
+            elif matches:
+                chosen = matches[0]
+        if chosen is None:
+            for cand in candidates:  # (1) Portuguese
+                if self._is_portuguese(cand):
+                    chosen = cand
+                    break
+        translate = False
+        if chosen is None and self._translator is not None:
+            # (2) English track, translated to pt-BR while it is served
+            for cand in candidates:
+                if cand["lang"].lower().startswith("en") \
+                        and "forced" not in cand["title"].lower() \
+                        and "sdh" not in cand["title"].lower():
+                    chosen = cand
+                    translate = True
+                    break
+        if chosen is None:  # (3) first entry that is not a forced track
             for cand in candidates:
                 if "forced" not in cand["title"].lower():
                     chosen = cand
                     break
-        if chosen is None:  # (3) first entry
+        if chosen is None:  # (4) first entry
             chosen = candidates[0]
 
-        if any(tag in chosen["lang"].lower() for tag in SUB_LANG_PREFERENCE) \
-                or "portug" in chosen["title"].lower() \
-                or "brazil" in chosen["title"].lower():
+        portuguese = self._is_portuguese(chosen)
+        if not portuguese and self._translator is not None \
+                and chosen["lang"].lower().startswith("en") \
+                and self._translator.available():
+            translate = True
+
+        if translate:
+            name = "Português (auto)"
+        elif portuguese:
             name = "Português"
         elif chosen["title"]:
             name = chosen["title"]
@@ -655,13 +707,22 @@ class StreamEngine:
             "lang": chosen["lang"],
             "title": chosen["title"],
             "name": name,
+            "translate": translate,
         }
         log.info(
-            "hls %s/%s: subtitle track %s (%s) -> webvtt",
+            "hls %s/%s: subtitle track %s (%s) -> webvtt%s",
             hash_str, file_index, sub["index"], chosen["codec"],
+            " + pt-BR translation" if translate else "",
         )
         self._subs[key] = sub
         return sub
+
+    @staticmethod
+    def _is_portuguese(cand: dict) -> bool:
+        lang = str(cand.get("lang") or "").lower()
+        title = str(cand.get("title") or "").lower()
+        return any(tag in lang for tag in SUB_LANG_PREFERENCE) \
+            or "portug" in title or "brazil" in title
 
     def master_playlist(self, hash_str: str, file_index: int) -> str:
         """Synthetic HLS master playlist declaring the subtitle track.
@@ -673,18 +734,78 @@ class StreamEngine:
         sub = self._sub_plan(hash_str, file_index)
         lines = ["#EXTM3U", "#EXT-X-VERSION:7"]
         if sub is not None:
-            lang = sub["lang"] or "pt"
             name = str(sub["name"] or "").replace('"', "")
-            lines.append(
-                '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="%s",'
-                'LANGUAGE="%s",DEFAULT=YES,AUTOSELECT=YES,FORCED=NO,'
-                'URI="index_vtt.m3u8"' % (name, lang)
-            )
+            if sub.get("translate"):
+                # Original track plus the pt-BR rendition translated on the fly
+                # (same segments, different URIs). hls.js lists both.
+                source = str(sub["title"] or "").strip() \
+                    or SUB_LANG_NAMES.get((sub["lang"] or "").lower(), "") \
+                    or (sub["lang"] or "Original").upper()
+                source = source.replace('"', "")
+                lines.append(
+                    '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="%s",'
+                    'LANGUAGE="%s",DEFAULT=NO,AUTOSELECT=YES,FORCED=NO,'
+                    'URI="index_vtt.m3u8"' % (source, sub["lang"] or "en")
+                )
+                lines.append(
+                    '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="%s",'
+                    'LANGUAGE="pt-BR",DEFAULT=YES,AUTOSELECT=YES,FORCED=NO,'
+                    'URI="%s"' % (name, TRANSLATED_PLAYLIST)
+                )
+            else:
+                lang = sub["lang"] or "pt"
+                lines.append(
+                    '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="%s",'
+                    'LANGUAGE="%s",DEFAULT=YES,AUTOSELECT=YES,FORCED=NO,'
+                    'URI="index_vtt.m3u8"' % (name, lang)
+                )
             lines.append('#EXT-X-STREAM-INF:BANDWIDTH=8000000,SUBTITLES="subs"')
         else:
             lines.append("#EXT-X-STREAM-INF:BANDWIDTH=8000000")
         lines.append("index.m3u8")
         return "\n".join(lines) + "\n"
+
+    def _translation_active(self, hash_str: str, file_index: int) -> bool:
+        """True only when the chosen track is being translated on the fly."""
+        sub = self._sub_plan(hash_str, file_index)
+        return bool(sub and sub.get("translate"))
+
+    def subtitle_playlist(self, hash_str: str, file_index: int) -> str:
+        """The ffmpeg subtitle playlist with URIs pointing at translated segments."""
+        if not self._translation_active(hash_str, file_index):
+            raise FileNotFoundError(TRANSLATED_PLAYLIST)
+        path = self.hls_file(hash_str, file_index, "index_vtt.m3u8")
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+        out = []
+        for line in text.replace("\r\n", "\n").split("\n"):
+            stripped = line.strip()
+            if stripped.endswith(".vtt"):
+                line = line.replace(stripped, stripped[:-4] + TRANSLATED_SUFFIX)
+            out.append(line)
+        return "\n".join(out)
+
+    def translated_vtt(self, hash_str: str, file_index: int, name: str) -> bytes:
+        """Serve one ffmpeg VTT segment translated to pt-BR (cached per version)."""
+        if self._translator is None or not self._translation_active(hash_str, file_index):
+            raise FileNotFoundError(name)
+        clean = os.path.basename(str(name or ""))
+        if not clean.endswith(TRANSLATED_SUFFIX):
+            raise FileNotFoundError(name)
+        source = clean[:-len(TRANSLATED_SUFFIX)] + ".vtt"
+        path = self.hls_file(hash_str, file_index, source)
+        stat = os.stat(path)
+        key = (path, stat.st_mtime_ns, stat.st_size)
+        cached = self._translated.get(key)
+        if cached is not None:
+            return cached
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            body = fh.read()
+        data = self._translator.translate_vtt(body).encode("utf-8")
+        if len(self._translated) >= 512:
+            self._translated.clear()
+        self._translated[key] = data
+        return data
 
     def _spawn_locked(self, hash_str: str, file_index: int, out_dir: str, restarts: int) -> _HlsProc:
         os.makedirs(out_dir, exist_ok=True)

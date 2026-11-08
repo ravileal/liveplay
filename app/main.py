@@ -449,6 +449,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_bytes(
                     ENGINE.master_playlist(hash_str, index).encode("utf-8"),
                     "application/vnd.apple.mpegurl", cache="no-store")
+            # Real-time translated rendition: the ffmpeg subtitle playlist with
+            # its URIs rewritten, and each segment translated when requested.
+            if name == "index_vtt_pt.m3u8":
+                return self._send_bytes(
+                    ENGINE.subtitle_playlist(hash_str, index).encode("utf-8"),
+                    "application/vnd.apple.mpegurl", cache="no-store")
+            if name.endswith(".pt.vtt"):
+                return self._send_bytes(
+                    ENGINE.translated_vtt(hash_str, index, name),
+                    "text/vtt; charset=utf-8", cache="no-store")
             path = ENGINE.hls_file(hash_str, index, name)
         except (FileNotFoundError, KeyError):
             return self._json(404, {"error": "segment not ready"})

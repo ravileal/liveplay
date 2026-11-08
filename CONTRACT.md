@@ -28,6 +28,7 @@ torrent-play-poc/
     main.py            # HTTP server + routing + static files
     transmission.py    # Transmission RPC client
     stream.py          # StreamEngine: piece-aware blocking reader + HLS remux manager
+    translate.py       # optional real-time pt-BR translation of WebVTT cues (CTranslate2)
   web/
     index.html
     app.js
@@ -75,7 +76,8 @@ Sequential download is enforced on every path: `add_magnet` sets it per torrent,
 startup (a failure only logs a warning). `remove` also deletes local data by default.
 
 ## StreamEngine — `app/stream.py`
-Standard library only, `ffmpeg` binary available in the image. Exact public interface:
+Standard library only apart from `translate.py` (CTranslate2 + sentencepiece, optional). `ffmpeg` binary
+available in the image. Exact public interface:
 ```python
 class StreamEngine:
     def __init__(self, rpc: Transmission, download_dir: str, hls_dir: str, self_url: str): ...
@@ -127,6 +129,8 @@ Rules:
 | GET | `/stream/{hash}/{index}` | raw bytes; honours `Range` (`bytes=a-b`, `bytes=a-`) → 206 + `Content-Range`, else 200; `Content-Length` = full file length; blocks until bytes exist |
 | GET | `/hls/{hash}/{index}/index.m3u8` | playlist (`application/vnd.apple.mpegurl`, `Cache-Control: no-store`), starts ffmpeg |
 | GET | `/hls/{hash}/{index}/master.m3u8` | synthetic HLS master playlist declaring the subtitle group (`application/vnd.apple.mpegurl`, `Cache-Control: no-store`), starts ffmpeg |
+| GET | `/hls/{hash}/{index}/index_vtt_pt.m3u8` | ffmpeg subtitle playlist with `indexN.pt.vtt` URIs, served only while translation is active (404 otherwise) |
+| GET | `/hls/{hash}/{index}/indexN.pt.vtt` | translated WebVTT segment (`text/vtt; charset=utf-8`), 404 when translation is inactive or the segment is not ready |
 | GET | `/hls/{hash}/{index}/{segment}` | segment bytes (`video/mp4`; `.vtt` as `text/vtt; charset=utf-8`), 404 if not produced yet |
 Errors as JSON `{"error":"..."}` with proper status. CORS `*` on `/api/*`.
 
@@ -164,6 +168,23 @@ Single page, no build step, no framework. hls.js from `https://cdn.jsdelivr.net/
   (`/stream`) mode has no subtitle UI unless the browser exposes native text tracks.
 - ASS styling and positioning are lost in WebVTT: only text and timing survive the conversion.
 
+### Real-time translation (Argos en→pt-BR)
+
+- When the chosen track is not Portuguese and it is English, the app serves a second rendition
+  `Português (auto)` (`LANGUAGE="pt-BR"`, `DEFAULT=YES`, `URI="index_vtt_pt.m3u8"`) next to the original
+  (`Inglês`, `DEFAULT=NO`). No extra file is written and no second ffmpeg runs: `index_vtt_pt.m3u8` is
+  ffmpeg's own `index_vtt.m3u8` with the segment URIs rewritten to `indexN.pt.vtt`, and each of those is
+  translated on request and cached in memory per file version (mtime + size).
+- Model: the Argos `translate-en_pb-1_9` bundle (Brazilian Portuguese, 64 MB) loaded straight with
+  `ctranslate2` + `sentencepiece` — no torch, no spacy, no stanza. It is baked into the image at build time
+  from `argos-net.com`; that host answers 403 to a `Python-urllib` User-Agent, so the build sends `curl/8`.
+- Each cue is translated as one unit (its lines joined) and split into sentences first, because the model
+  drops short leading sentences that share a line ("Don't you dare!" disappears). Inline `<i>`/`<b>` tags are
+  preserved; timing lines and cue counts are identical to the original segment.
+- Env: `SUB_TRANSLATE=auto|off` (default `auto`), `ARGOS_MODEL_DIR` (default `/app/models/translate-en_pb-1_9`),
+  `SUB_SOURCE_LANG` (debug knob: force the source track by tag, e.g. `en`). Without the model, or with `off`,
+  the master playlist keeps a single rendition and both translated endpoints answer 404.
+
 ## Acceptance (E2E)
 
 Measured on 2026-11-07 with `docker compose up -d --build` on this host, download throttled to 500 KiB/s:
@@ -183,6 +204,14 @@ Measured on 2026-11-07 with `docker compose up -d --build` on this host, downloa
    ("E se o Kisaki puder viajar no tempo também?") rendered during playback on the transcode path;
    `Desligada` disabled it and switching back restored the cues. A file with no text track yields a master
    playlist without the subtitle lines (probe on a subtitle-free MP4).
+7. Real-time translation, measured on 2026-11-08 on the same episode plus a 90 s English-only clip
+   (HEVC + AAC + one SubRip `eng` track, added as a local torrent): the master playlist lists `Inglês`
+   (`DEFAULT=NO`) and `Português (auto)` (`LANGUAGE="pt-BR"`, `DEFAULT=YES`); `index_vtt_pt.m3u8` rewrites the
+   URIs to `indexN.pt.vtt`; a cold translated segment takes 0.02–0.09 s (cached: <1 ms) with timing lines and
+   cue count identical to the original. In the browser the track `Português (auto)` was `showing`, 10 cues were
+   loaded, the active cue "Outra pessoa entra e muda de novo, como eu?" rendered over the video, and switching
+   to `Inglês` showed the original lines. With a Portuguese track present and no forcing, the master playlist
+   has a single rendition and both translated endpoints answer 404; `SUB_TRANSLATE=off` behaves the same.
 
 `test/smoke.sh` runs 1–4 automatically against the same magnet. **Sintel is not usable for step 4**: its MP4
 has `moov` after `mdat` (atom dump: `ftyp`, `free`, `mdat` @40 len 128641498, `moov` @128641538), so ffmpeg

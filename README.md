@@ -81,6 +81,27 @@ terminar nem faz uma segunda leitura.
 Limite: converter ASS para WebVTT perde posicionamento e tipografia (letreiro vira fala normal, karaokê
 some); negrito e itálico sobrevivem. Legendas de imagem (PGS/VobSub) são ignoradas.
 
+### Tradução em tempo real (inglês → pt-BR)
+
+Quando a faixa escolhida não é português e é inglesa, o app publica uma segunda faixa, **Português (auto)**,
+ao lado da original **Inglês**. Nada é gravado em disco e nenhum ffmpeg extra roda: a playlist
+`index_vtt_pt.m3u8` é a própria `index_vtt.m3u8` do ffmpeg com os segmentos renomeados para `indexN.pt.vtt`,
+e cada segmento é traduzido na hora em que o player pede (cache em memória por versão do arquivo). A tradução
+usa o modelo Argos `en→pb` (português do Brasil, 64 MB) rodando em CPU com CTranslate2 — sem torch, sem GPU,
+sem VRAM.
+
+Cada fala é traduzida inteira (as linhas são unidas) e dividida em frases antes de ir para o modelo, porque
+ele come frases curtas no começo da linha ("Don't you dare!" desaparecia). O tempo e a quantidade de falas de
+cada segmento ficam idênticos ao original; itálico/negrito sobrevivem. Custo medido: 20–90 ms por segmento de
+4 s (primeira vez) e menos de 1 ms quando já está em cache — o gargalo continua sendo o ffmpeg, não a tradução.
+
+- `SUB_TRANSLATE=auto` (padrão) liga, `off` desliga e mantém só a faixa original.
+- `SUB_SOURCE_LANG=en` (debug) força a faixa de origem, útil para testar um arquivo que já tem legenda PT.
+- Se a faixa escolhida já é português, não existe tradução: a playlist mestre tem uma faixa só.
+- Qualidade: é tradução automática offline. Ela acerta o grosso do diálogo, mas erra termos da obra,
+  interjeições e placas/letreiros — o mesmo Argos já medido no `sub-translator`, com F1 0,647 contra legenda
+  oficial. Serve para assistir agora; não substitui legenda revisada.
+
 A imagem do Transmission não tem variável de ambiente para nada disso: o `sequential_download` de sessão vem do
 seed de `settings.json` e o app reforça por torrent (`torrent-set`). Para conferir:
 
