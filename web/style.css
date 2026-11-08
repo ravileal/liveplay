@@ -475,6 +475,24 @@ body {
   margin-bottom: 12px;
 }
 
+.player-tools {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.subs-select {
+  background: #16191c;
+  color: inherit;
+  border: 1px solid #2a2f35;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font: inherit;
+  max-width: 260px;
+}
+
 #video {
   display: block;
   width: 100%;

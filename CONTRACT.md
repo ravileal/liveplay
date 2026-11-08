@@ -126,7 +126,8 @@ Rules:
 | GET | `/api/torrents/{hash}/pieces` | `{"pieceCount","pieceSize","bitfield"}` (base64) for the buffer map |
 | GET | `/stream/{hash}/{index}` | raw bytes; honours `Range` (`bytes=a-b`, `bytes=a-`) → 206 + `Content-Range`, else 200; `Content-Length` = full file length; blocks until bytes exist |
 | GET | `/hls/{hash}/{index}/index.m3u8` | playlist (`application/vnd.apple.mpegurl`, `Cache-Control: no-store`), starts ffmpeg |
-| GET | `/hls/{hash}/{index}/{segment}` | segment bytes (`video/mp4`), 404 if not produced yet |
+| GET | `/hls/{hash}/{index}/master.m3u8` | synthetic HLS master playlist declaring the subtitle group (`application/vnd.apple.mpegurl`, `Cache-Control: no-store`), starts ffmpeg |
+| GET | `/hls/{hash}/{index}/{segment}` | segment bytes (`video/mp4`; `.vtt` as `text/vtt; charset=utf-8`), 404 if not produced yet |
 Errors as JSON `{"error":"..."}` with proper status. CORS `*` on `/api/*`.
 
 ## Front — `web/`
@@ -148,6 +149,21 @@ Single page, no build step, no framework. hls.js from `https://cdn.jsdelivr.net/
 - buffer map: 200 cells from `/api/torrents/{hash}/pieces`, refreshed every 2 s, green = downloaded.
 - PT-BR labels, dark UI, readable on mobile.
 
+## Subtitles
+
+- One embedded **text** subtitle track per video is converted to WebVTT by the same ffmpeg process that remuxes
+  the video: `-map 0:<index> -c:s webvtt` on the existing output, segmented on the same 4 s grid, producing
+  `index_vtt.m3u8` + `index0.vtt`, `index1.vtt`… in the same HLS dir as `index.m3u8`. A subtitle-only ffmpeg
+  output does not work ("No streams to mux were specified"), so it always rides the A/V output. Image subtitles
+  (PGS, VobSub) cannot be converted and are ignored.
+- Because ffmpeg 7.1 never writes `#EXT-X-MEDIA:TYPE=SUBTITLES`, the app serves a synthetic `master.m3u8`
+  itself, declaring the subtitle group (`GROUP-ID="subs"`, `URI="index_vtt.m3u8"`) and referencing it from
+  `#EXT-X-STREAM-INF`. Without a usable track the same playlist is served without the subtitle lines.
+- The default track is Portuguese when a track's language tag or title says so; otherwise the first non-forced
+  track, else the first one. The player shows a `Legenda` selector with a `Desligada` option; direct
+  (`/stream`) mode has no subtitle UI unless the browser exposes native text tracks.
+- ASS styling and positioning are lost in WebVTT: only text and timing survive the conversion.
+
 ## Acceptance (E2E)
 
 Measured on 2026-11-07 with `docker compose up -d --build` on this host, download throttled to 500 KiB/s:
@@ -160,6 +176,13 @@ Measured on 2026-11-07 with `docker compose up -d --build` on this host, downloa
    (`seg00000.m4s`, 1.6 MB) is a valid 1080p H.264 + AAC fMP4 (ffprobe).
 5. Playback in a real browser (headless Chrome + hls.js) advances `currentTime` from 0 to 122 s while
    `percentDone` goes 34% → 63%, `readyState=4`, `videoWidth=1920`, zero console errors.
+6. Subtitles, measured on 2026-11-08 with a complete HEVC episode (Tokyo Revengers S04E01, 31 embedded
+   SubRip tracks): `GET /hls/{hash}/0/master.m3u8` → `EXT-X-MEDIA TYPE=SUBTITLES NAME="Português"
+   LANGUAGE="por" URI="index_vtt.m3u8"`, and `index_vtt.m3u8` lists `indexN.vtt` segments holding the PT-BR
+   lines. In a real browser the track "Português" was `showing` and the active cue text
+   ("E se o Kisaki puder viajar no tempo também?") rendered during playback on the transcode path;
+   `Desligada` disabled it and switching back restored the cues. A file with no text track yields a master
+   playlist without the subtitle lines (probe on a subtitle-free MP4).
 
 `test/smoke.sh` runs 1–4 automatically against the same magnet. **Sintel is not usable for step 4**: its MP4
 has `moov` after `mdat` (atom dump: `ftyp`, `free`, `mdat` @40 len 128641498, `moov` @128641538), so ffmpeg

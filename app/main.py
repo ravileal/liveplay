@@ -54,6 +54,7 @@ STATIC_TYPES = {
     ".ico": "image/x-icon",
     ".woff2": "font/woff2",
     ".map": "application/json; charset=utf-8",
+    ".vtt": "text/vtt; charset=utf-8",
 }
 
 # Constructed in main(); module-level so request handlers can reach them.
@@ -442,6 +443,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(404, {"error": "not found"})
         try:
             ENGINE.ensure_hls(hash_str, index)
+            # ffmpeg 7.1 never writes EXT-X-MEDIA TYPE=SUBTITLES, so the master
+            # playlist is synthesised by the engine and served from memory.
+            if name == "master.m3u8":
+                return self._send_bytes(
+                    ENGINE.master_playlist(hash_str, index).encode("utf-8"),
+                    "application/vnd.apple.mpegurl", cache="no-store")
             path = ENGINE.hls_file(hash_str, index, name)
         except (FileNotFoundError, KeyError):
             return self._json(404, {"error": "segment not ready"})
@@ -454,6 +461,8 @@ class Handler(BaseHTTPRequestHandler):
         if name.endswith(".m3u8"):
             return self._send_file(
                 path, "application/vnd.apple.mpegurl", cache="no-store")
+        if name.endswith(".vtt"):
+            return self._send_file(path, "text/vtt; charset=utf-8", cache="no-store")
         return self._send_file(path, "video/mp4", cache="no-store")
 
     # ------------------------------------------------------------------ log

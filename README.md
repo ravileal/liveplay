@@ -68,6 +68,19 @@ ETAs e a lista de arquivos. Clique no arquivo de vídeo para abrir o player (HLS
 4. **Modo direto**: o `<video>` consome `/stream` com range requests, útil quando o remux não é possível
    (mas o navegador ainda precisa decodificar o codec original).
 
+### Legendas
+
+O mesmo ffmpeg que remuxa o vídeo também extrai **uma** faixa de legenda de texto embutida e a converte em
+WebVTT na mesma grade de 4 s (`index_vtt.m3u8` + `index0.vtt`, `index1.vtt`… na mesma pasta do HLS). A faixa
+padrão é a de português quando existe (pela tag de idioma ou pelo título da faixa); senão a primeira faixa
+não-forced. O player carrega uma playlist mestre gerada pelo app — o ffmpeg 7.1 não escreve
+`#EXT-X-MEDIA TYPE=SUBTITLES` sozinho — e mostra um seletor **Legenda** com a opção **Desligada**. Como a
+legenda fica intercalada com o vídeo no MKV, ela sai no mesmo ritmo do download: não espera o arquivo
+terminar nem faz uma segunda leitura.
+
+Limite: converter ASS para WebVTT perde posicionamento e tipografia (letreiro vira fala normal, karaokê
+some); negrito e itálico sobrevivem. Legendas de imagem (PGS/VobSub) são ignoradas.
+
 A imagem do Transmission não tem variável de ambiente para nada disso: o `sequential_download` de sessão vem do
 seed de `settings.json` e o app reforça por torrent (`torrent-set`). Para conferir:
 

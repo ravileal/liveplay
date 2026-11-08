@@ -11,6 +11,7 @@ Standard library only. ``ffmpeg`` must be on PATH.
 from __future__ import annotations
 
 import base64
+import json
 import logging
 import os
 import subprocess
@@ -51,6 +52,10 @@ TRANSCODE_CRF = os.environ.get("HLS_TRANSCODE_CRF", "21")
 BROWSER_VIDEO_CODECS = {"h264", "vp8", "vp9", "av1"}
 # 8-bit 4:2:0 only; Hi10P/4:2:2/4:4:4 H.264 is not decodable in browsers.
 BROWSER_H264_PIX_FMTS = {"yuv420p", "yuvj420p"}
+# Text subtitle codecs ffmpeg can convert to WebVTT (image subs such as PGS cannot).
+SUB_TITLE_CODECS = {"subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "text"}
+# Language tags/titles treated as Portuguese when choosing the default track.
+SUB_LANG_PREFERENCE = ("pt-br", "pt", "por", "pb")
 
 # How long a blocking read waits for pieces before giving up.
 STREAM_WAIT_TIMEOUT = float(os.environ.get("STREAM_WAIT_TIMEOUT", "1800"))
@@ -84,6 +89,7 @@ class StreamEngine:
         self._lock = threading.RLock()
         self._hls: dict[tuple[str, int], _HlsProc] = {}
         self._plans: dict[tuple[str, int], str] = {}
+        self._subs: dict[tuple[str, int], dict] = {}
         self._reaper: threading.Thread | None = None
         self._stop = threading.Event()
 
@@ -520,6 +526,125 @@ class StreamEngine:
         self._plans[key] = plan
         return plan
 
+    def _sub_plan(self, hash_str: str, file_index: int) -> dict | None:
+        """Return the embedded text subtitle track to convert, or ``None``.
+
+        Probes the local partial file once per (hash, index) and caches only
+        positive results, so a transient failure retries on the next spawn.
+        Any failure returns ``None``: a probe must never break playback.
+        """
+        key = (str(hash_str).lower(), int(file_index))
+        cached = self._subs.get(key)
+        if cached is not None:
+            return cached
+        try:
+            torrent = self._torrent(hash_str)
+            entry = self._file_entry(torrent, file_index)
+            path = self._path_from_entry(entry, torrent, hash_str, file_index)
+            probe = subprocess.run(
+                [
+                    "ffprobe",
+                    "-v", "error",
+                    "-select_streams", "s",
+                    "-show_entries", "stream=index,codec_name:stream_tags=language,title",
+                    "-of", "json",
+                    path,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=HLS_PROBE_TIMEOUT,
+            )
+            streams = json.loads(probe.stdout or "{}").get("streams") or []
+        except Exception as exc:  # noqa: BLE001 - a probe must never break playback
+            log.debug("hls subtitle probe failed for %s/%s: %s", hash_str, file_index, exc)
+            return None
+
+        candidates = []
+        for stream in streams:
+            if not isinstance(stream, dict):
+                continue
+            codec = str(stream.get("codec_name") or "").lower()
+            if codec not in SUB_TITLE_CODECS:
+                continue
+            tags = stream.get("tags") or {}
+            if not isinstance(tags, dict):
+                tags = {}
+            try:
+                index = int(stream.get("index"))
+            except (TypeError, ValueError):
+                continue
+            candidates.append({
+                "index": index,
+                "codec": codec,
+                "lang": str(tags.get("language") or ""),
+                "title": str(tags.get("title") or ""),
+            })
+        if not candidates:
+            return None
+
+        chosen = None
+        for cand in candidates:  # (1) Portuguese
+            lang = cand["lang"].lower()
+            title = cand["title"].lower()
+            if any(tag in lang for tag in SUB_LANG_PREFERENCE) \
+                    or "portug" in title or "brazil" in title:
+                chosen = cand
+                break
+        if chosen is None:  # (2) first entry that is not a forced track
+            for cand in candidates:
+                if "forced" not in cand["title"].lower():
+                    chosen = cand
+                    break
+        if chosen is None:  # (3) first entry
+            chosen = candidates[0]
+
+        if any(tag in chosen["lang"].lower() for tag in SUB_LANG_PREFERENCE) \
+                or "portug" in chosen["title"].lower() \
+                or "brazil" in chosen["title"].lower():
+            name = "Português"
+        elif chosen["title"]:
+            name = chosen["title"]
+        elif chosen["lang"]:
+            name = chosen["lang"].upper()
+        else:
+            name = "Legenda %d" % (candidates.index(chosen) + 1)
+
+        sub = {
+            "index": chosen["index"],
+            "lang": chosen["lang"],
+            "title": chosen["title"],
+            "name": name,
+        }
+        log.info(
+            "hls %s/%s: subtitle track %s (%s) -> webvtt",
+            hash_str, file_index, sub["index"], chosen["codec"],
+        )
+        self._subs[key] = sub
+        return sub
+
+    def master_playlist(self, hash_str: str, file_index: int) -> str:
+        """Synthetic HLS master playlist declaring the subtitle track.
+
+        ffmpeg 7.1 does not emit ``EXT-X-MEDIA TYPE=SUBTITLES`` itself, so the
+        app serves this text instead. No process is started and no file is
+        written here: the HTTP layer serves the returned string.
+        """
+        sub = self._sub_plan(hash_str, file_index)
+        lines = ["#EXTM3U", "#EXT-X-VERSION:7"]
+        if sub is not None:
+            lang = sub["lang"] or "pt"
+            name = str(sub["name"] or "").replace('"', "")
+            lines.append(
+                '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="%s",'
+                'LANGUAGE="%s",DEFAULT=YES,AUTOSELECT=YES,FORCED=NO,'
+                'URI="index_vtt.m3u8"' % (name, lang)
+            )
+            lines.append('#EXT-X-STREAM-INF:BANDWIDTH=8000000,SUBTITLES="subs"')
+        else:
+            lines.append("#EXT-X-STREAM-INF:BANDWIDTH=8000000")
+        lines.append("index.m3u8")
+        return "\n".join(lines) + "\n"
+
     def _spawn_locked(self, hash_str: str, file_index: int, out_dir: str, restarts: int) -> _HlsProc:
         os.makedirs(out_dir, exist_ok=True)
         playlist = os.path.join(out_dir, "index.m3u8")
@@ -549,6 +674,12 @@ class StreamEngine:
         # saturate the host; stream copy stays unpaced because it costs almost
         # nothing.
         input_args = ["-re"] if plan == "transcode" else []
+        sub = self._sub_plan(hash_str, file_index)
+        sub_args = []
+        if sub is not None:
+            # One embedded text track rides the same output as WebVTT,
+            # segmented on the same 4 s grid (index_vtt.m3u8 + indexN.vtt).
+            sub_args = ["-map", "0:%d" % sub["index"], "-c:s", "webvtt"]
         cmd = [
             "ffmpeg",
             "-hide_banner",
@@ -562,6 +693,7 @@ class StreamEngine:
             "-c:a", "aac",
             "-ac", "2",
             "-b:a", "160k",
+            *sub_args,
             "-f", "hls",
             "-hls_time", "4",
             "-hls_playlist_type", "event",

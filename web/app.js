@@ -33,6 +33,7 @@
     modeDirect: $('mode-direct'),
     video: $('video'),
     hint: $('player-hint'),
+    subsSelect: $('subs-select'),
     retry: $('player-retry'),
     bufferMap: $('buffer-map'),
     bufferLabel: $('buffer-label')
@@ -646,6 +647,93 @@
     dom.player.hidden = true;
     dom.playerTitle.textContent = '—';
     dom.bufferLabel.textContent = '';
+    resetSubtitleSelect();
+  }
+
+  function resetSubtitleSelect() {
+    dom.subsSelect.textContent = '';
+    dom.subsSelect.hidden = true;
+  }
+
+  function pickDefaultSubtitle(tracks) {
+    var i;
+    for (i = 0; i < tracks.length; i++) {
+      var lang = String(tracks[i] && tracks[i].lang || '').toLowerCase();
+      var name = String(tracks[i] && tracks[i].name || '').toLowerCase();
+      if (lang.indexOf('pt') === 0 || name.indexOf('portug') >= 0) return i;
+    }
+    return 0;
+  }
+
+  function renderSubtitleTracks(hls, token) {
+    if (!hls || token !== state.token) return;
+    var tracks = hls.subtitleTracks || [];
+    dom.subsSelect.textContent = '';
+    if (!tracks.length) {
+      dom.subsSelect.hidden = true;
+      return;
+    }
+    var off = document.createElement('option');
+    off.value = '-1';
+    off.textContent = 'Desligada';
+    dom.subsSelect.appendChild(off);
+    for (var i = 0; i < tracks.length; i++) {
+      var track = tracks[i] || {};
+      var opt = document.createElement('option');
+      opt.value = String(i);
+      opt.textContent = track.name || track.lang || ('Faixa ' + (i + 1));
+      dom.subsSelect.appendChild(opt);
+    }
+    var chosen = pickDefaultSubtitle(tracks);
+    hls.subtitleTrack = chosen;
+    hls.subtitleDisplay = true;
+    dom.subsSelect.value = String(chosen);
+    dom.subsSelect.hidden = false;
+  }
+
+  function nativeSubtitleTracks() {
+    var all = dom.video.textTracks || [];
+    var usable = [];
+    for (var i = 0; i < all.length; i++) {
+      var t = all[i];
+      if (t && (t.kind === 'subtitles' || t.kind === 'captions')) usable.push(t);
+    }
+    return usable;
+  }
+
+  function applyNativeSubtitleTrack(n) {
+    var usable = nativeSubtitleTracks();
+    for (var i = 0; i < usable.length; i++) {
+      usable[i].mode = (i === n) ? 'showing' : 'disabled';
+    }
+  }
+
+  function renderNativeSubtitleTracks() {
+    var usable = nativeSubtitleTracks();
+    dom.subsSelect.textContent = '';
+    if (!usable.length) {
+      dom.subsSelect.hidden = true;
+      return;
+    }
+    var off = document.createElement('option');
+    off.value = '-1';
+    off.textContent = 'Desligada';
+    dom.subsSelect.appendChild(off);
+    for (var i = 0; i < usable.length; i++) {
+      var t = usable[i];
+      var opt = document.createElement('option');
+      opt.value = String(i);
+      opt.textContent = t.label || t.language || ('Faixa ' + (i + 1));
+      dom.subsSelect.appendChild(opt);
+    }
+    var meta = [];
+    for (i = 0; i < usable.length; i++) {
+      meta.push({ lang: usable[i].language, name: usable[i].label });
+    }
+    var chosen = pickDefaultSubtitle(meta);
+    applyNativeSubtitleTrack(chosen);
+    dom.subsSelect.value = String(chosen);
+    dom.subsSelect.hidden = false;
   }
 
   function loadPlayer() {
@@ -679,7 +767,7 @@
       return;
     }
 
-    var url = '/hls/' + hashUrl(state.open.hash) + '/' + state.open.index + '/index.m3u8';
+    var url = '/hls/' + hashUrl(state.open.hash) + '/' + state.open.index + '/master.m3u8';
     var hls = new Hls({
       enableWorker: true,
       lowLatencyMode: false,
@@ -700,8 +788,14 @@
 
     hls.on(Hls.Events.MANIFEST_PARSED, function () {
       if (token !== state.token) return;
+      renderSubtitleTracks(hls, token);
       clearHint();
       tryPlay();
+    });
+
+    hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, function () {
+      if (token !== state.token) return;
+      renderSubtitleTracks(hls, token);
     });
 
     hls.on(Hls.Events.FRAG_LOADED, function () {
@@ -743,8 +837,13 @@
 
   function startDirect(token) {
     if (token !== state.token || !state.open) return;
+    resetSubtitleSelect();
     dom.video.src = '/stream/' + hashUrl(state.open.hash) + '/' + state.open.index;
     try { dom.video.load(); } catch (e) { /* noop */ }
+    dom.video.addEventListener('loadedmetadata', function () {
+      if (token !== state.token) return;
+      try { renderNativeSubtitleTracks(); } catch (e) { /* noop */ }
+    }, { once: true });
     tryPlay();
   }
 
@@ -873,6 +972,19 @@
     });
 
     dom.playerClose.addEventListener('click', closePlayer);
+
+    dom.subsSelect.addEventListener('change', function () {
+      var n = parseInt(dom.subsSelect.value, 10);
+      if (isNaN(n)) return;
+      if (state.hls) {
+        state.hls.subtitleTrack = n;
+        state.hls.subtitleDisplay = n >= 0;
+        return;
+      }
+      if (state.mode === 'direct') {
+        try { applyNativeSubtitleTrack(n); } catch (e) { /* noop */ }
+      }
+    });
 
     dom.video.addEventListener('stalled', onBuffering);
     dom.video.addEventListener('waiting', onBuffering);
