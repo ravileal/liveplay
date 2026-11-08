@@ -70,13 +70,19 @@ ETAs e a lista de arquivos. Clique no arquivo de vídeo para abrir o player (HLS
 
 ### Legendas
 
-O mesmo ffmpeg que remuxa o vídeo também extrai **uma** faixa de legenda de texto embutida e a converte em
-WebVTT na mesma grade de 4 s (`index_vtt.m3u8` + `index0.vtt`, `index1.vtt`… na mesma pasta do HLS). A faixa
-padrão é a de português quando existe (pela tag de idioma ou pelo título da faixa); senão a primeira faixa
-não-forced. O player carrega uma playlist mestre gerada pelo app — o ffmpeg 7.1 não escreve
-`#EXT-X-MEDIA TYPE=SUBTITLES` sozinho — e mostra um seletor **Legenda** com a opção **Desligada**. Como a
-legenda fica intercalada com o vídeo no MKV, ela sai no mesmo ritmo do download: não espera o arquivo
-terminar nem faz uma segunda leitura.
+O app extrai **uma** faixa de legenda de texto embutida com um ffmpeg dedicado, só de legenda: converte em
+WebVTT, corta em segmentos de ~4 s (`vtt00000.vtt`, `vtt00001.vtt`… na mesma pasta do HLS) e escreve uma lista
+`index_vtt.csv` com nome e tempo de cada segmento. A playlist `index_vtt.m3u8` é montada a partir dessa lista,
+então existe desde o primeiro segmento e cresce junto com o arquivo. Separar do remux do vídeo é obrigatório:
+o muxer hls do ffmpeg só escreve rendição de legenda junto de um stream de áudio/vídeo, e o remux de vídeo
+termina assim que cobre o arquivo — o caso normal de um torrent já baixado, em que ninguém mais escreveria
+legenda nenhuma.
+
+A faixa padrão é a de português quando existe (pela tag de idioma ou pelo título da faixa); senão a primeira
+faixa não-forced. O player carrega uma playlist mestre gerada pelo app — o ffmpeg 7.1 não escreve
+`#EXT-X-MEDIA TYPE=SUBTITLES` sozinho — e mostra um seletor **Legenda** com a opção **Desligada**. Enquanto o
+primeiro segmento não sai, as playlists de legenda respondem uma playlist EVENT vazia (nunca 404: o hls.js trata
+esse 404 como fatal e derruba a faixa).
 
 Limite: converter ASS para WebVTT perde posicionamento e tipografia (letreiro vira fala normal, karaokê
 some); negrito e itálico sobrevivem. Legendas de imagem (PGS/VobSub) são ignoradas.
@@ -85,10 +91,10 @@ some); negrito e itálico sobrevivem. Legendas de imagem (PGS/VobSub) são ignor
 
 Quando a faixa escolhida não é português e é inglesa, o app publica uma segunda faixa, **Português (auto)**,
 ao lado da original **Inglês**. Nada é gravado em disco e nenhum ffmpeg extra roda: a playlist
-`index_vtt_pt.m3u8` é a própria `index_vtt.m3u8` do ffmpeg com os segmentos renomeados para `indexN.pt.vtt`,
-e cada segmento é traduzido na hora em que o player pede (cache em memória por versão do arquivo). A tradução
-usa o modelo Argos `en→pb` (português do Brasil, 64 MB) rodando em CPU com CTranslate2 — sem torch, sem GPU,
-sem VRAM.
+`index_vtt_pt.m3u8` é montada da mesma lista de segmentos, com as URIs trocadas para `vtt00000.pt.vtt`,
+`vtt00001.pt.vtt`…, e cada segmento é traduzido na hora em que o player pede (cache em memória por versão do
+arquivo). A tradução usa o modelo Argos `en→pb` (português do Brasil, 64 MB) rodando em CPU com CTranslate2 —
+sem torch, sem GPU, sem VRAM.
 
 Cada fala é traduzida inteira (as linhas são unidas) e dividida em frases antes de ir para o modelo, porque
 ele come frases curtas no começo da linha ("Don't you dare!" desaparecia). O tempo e a quantidade de falas de

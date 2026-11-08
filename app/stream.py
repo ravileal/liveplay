@@ -13,6 +13,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import math
 import os
 import subprocess
 import threading
@@ -50,7 +51,7 @@ HLS_RESTART_BACKOFF = (3.0, 6.0, 12.0, 24.0, 30.0)
 # auto: stream copy when the browser can decode the source, else transcode to
 # H.264. off: always stream copy (old behaviour). force: always transcode.
 HLS_VIDEO_MODE = os.environ.get("HLS_VIDEO_TRANSCODE", "auto").strip().lower()
-HLS_PROBE_TIMEOUT = float(os.environ.get("HLS_PROBE_TIMEOUT", "8"))
+HLS_PROBE_TIMEOUT = float(os.environ.get("HLS_PROBE_TIMEOUT", "20"))
 TRANSCODE_PRESET = os.environ.get("HLS_TRANSCODE_PRESET", "veryfast")
 TRANSCODE_CRF = os.environ.get("HLS_TRANSCODE_CRF", "21")
 # Codecs MSE plays in Chrome/Firefox on Linux. HEVC is deliberately absent:
@@ -69,6 +70,14 @@ SUB_TRANSLATE_MODE = os.environ.get("SUB_TRANSLATE", "auto").strip().lower()
 SUB_SOURCE_LANG = os.environ.get("SUB_SOURCE_LANG", "").strip().lower()
 TRANSLATED_SUFFIX = ".pt.vtt"
 TRANSLATED_PLAYLIST = "index_vtt_pt.m3u8"
+# The source subtitle rendition is produced by a dedicated, subtitle-only
+# ffmpeg (see ``ensure_subtitles``): a complete file has no video remuxer
+# running, and ffmpeg's hls muxer cannot emit a subtitle rendition on its own.
+SOURCE_SUBTITLE_PLAYLIST = "index_vtt.m3u8"
+SUBTITLE_SEGMENT_LIST = "index_vtt.csv"
+SUBTITLE_SEGMENT_PATTERN = "vtt%05d.vtt"
+SUBTITLE_LOG = "subtitles.log"
+SUBTITLE_SEGMENT_TIME = 4
 # Served while ffmpeg has not written its first subtitle segment yet: legal,
 # empty, and live, so hls.js keeps reloading instead of failing the rendition.
 EMPTY_SUBTITLE_PLAYLIST = (
@@ -113,10 +122,10 @@ class _HlsProc:
     """Bookkeeping for one ffmpeg remuxer."""
 
     __slots__ = ("proc", "out_dir", "playlist", "last_access", "restarts", "started", "next_try",
-                 "started_bytes", "sub")
+                 "started_bytes")
 
     def __init__(self, proc: subprocess.Popen, out_dir: str, playlist: str, restarts: int = 0,
-                 started_bytes: int = 0, sub: bool = False):
+                 started_bytes: int = 0):
         self.proc = proc
         self.out_dir = out_dir
         self.playlist = playlist
@@ -125,9 +134,19 @@ class _HlsProc:
         self.started = self.last_access
         self.next_try = 0.0
         self.started_bytes = started_bytes
-        # Whether this remuxer was started with a subtitle map. The master
-        # playlist advertises subtitle renditions only when it was.
-        self.sub = bool(sub)
+
+
+class _SubProc:
+    """Bookkeeping for one subtitle-only ffmpeg (webvtt segmenter)."""
+
+    __slots__ = ("proc", "list_path", "last_access", "restarts", "next_try")
+
+    def __init__(self, proc: subprocess.Popen, list_path: str, restarts: int = 0):
+        self.proc = proc
+        self.list_path = list_path
+        self.last_access = time.monotonic()
+        self.restarts = restarts
+        self.next_try = 0.0
 
 
 class StreamEngine:
@@ -142,6 +161,7 @@ class StreamEngine:
 
         self._lock = threading.RLock()
         self._hls: dict[tuple[str, int], _HlsProc] = {}
+        self._vtt: dict[tuple[str, int], _SubProc] = {}
         self._plans: dict[tuple[str, int], str] = {}
         self._subs: dict[tuple[str, int], dict] = {}
         self._translated: dict[tuple, bytes] = {}
@@ -455,6 +475,12 @@ class StreamEngine:
                     log.info("hls idle timeout, killing %s/%s", *key)
                     self._kill_locked(entry)
                     self._hls.pop(key, None)
+                for key, entry in list(self._vtt.items()):
+                    if now - entry.last_access <= HLS_IDLE_TIMEOUT:
+                        continue
+                    log.info("subtitle idle timeout, killing %s/%s", *key)
+                    self._kill_locked(entry)
+                    self._vtt.pop(key, None)
 
     def _kill_locked(self, entry: _HlsProc) -> None:
         proc = entry.proc
@@ -623,7 +649,7 @@ class StreamEngine:
                     "ffprobe",
                     "-v", "error",
                     "-select_streams", "s",
-                    "-show_entries", "stream=index,codec_name:stream_tags=language,title",
+                    "-show_entries", "stream=index,codec_name:stream_tags=language,title:format=duration",
                     "-of", "json",
                     path,
                 ],
@@ -631,7 +657,12 @@ class StreamEngine:
                 text=True,
                 timeout=HLS_PROBE_TIMEOUT,
             )
-            streams = json.loads(probe.stdout or "{}").get("streams") or []
+            probe_json = json.loads(probe.stdout or "{}")
+            streams = probe_json.get("streams") or []
+            try:
+                duration = float((probe_json.get("format") or {}).get("duration") or 0)
+            except (TypeError, ValueError):
+                duration = 0.0
         except Exception as exc:  # noqa: BLE001 - a probe must never break playback
             log.debug("hls subtitle probe failed for %s/%s: %s", hash_str, file_index, exc)
             return None
@@ -717,6 +748,7 @@ class StreamEngine:
             "title": chosen["title"],
             "name": name,
             "translate": translate,
+            "duration": duration,
         }
         log.info(
             "hls %s/%s: subtitle track %s (%s) -> webvtt%s",
@@ -733,20 +765,6 @@ class StreamEngine:
         return any(tag in lang for tag in SUB_LANG_PREFERENCE) \
             or "portug" in title or "brazil" in title
 
-    def _remuxer_has_subs(self, hash_str: str, file_index: int) -> bool:
-        """True when the live remuxer can actually emit the subtitle playlist.
-
-        A remuxer that was spawned without a subtitle map never writes
-        ``index_vtt.m3u8``, so the master playlist must not offer it. With no
-        live remuxer the plan alone decides, because the next spawn honours it.
-        """
-        key = (str(hash_str).lower(), int(file_index))
-        with self._lock:
-            entry = self._hls.get(key)
-        if entry is None or entry.proc is None or entry.proc.poll() is not None:
-            return True
-        return entry.sub
-
     def master_playlist(self, hash_str: str, file_index: int) -> str:
         """Synthetic HLS master playlist declaring the subtitle track.
 
@@ -755,13 +773,6 @@ class StreamEngine:
         written here: the HTTP layer serves the returned string.
         """
         sub = self._sub_plan(hash_str, file_index)
-        if sub is not None and not self._remuxer_has_subs(hash_str, file_index):
-            # The live remuxer was started before the subtitle track was known,
-            # so it will never write index_vtt.m3u8. Advertising it anyway makes
-            # hls.js poll a 404 until it fails fatally and drops the video.
-            log.info("hls %s/%s: no subtitle rendition, remuxer runs without subs",
-                     hash_str, file_index)
-            sub = None
         lines = ["#EXTM3U", "#EXT-X-VERSION:7"]
         if sub is not None:
             name = str(sub["name"] or "").replace('"', "")
@@ -800,27 +811,169 @@ class StreamEngine:
         sub = self._sub_plan(hash_str, file_index)
         return bool(sub and sub.get("translate"))
 
-    def subtitle_playlist(self, hash_str: str, file_index: int) -> str:
-        """The ffmpeg subtitle playlist with URIs pointing at translated segments."""
-        if not self._translation_active(hash_str, file_index):
+    def subtitle_playlist(self, hash_str: str, file_index: int,
+                          translated: bool = True) -> str:
+        """Playlist over the segmented track, optionally rewritten to pt-BR.
+
+        The URIs are built from the segmenter's own csv list, so the playlist
+        is available as soon as the first segment lands and keeps growing
+        while the rest of the track is converted.
+        """
+        sub = self._sub_plan(hash_str, file_index)
+        if sub is None or (translated and not sub.get("translate")):
             raise FileNotFoundError(TRANSLATED_PLAYLIST)
-        try:
-            path = self.hls_file(hash_str, file_index, "index_vtt.m3u8")
-        except FileNotFoundError:
-            # ffmpeg only writes the subtitle playlist together with its first
-            # segment, so early requests find nothing. A 404 is fatal for
-            # hls.js; an empty EVENT playlist is not, and the player picks the
-            # cues up on its next reload.
+        self.ensure_subtitles(hash_str, file_index)
+        rows = self._read_segment_list(self._segment_list_path(hash_str, file_index))
+        if not rows:
+            # The segmenter has not written its first segment yet. A 404 is
+            # fatal for hls.js; an empty EVENT playlist is not, and the player
+            # picks the cues up on its next reload.
             return EMPTY_SUBTITLE_PLAYLIST
-        with open(path, "r", encoding="utf-8", errors="replace") as fh:
-            text = fh.read()
-        out = []
-        for line in text.replace("\r\n", "\n").split("\n"):
-            stripped = line.strip()
-            if stripped.endswith(".vtt"):
-                line = line.replace(stripped, stripped[:-4] + TRANSLATED_SUFFIX)
-            out.append(line)
-        return "\n".join(out)
+        longest = max(end - start for _, start, end in rows)
+        lines = [
+            "#EXTM3U",
+            "#EXT-X-VERSION:3",
+            "#EXT-X-TARGETDURATION:%d" % max(int(SUBTITLE_SEGMENT_TIME),
+                                             int(math.ceil(longest))),
+            "#EXT-X-MEDIA-SEQUENCE:0",
+            "#EXT-X-PLAYLIST-TYPE:EVENT",
+        ]
+        for name, start, end in rows:
+            uri = name[:-len(".vtt")] + (TRANSLATED_SUFFIX if translated else ".vtt")
+            lines.append("#EXTINF:%.6f," % (end - start))
+            lines.append(uri)
+        if self._subtitles_complete(hash_str, file_index,
+                                    float(sub.get("duration") or 0)):
+            lines.append("#EXT-X-ENDLIST")
+        return "\n".join(lines) + "\n"
+
+    def _segment_list_path(self, hash_str: str, file_index: int) -> str:
+        return os.path.join(self._hls_out_dir(hash_str, file_index), SUBTITLE_SEGMENT_LIST)
+
+    @staticmethod
+    def _read_segment_list(path: str) -> list[tuple[str, float, float]]:
+        """Parse ffmpeg's csv segment list into ``(name, start, end)`` rows."""
+        rows: list[tuple[str, float, float]] = []
+        try:
+            with open(path, "r", encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    parts = line.strip().split(",")
+                    if len(parts) < 3:
+                        continue
+                    name = os.path.basename(parts[0])
+                    if not name.endswith(".vtt"):
+                        continue
+                    try:
+                        start = float(parts[1])
+                        end = float(parts[2])
+                    except ValueError:
+                        continue
+                    if end <= start:
+                        continue
+                    rows.append((name, start, end))
+        except OSError:
+            return []
+        return rows
+
+    def _subtitles_complete(self, hash_str: str, file_index: int, duration: float) -> bool:
+        """True when the segment list already reaches the end of the track."""
+        if duration <= 0:
+            return False
+        rows = self._read_segment_list(self._segment_list_path(hash_str, file_index))
+        if not rows:
+            return False
+        return rows[-1][2] >= duration - 1.0
+
+    def ensure_subtitles(self, hash_str: str, file_index: int) -> str | None:
+        """Start (or reuse) the subtitle-only ffmpeg and return its segment list.
+
+        ffmpeg's hls muxer cannot emit a subtitle rendition without an audio or
+        video stream, and the video remuxer exits as soon as it has covered the
+        file — always the case for a fully downloaded torrent. Subtitles are
+        therefore segmented by a dedicated, cheap, text-only process that does
+        not depend on playback.
+        """
+        sub = self._sub_plan(hash_str, file_index)
+        if sub is None:
+            return None
+        key = (str(hash_str).lower(), int(file_index))
+        out_dir = self._hls_out_dir(hash_str, file_index)
+        list_path = os.path.join(out_dir, SUBTITLE_SEGMENT_LIST)
+        now = time.monotonic()
+        with self._lock:
+            self._ensure_reaper_locked()
+            entry = self._vtt.get(key)
+            if entry is not None:
+                entry.last_access = now
+                if entry.proc is not None and entry.proc.poll() is None:
+                    return entry.list_path
+                if now < entry.next_try:
+                    return entry.list_path
+            if self._subtitles_complete(hash_str, file_index,
+                                        float(sub.get("duration") or 0)):
+                return list_path
+            restarts = (entry.restarts + 1) if entry is not None else 1
+            backoff = HLS_RESTART_BACKOFF[max(0, min(restarts - 1, len(HLS_RESTART_BACKOFF) - 1))]
+            fresh = self._spawn_subtitles_locked(hash_str, file_index, out_dir, sub, restarts)
+            fresh.next_try = now + backoff
+            self._vtt[key] = fresh
+            return fresh.list_path
+
+    def _clear_subtitles_locked(self, out_dir: str) -> None:
+        """Drop segments from an interrupted run so numbering starts clean."""
+        try:
+            names = os.listdir(out_dir)
+        except OSError:
+            return
+        for name in names:
+            if not (name.endswith(".vtt") or name == SUBTITLE_SEGMENT_LIST):
+                continue
+            try:
+                os.remove(os.path.join(out_dir, name))
+            except OSError as exc:
+                log.debug("hls subtitle discard %s: %s", name, exc)
+
+    def _spawn_subtitles_locked(self, hash_str: str, file_index: int, out_dir: str,
+                                sub: dict, restarts: int) -> _SubProc:
+        os.makedirs(out_dir, exist_ok=True)
+        self._clear_subtitles_locked(out_dir)
+        list_path = os.path.join(out_dir, SUBTITLE_SEGMENT_LIST)
+        # Cue timestamps stay absolute (no -reset_timestamps): hls.js positions
+        # WebVTT cues on the media timeline, so each fragment carries its own
+        # real timecodes while the playlist only supplies the fragment grid.
+        cmd = [
+            "ffmpeg",
+            "-hide_banner",
+            "-loglevel", "warning",
+            "-nostdin",
+            "-i", f"{self.self_url}/stream/{hash_str}/{file_index}",
+            "-map", "0:%d" % sub["index"],
+            "-c:s", "webvtt",
+            "-f", "segment",
+            "-segment_time", "%d" % SUBTITLE_SEGMENT_TIME,
+            "-segment_format", "webvtt",
+            "-segment_list", list_path,
+            "-segment_list_type", "csv",
+            "-segment_list_flags", "+live",
+            os.path.join(out_dir, SUBTITLE_SEGMENT_PATTERN),
+        ]
+        log_path = os.path.join(out_dir, SUBTITLE_LOG)
+        log_fh = open(log_path, "ab", buffering=0)
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                stdin=subprocess.DEVNULL,
+                stdout=log_fh,
+                stderr=log_fh,
+                cwd=out_dir,
+                start_new_session=True,
+                close_fds=True,
+            )
+        finally:
+            log_fh.close()
+        log.info("started subtitle ffmpeg pid %s for %s/%s (track %s)",
+                 proc.pid, hash_str, file_index, sub["index"])
+        return _SubProc(proc, list_path, restarts=restarts)
 
     def translated_vtt(self, hash_str: str, file_index: int, name: str) -> bytes:
         """Serve one ffmpeg VTT segment translated to pt-BR (cached per version)."""
@@ -873,12 +1026,9 @@ class StreamEngine:
         # saturate the host; stream copy stays unpaced because it costs almost
         # nothing.
         input_args = ["-re"] if plan == "transcode" else []
-        sub = self._sub_plan(hash_str, file_index)
-        sub_args = []
-        if sub is not None:
-            # One embedded text track rides the same output as WebVTT,
-            # segmented on the same 4 s grid (index_vtt.m3u8 + indexN.vtt).
-            sub_args = ["-map", "0:%d" % sub["index"], "-c:s", "webvtt"]
+        # Subtitles never ride this process: ffmpeg's hls muxer only emits a
+        # subtitle rendition next to an A/V stream, and this remuxer exits as
+        # soon as the file is covered. ``ensure_subtitles`` owns index_vtt.m3u8.
         cmd = [
             "ffmpeg",
             "-hide_banner",
@@ -892,7 +1042,6 @@ class StreamEngine:
             "-c:a", "aac",
             "-ac", "2",
             "-b:a", "160k",
-            *sub_args,
             "-f", "hls",
             "-hls_time", "4",
             "-hls_playlist_type", "event",
@@ -930,7 +1079,7 @@ class StreamEngine:
             log_fh.close()
         log.info("started ffmpeg pid %s for %s/%s", proc.pid, hash_str, file_index)
         return _HlsProc(proc, out_dir, playlist, restarts=restarts,
-                        started_bytes=started_bytes, sub=sub is not None)
+                        started_bytes=started_bytes)
 
     def _is_complete(self, hash_str: str, file_index: int) -> bool:
         try:
@@ -959,7 +1108,10 @@ class StreamEngine:
             log.debug("hls discard %s/%s: %s", hash_str, file_index, exc)
             return
         for name in names:
-            if name == "ffmpeg.log":
+            if name in ("ffmpeg.log", SUBTITLE_LOG, SUBTITLE_SEGMENT_LIST):
+                continue
+            if name.endswith(".vtt"):
+                # Owned by the subtitle segmenter, not by the video remuxer.
                 continue
             path = os.path.join(out_dir, name)
             try:

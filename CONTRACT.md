@@ -129,8 +129,9 @@ Rules:
 | GET | `/stream/{hash}/{index}` | raw bytes; honours `Range` (`bytes=a-b`, `bytes=a-`) → 206 + `Content-Range`, else 200; `Content-Length` = full file length; blocks until bytes exist |
 | GET | `/hls/{hash}/{index}/index.m3u8` | playlist (`application/vnd.apple.mpegurl`, `Cache-Control: no-store`), starts ffmpeg |
 | GET | `/hls/{hash}/{index}/master.m3u8` | synthetic HLS master playlist declaring the subtitle group (`application/vnd.apple.mpegurl`, `Cache-Control: no-store`), starts ffmpeg |
-| GET | `/hls/{hash}/{index}/index_vtt_pt.m3u8` | ffmpeg subtitle playlist with `indexN.pt.vtt` URIs, served only while translation is active; a legal empty EVENT playlist (never 404) while ffmpeg has not written its first subtitle segment |
-| GET | `/hls/{hash}/{index}/indexN.pt.vtt` | translated WebVTT segment (`text/vtt; charset=utf-8`), 404 when translation is inactive or the segment is not ready |
+| GET | `/hls/{hash}/{index}/index_vtt.m3u8` | source subtitle playlist built from the segmenter's csv list (`vtt00000.vtt`…), `application/vnd.apple.mpegurl`, `Cache-Control: no-store`; a legal empty EVENT playlist (never 404) while the first segment is missing |
+| GET | `/hls/{hash}/{index}/index_vtt_pt.m3u8` | the same playlist with `vttNNNNN.pt.vtt` URIs, served only while translation is active; also a legal empty EVENT playlist before the first segment |
+| GET | `/hls/{hash}/{index}/vttNNNNN.pt.vtt` | translated WebVTT segment (`text/vtt; charset=utf-8`), 404 when translation is inactive or the segment is not ready |
 | GET | `/hls/{hash}/{index}/{segment}` | segment bytes (`video/mp4`; `.vtt` as `text/vtt; charset=utf-8`), 404 if not produced yet |
 Errors as JSON `{"error":"..."}` with proper status. CORS `*` on `/api/*`.
 
@@ -157,16 +158,21 @@ Single page, no build step, no framework. hls.js from `https://cdn.jsdelivr.net/
 
 ## Subtitles
 
-- One embedded **text** subtitle track per video is converted to WebVTT by the same ffmpeg process that remuxes
-  the video: `-map 0:<index> -c:s webvtt` on the existing output, segmented on the same 4 s grid, producing
-  `index_vtt.m3u8` + `index0.vtt`, `index1.vtt`… in the same HLS dir as `index.m3u8`. A subtitle-only ffmpeg
-  output does not work ("No streams to mux were specified"), so it always rides the A/V output. Image subtitles
-  (PGS, VobSub) cannot be converted and are ignored.
+- One embedded **text** subtitle track per video is converted to WebVTT by a dedicated, subtitle-only ffmpeg
+  (`-map 0:<index> -c:s webvtt -f segment -segment_format webvtt`), never by the video remuxer: ffmpeg's hls
+  muxer only emits a subtitle rendition next to an audio/video stream, and the video remuxer exits as soon as
+  it has covered the file — always the case for a fully downloaded torrent. The segmenter writes
+  `vtt00000.vtt`, `vtt00001.vtt`… plus `index_vtt.csv` (`name,start,end`), appended as each segment closes
+  (`-segment_list_flags +live`). Cue timecodes stay absolute, which is what hls.js positions on the media
+  timeline; the `segment` muxer cuts on cue boundaries, so a cue longer than 4 s yields a longer segment.
+  Image subtitles (PGS, VobSub) cannot be converted and are ignored.
 - Because ffmpeg 7.1 never writes `#EXT-X-MEDIA:TYPE=SUBTITLES`, the app serves a synthetic `master.m3u8`
   itself, declaring the subtitle group (`GROUP-ID="subs"`, `URI="index_vtt.m3u8"`) and referencing it from
-  `#EXT-X-STREAM-INF`. Without a usable track the same playlist is served without the subtitle lines, and the
-  lines are also withheld while the live remuxer runs without a subtitle map (a probe that failed at spawn
-  time): advertising a rendition that will never be written makes the player poll a 404 forever.
+  `#EXT-X-STREAM-INF`. Without a usable track the same playlist is served without the subtitle lines.
+- `index_vtt.m3u8` and `index_vtt_pt.m3u8` are synthesised from the csv list on every request, so they exist
+  from the first segment and keep growing while the rest of the track is converted; before that they answer a
+  legal empty EVENT playlist, never a 404 (hls.js treats a 404 on a rendition as fatal). `#EXT-X-ENDLIST` is
+  added once the list reaches the probed duration of the file.
 - The default track is Portuguese when a track's language tag or title says so; otherwise the first non-forced
   track, else the first one. The player shows a `Legenda` selector with a `Desligada` option; direct
   (`/stream`) mode has no subtitle UI unless the browser exposes native text tracks.
@@ -176,9 +182,9 @@ Single page, no build step, no framework. hls.js from `https://cdn.jsdelivr.net/
 
 - When the chosen track is not Portuguese and it is English, the app serves a second rendition
   `Português (auto)` (`LANGUAGE="pt-BR"`, `DEFAULT=YES`, `URI="index_vtt_pt.m3u8"`) next to the original
-  (`Inglês`, `DEFAULT=NO`). No extra file is written and no second ffmpeg runs: `index_vtt_pt.m3u8` is
-  ffmpeg's own `index_vtt.m3u8` with the segment URIs rewritten to `indexN.pt.vtt`, and each of those is
-  translated on request and cached in memory per file version (mtime + size).
+  (`Inglês`, `DEFAULT=NO`). No extra file is written and no second ffmpeg runs: `index_vtt_pt.m3u8` is built
+  from the same csv list with the URIs rewritten to `vttNNNNN.pt.vtt`, and each of those is translated on
+  request and cached in memory per file version (mtime + size).
 - Model: the Argos `translate-en_pb-1_9` bundle (Brazilian Portuguese, 64 MB) loaded straight with
   `ctranslate2` + `sentencepiece` — no torch, no spacy, no stanza. It is baked into the image at build time
   from `argos-net.com`; that host answers 403 to a `Python-urllib` User-Agent, so the build sends `curl/8`.
@@ -211,11 +217,23 @@ Measured on 2026-11-07 with `docker compose up -d --build` on this host, downloa
 7. Real-time translation, measured on 2026-11-08 on the same episode plus a 90 s English-only clip
    (HEVC + AAC + one SubRip `eng` track, added as a local torrent): the master playlist lists `Inglês`
    (`DEFAULT=NO`) and `Português (auto)` (`LANGUAGE="pt-BR"`, `DEFAULT=YES`); `index_vtt_pt.m3u8` rewrites the
-   URIs to `indexN.pt.vtt`; a cold translated segment takes 0.02–0.09 s (cached: <1 ms) with timing lines and
+   URIs to `vttNNNNN.pt.vtt`; a cold translated segment takes 0.02–0.09 s (cached: <1 ms) with timing lines and
    cue count identical to the original. In the browser the track `Português (auto)` was `showing`, 10 cues were
    loaded, the active cue "Outra pessoa entra e muda de novo, como eu?" rendered over the video, and switching
    to `Inglês` showed the original lines. With a Portuguese track present and no forcing, the master playlist
    has a single rendition and both translated endpoints answer 404; `SUB_TRANSLATE=off` behaves the same.
+8. Subtitle segmentation, measured on 2026-11-08 with a complete HEVC 1080p episode whose only text track is
+   one `ass`/`eng` ("[Chihiro] Otome Game Sekai wa Mob ni Kibishii Sekai desu S2 - 12", 695 MB, 1420 s):
+   `GET /hls/{hash}/0/master.m3u8` → `NAME="English" LANGUAGE="eng" URI="index_vtt.m3u8"` plus
+   `NAME="Português (auto)" LANGUAGE="pt-BR" URI="index_vtt_pt.m3u8"`; `index_vtt.m3u8` → 353 segments
+   (`vtt00000.vtt`…`vtt00352.vtt`, `#EXT-X-ENDLIST`, TARGETDURATION 16) built from `index_vtt.csv`;
+   `vtt00010.vtt` → `00:58.870 --> 01:00.210 "Viscount Bartfort."` and `vtt00010.pt.vtt` → the same timing with
+   "Visconde Bartfort." in 0.03 s (cold). The segmenter runs once (1 s for the whole track) and exits; a later
+   master request serves the playlist without spawning anything, and no subtitle process is tied to the video
+   remuxer any more. A torrent with no text track still yields a master without subtitle lines.
+   Not re-measured on screen: this host's headless Chromium cannot decode H.264 at all (a plain `clip.mp4`
+   never reaches `readyState > 0`), so the browser side of the rendition keeps relying on items 6/7, which were
+   measured with the same playlist format and the same hls.js.
 
 `test/smoke.sh` runs 1–4 automatically against the same magnet. **Sintel is not usable for step 4**: its MP4
 has `moov` after `mdat` (atom dump: `ftyp`, `free`, `mdat` @40 len 128641498, `moov` @128641538), so ffmpeg

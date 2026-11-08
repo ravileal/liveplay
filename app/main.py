@@ -455,6 +455,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_bytes(
                     ENGINE.subtitle_playlist(hash_str, index).encode("utf-8"),
                     "application/vnd.apple.mpegurl", cache="no-store")
+            # Source rendition: built from the subtitle segmenter's own list, so
+            # it answers even for a fully downloaded file (no video remuxer).
+            if name == "index_vtt.m3u8":
+                return self._send_bytes(
+                    ENGINE.subtitle_playlist(hash_str, index, translated=False)
+                    .encode("utf-8"),
+                    "application/vnd.apple.mpegurl", cache="no-store")
             if name.endswith(".pt.vtt"):
                 return self._send_bytes(
                     ENGINE.translated_vtt(hash_str, index, name),
