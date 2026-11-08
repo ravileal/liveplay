@@ -61,12 +61,36 @@ SUB_LANG_PREFERENCE = ("pt-br", "pt", "por", "pb")
 STREAM_WAIT_TIMEOUT = float(os.environ.get("STREAM_WAIT_TIMEOUT", "1800"))
 
 
+def _playlist_usable(path: str) -> bool:
+    """True only when *path* is a playlist with one positive segment duration.
+
+    ffmpeg exits 0 when it cannot read the whole input (e.g. the tail pieces of
+    an MP4 are not downloaded yet) but still writes a degenerate playlist:
+    ``#EXTINF:0.000000,`` followed by ``#EXT-X-ENDLIST`` and an empty segment.
+    Such a file must never be treated as proof that a remux succeeded. Never
+    raises: a missing/unreadable file or an unparsable duration is False.
+    """
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if not line.startswith("#EXTINF:"):
+                    continue
+                duration = line.split(":", 1)[1].split(",", 1)[0].strip()
+                if float(duration) > 0:
+                    return True
+        return False
+    except (OSError, ValueError):
+        return False
+
+
 class _HlsProc:
     """Bookkeeping for one ffmpeg remuxer."""
 
-    __slots__ = ("proc", "out_dir", "playlist", "last_access", "restarts", "started", "next_try")
+    __slots__ = ("proc", "out_dir", "playlist", "last_access", "restarts", "started", "next_try",
+                 "started_bytes")
 
-    def __init__(self, proc: subprocess.Popen, out_dir: str, playlist: str, restarts: int = 0):
+    def __init__(self, proc: subprocess.Popen, out_dir: str, playlist: str, restarts: int = 0,
+                 started_bytes: int = 0):
         self.proc = proc
         self.out_dir = out_dir
         self.playlist = playlist
@@ -74,6 +98,7 @@ class _HlsProc:
         self.restarts = restarts
         self.started = self.last_access
         self.next_try = 0.0
+        self.started_bytes = started_bytes
 
 
 class StreamEngine:
@@ -414,12 +439,14 @@ class StreamEngine:
 
     def _stuck_locked(self, key: tuple[str, int], entry: _HlsProc,
                       hash_str: str, file_index: int) -> bool:
-        """Kill and forget a live remuxer that never produced a playlist.
+        """Kill and forget a live remuxer that is stuck without a playlist.
 
         A fresh ffmpeg may legitimately spend a while waiting for the first
         megabytes of a torrent, so it gets ``HLS_START_GRACE`` seconds. Past
-        that, a live process with no playlist on disk is stuck and the caller
-        must be allowed to spawn a replacement. Returns True when the entry was
+        that, the process is only stuck when its file is complete or when no
+        new bytes arrived since it started: a remuxer blocked in the piece-aware
+        reader while the torrent is still downloading is making progress and
+        must be allowed to keep waiting. Returns True when the entry was
         dropped; never raises.
         """
         try:
@@ -428,9 +455,23 @@ class StreamEngine:
             elapsed = time.monotonic() - entry.started
             if elapsed < HLS_START_GRACE:
                 return False
+            try:
+                torrent = self._torrent(hash_str)
+                file_entry = self._file_entry(torrent, file_index)
+                length = int(file_entry.get("length") or 0)
+                completed = int(file_entry.get("bytesCompleted") or 0)
+            except Exception as exc:  # noqa: BLE001 - conservative: never kill on a bad probe
+                log.debug("hls stuck watchdog probe for %s/%s: %s", hash_str, file_index, exc)
+                return False
+            if length > 0 and completed >= length:
+                reason = "the file is complete"
+            elif completed <= entry.started_bytes:
+                reason = "no new data arrived while it ran"
+            else:
+                return False
             log.info(
-                "ffmpeg for %s/%s produced no playlist after %.0fs, killing it",
-                hash_str, file_index, elapsed,
+                "ffmpeg for %s/%s produced no playlist after %.0fs and %s, killing it",
+                hash_str, file_index, elapsed, reason,
             )
             self._kill_locked(entry)
         except Exception as exc:  # noqa: BLE001 - a watchdog must never fail a request
@@ -704,6 +745,18 @@ class StreamEngine:
             playlist,
         ]
         self._warn_slow_mp4_start(hash_str, file_index)
+        # Baseline for the stuck watchdog: how much of the file was already on
+        # disk when this remuxer started. A later increase means it is being
+        # fed by the reader and must not be killed for a missing playlist.
+        started_bytes = 0
+        try:
+            torrent = self._torrent(hash_str)
+            started_bytes = int(self._file_entry(torrent, file_index).get("bytesCompleted") or 0)
+            if started_bytes < 0:
+                started_bytes = 0
+        except Exception as exc:  # noqa: BLE001 - bookkeeping only, never fail a spawn
+            log.debug("bytesCompleted probe for %s/%s: %s", hash_str, file_index, exc)
+            started_bytes = 0
         log_fh = open(log_path, "ab", buffering=0)
         try:
             proc = subprocess.Popen(
@@ -718,7 +771,7 @@ class StreamEngine:
         finally:
             log_fh.close()
         log.info("started ffmpeg pid %s for %s/%s", proc.pid, hash_str, file_index)
-        return _HlsProc(proc, out_dir, playlist, restarts=restarts)
+        return _HlsProc(proc, out_dir, playlist, restarts=restarts, started_bytes=started_bytes)
 
     def _is_complete(self, hash_str: str, file_index: int) -> bool:
         try:
@@ -733,6 +786,29 @@ class StreamEngine:
         except (TypeError, ValueError):
             done = 0
         return file_len > 0 and done >= file_len
+
+    def _discard_output_locked(self, hash_str: str, file_index: int, out_dir: str) -> None:
+        """Delete a remuxer's leftover output, keeping ``ffmpeg.log``.
+
+        Only called while no live process is registered for the key: the
+        playlist and its segments belong to a run that produced nothing usable,
+        and a fresh ffmpeg must not append to stale output.
+        """
+        try:
+            names = os.listdir(out_dir)
+        except OSError as exc:
+            log.debug("hls discard %s/%s: %s", hash_str, file_index, exc)
+            return
+        for name in names:
+            if name == "ffmpeg.log":
+                continue
+            path = os.path.join(out_dir, name)
+            try:
+                if os.path.isfile(path):
+                    os.remove(path)
+            except OSError as exc:
+                log.debug("hls discard %s: %s", path, exc)
+        log.info("hls: discarded unusable output for %s/%s", hash_str, file_index)
 
     def ensure_hls(self, hash_str: str, file_index: int) -> str:
         """Idempotently start the remuxer and return the playlist path.
@@ -784,24 +860,32 @@ class StreamEngine:
                 if entry.proc is not None and entry.proc.poll() is None \
                         and not self._stuck_locked(key, entry, hash_str, file_index):
                     return entry.playlist
-                # Exited cleanly and left output behind: nothing left to do.
+                # Exited cleanly and left usable output behind: nothing left to do.
                 if entry.proc is not None and entry.proc.returncode == 0 \
-                        and os.path.isfile(entry.playlist):
+                        and _playlist_usable(entry.playlist):
                     return entry.playlist
             # Complete file with a finished playlist: reuse it.
-            if complete and os.path.isfile(target):
+            if complete and _playlist_usable(target):
                 return target
+            restarts = (entry.restarts + 1) if entry is not None else 1
+            spawn_dir = entry.out_dir if entry is not None else out_dir
+            playlist_ok = _playlist_usable(target)
+            # A playlist no live remuxer owns, without a single usable segment,
+            # is the degenerate output of an ffmpeg that could not read the whole
+            # input. Drop it so the retry starts clean instead of reusing it,
+            # and so the browser never gets it served during the backoff window.
+            if not playlist_ok and os.path.isfile(target) \
+                    and not (entry is not None and entry.proc is not None
+                             and entry.proc.poll() is None):
+                self._discard_output_locked(hash_str, file_index, spawn_dir)
             # Retry backoff between spawns.
             if entry is not None and now < entry.next_try:
                 return target
-
-            restarts = (entry.restarts + 1) if entry is not None else 1
-            # A playlist on disk means a previous run did produce output, so
+            # A usable playlist means a previous run did produce output, so
             # this is not a failure loop: start the backoff over.
-            if os.path.isfile(target):
+            if playlist_ok:
                 restarts = 0
             backoff = HLS_RESTART_BACKOFF[max(0, min(restarts - 1, len(HLS_RESTART_BACKOFF) - 1))]
-            spawn_dir = entry.out_dir if entry is not None else out_dir
             if entry is not None:
                 returncode = entry.proc.returncode if entry.proc is not None else "?"
                 log.info(
