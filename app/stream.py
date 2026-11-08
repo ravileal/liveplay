@@ -69,6 +69,12 @@ SUB_TRANSLATE_MODE = os.environ.get("SUB_TRANSLATE", "auto").strip().lower()
 SUB_SOURCE_LANG = os.environ.get("SUB_SOURCE_LANG", "").strip().lower()
 TRANSLATED_SUFFIX = ".pt.vtt"
 TRANSLATED_PLAYLIST = "index_vtt_pt.m3u8"
+# Served while ffmpeg has not written its first subtitle segment yet: legal,
+# empty, and live, so hls.js keeps reloading instead of failing the rendition.
+EMPTY_SUBTITLE_PLAYLIST = (
+    "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:4\n"
+    "#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:EVENT\n"
+)
 # Labels for the original rendition when a track has no title tag.
 SUB_LANG_NAMES = {
     "en": "Inglês", "eng": "Inglês", "es": "Espanhol", "spa": "Espanhol",
@@ -107,10 +113,10 @@ class _HlsProc:
     """Bookkeeping for one ffmpeg remuxer."""
 
     __slots__ = ("proc", "out_dir", "playlist", "last_access", "restarts", "started", "next_try",
-                 "started_bytes")
+                 "started_bytes", "sub")
 
     def __init__(self, proc: subprocess.Popen, out_dir: str, playlist: str, restarts: int = 0,
-                 started_bytes: int = 0):
+                 started_bytes: int = 0, sub: bool = False):
         self.proc = proc
         self.out_dir = out_dir
         self.playlist = playlist
@@ -119,6 +125,9 @@ class _HlsProc:
         self.started = self.last_access
         self.next_try = 0.0
         self.started_bytes = started_bytes
+        # Whether this remuxer was started with a subtitle map. The master
+        # playlist advertises subtitle renditions only when it was.
+        self.sub = bool(sub)
 
 
 class StreamEngine:
@@ -724,6 +733,20 @@ class StreamEngine:
         return any(tag in lang for tag in SUB_LANG_PREFERENCE) \
             or "portug" in title or "brazil" in title
 
+    def _remuxer_has_subs(self, hash_str: str, file_index: int) -> bool:
+        """True when the live remuxer can actually emit the subtitle playlist.
+
+        A remuxer that was spawned without a subtitle map never writes
+        ``index_vtt.m3u8``, so the master playlist must not offer it. With no
+        live remuxer the plan alone decides, because the next spawn honours it.
+        """
+        key = (str(hash_str).lower(), int(file_index))
+        with self._lock:
+            entry = self._hls.get(key)
+        if entry is None or entry.proc is None or entry.proc.poll() is not None:
+            return True
+        return entry.sub
+
     def master_playlist(self, hash_str: str, file_index: int) -> str:
         """Synthetic HLS master playlist declaring the subtitle track.
 
@@ -732,6 +755,13 @@ class StreamEngine:
         written here: the HTTP layer serves the returned string.
         """
         sub = self._sub_plan(hash_str, file_index)
+        if sub is not None and not self._remuxer_has_subs(hash_str, file_index):
+            # The live remuxer was started before the subtitle track was known,
+            # so it will never write index_vtt.m3u8. Advertising it anyway makes
+            # hls.js poll a 404 until it fails fatally and drops the video.
+            log.info("hls %s/%s: no subtitle rendition, remuxer runs without subs",
+                     hash_str, file_index)
+            sub = None
         lines = ["#EXTM3U", "#EXT-X-VERSION:7"]
         if sub is not None:
             name = str(sub["name"] or "").replace('"', "")
@@ -774,7 +804,14 @@ class StreamEngine:
         """The ffmpeg subtitle playlist with URIs pointing at translated segments."""
         if not self._translation_active(hash_str, file_index):
             raise FileNotFoundError(TRANSLATED_PLAYLIST)
-        path = self.hls_file(hash_str, file_index, "index_vtt.m3u8")
+        try:
+            path = self.hls_file(hash_str, file_index, "index_vtt.m3u8")
+        except FileNotFoundError:
+            # ffmpeg only writes the subtitle playlist together with its first
+            # segment, so early requests find nothing. A 404 is fatal for
+            # hls.js; an empty EVENT playlist is not, and the player picks the
+            # cues up on its next reload.
+            return EMPTY_SUBTITLE_PLAYLIST
         with open(path, "r", encoding="utf-8", errors="replace") as fh:
             text = fh.read()
         out = []
@@ -892,7 +929,8 @@ class StreamEngine:
         finally:
             log_fh.close()
         log.info("started ffmpeg pid %s for %s/%s", proc.pid, hash_str, file_index)
-        return _HlsProc(proc, out_dir, playlist, restarts=restarts, started_bytes=started_bytes)
+        return _HlsProc(proc, out_dir, playlist, restarts=restarts,
+                        started_bytes=started_bytes, sub=sub is not None)
 
     def _is_complete(self, hash_str: str, file_index: int) -> bool:
         try:

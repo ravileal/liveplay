@@ -49,6 +49,8 @@
     hls: null,
     retries: 0,
     retryTimer: null,
+    resumeAt: 0,      // posição a retomar depois de um retry fatal
+    subsChoice: null, // faixa escolhida à mão; sobrevive a SUBTITLE_TRACKS_UPDATED
     piecesTimer: null,
     cells: [],
     hint: '',
@@ -684,7 +686,9 @@
       opt.textContent = track.name || track.lang || ('Faixa ' + (i + 1));
       dom.subsSelect.appendChild(opt);
     }
-    var chosen = pickDefaultSubtitle(tracks);
+    var chosen = (typeof state.subsChoice === 'number' && state.subsChoice < tracks.length)
+      ? state.subsChoice
+      : pickDefaultSubtitle(tracks);
     hls.subtitleTrack = chosen;
     hls.subtitleDisplay = true;
     dom.subsSelect.value = String(chosen);
@@ -745,6 +749,8 @@
     clearHint();
     destroyHls();
     state.retries = 0;
+    state.resumeAt = 0;
+    state.subsChoice = null;
 
     try { dom.video.pause(); } catch (e) { /* noop */ }
     dom.video.removeAttribute('src');
@@ -772,8 +778,9 @@
       enableWorker: true,
       lowLatencyMode: false,
       // Always start at the beginning of the file: the playlist is a growing
-      // EVENT list, so hls.js would otherwise start at the live edge.
-      startPosition: 0,
+      // EVENT list, so hls.js would otherwise start at the live edge. A retry
+      // after a fatal error resumes where the viewer was instead of rewinding.
+      startPosition: state.resumeAt > 0 ? state.resumeAt : 0,
       backBufferLength: 30,
       manifestLoadingTimeOut: 20000,
       fragLoadingTimeOut: 30000
@@ -783,6 +790,10 @@
     hls.on(Hls.Events.ERROR, function (_evt, data) {
       if (token !== state.token) return;
       if (!data || !data.fatal) return;
+      // A broken subtitle rendition must never take the video down: hls.js
+      // retries those on its own and the track shows up once the remuxer
+      // writes its first subtitle segment.
+      if (String(data.details || '').toLowerCase().indexOf('subtitle') >= 0) return;
       scheduleRetry(token);
     });
 
@@ -819,6 +830,9 @@
 
     state.retries++;
     setHint(BUFFERING);
+
+    // Remember where the viewer was: the rebuilt player must not rewind.
+    if (dom.video.currentTime > 0) state.resumeAt = dom.video.currentTime;
 
     clearRetryTimer();
     state.retryTimer = window.setTimeout(function () {
@@ -976,6 +990,7 @@
     dom.subsSelect.addEventListener('change', function () {
       var n = parseInt(dom.subsSelect.value, 10);
       if (isNaN(n)) return;
+      state.subsChoice = n;
       if (state.hls) {
         state.hls.subtitleTrack = n;
         state.hls.subtitleDisplay = n >= 0;

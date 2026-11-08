@@ -129,7 +129,7 @@ Rules:
 | GET | `/stream/{hash}/{index}` | raw bytes; honours `Range` (`bytes=a-b`, `bytes=a-`) → 206 + `Content-Range`, else 200; `Content-Length` = full file length; blocks until bytes exist |
 | GET | `/hls/{hash}/{index}/index.m3u8` | playlist (`application/vnd.apple.mpegurl`, `Cache-Control: no-store`), starts ffmpeg |
 | GET | `/hls/{hash}/{index}/master.m3u8` | synthetic HLS master playlist declaring the subtitle group (`application/vnd.apple.mpegurl`, `Cache-Control: no-store`), starts ffmpeg |
-| GET | `/hls/{hash}/{index}/index_vtt_pt.m3u8` | ffmpeg subtitle playlist with `indexN.pt.vtt` URIs, served only while translation is active (404 otherwise) |
+| GET | `/hls/{hash}/{index}/index_vtt_pt.m3u8` | ffmpeg subtitle playlist with `indexN.pt.vtt` URIs, served only while translation is active; a legal empty EVENT playlist (never 404) while ffmpeg has not written its first subtitle segment |
 | GET | `/hls/{hash}/{index}/indexN.pt.vtt` | translated WebVTT segment (`text/vtt; charset=utf-8`), 404 when translation is inactive or the segment is not ready |
 | GET | `/hls/{hash}/{index}/{segment}` | segment bytes (`video/mp4`; `.vtt` as `text/vtt; charset=utf-8`), 404 if not produced yet |
 Errors as JSON `{"error":"..."}` with proper status. CORS `*` on `/api/*`.
@@ -149,7 +149,9 @@ Single page, no build step, no framework. hls.js from `https://cdn.jsdelivr.net/
 - player panel: `<video controls autoplay playsinline>` (not muted); mode toggle **HLS** (default) / **Direto**;
   retry button; `play()` is called after `loadSource`/`src` and on `MANIFEST_PARSED` (rejection ignored);
   on HLS error `NETWORK`/404 keep retrying every 2 s; hls.js is created with `startPosition: 0` so playback
-  always begins at 0 even when the event playlist is already long; show a “buffering” line while segments are not ready.
+  always begins at 0 even when the event playlist is already long, and a retry after a fatal error resumes at
+  the position the viewer had (a subtitle rendition failure is never fatal and never rebuilds the player);
+  show a “buffering” line while segments are not ready.
 - buffer map: 200 cells from `/api/torrents/{hash}/pieces`, refreshed every 2 s, green = downloaded.
 - PT-BR labels, dark UI, readable on mobile.
 
@@ -162,7 +164,9 @@ Single page, no build step, no framework. hls.js from `https://cdn.jsdelivr.net/
   (PGS, VobSub) cannot be converted and are ignored.
 - Because ffmpeg 7.1 never writes `#EXT-X-MEDIA:TYPE=SUBTITLES`, the app serves a synthetic `master.m3u8`
   itself, declaring the subtitle group (`GROUP-ID="subs"`, `URI="index_vtt.m3u8"`) and referencing it from
-  `#EXT-X-STREAM-INF`. Without a usable track the same playlist is served without the subtitle lines.
+  `#EXT-X-STREAM-INF`. Without a usable track the same playlist is served without the subtitle lines, and the
+  lines are also withheld while the live remuxer runs without a subtitle map (a probe that failed at spawn
+  time): advertising a rendition that will never be written makes the player poll a 404 forever.
 - The default track is Portuguese when a track's language tag or title says so; otherwise the first non-forced
   track, else the first one. The player shows a `Legenda` selector with a `Desligada` option; direct
   (`/stream`) mode has no subtitle UI unless the browser exposes native text tracks.
