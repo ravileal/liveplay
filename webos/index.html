@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>LivePlay</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #000; color: #cfcfcf;
+                 font: 22px/1.4 -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
+    #status { display: flex; height: 100%; align-items: center; justify-content: center;
+              text-align: center; padding: 0 60px; }
+  </style>
+</head>
+<body>
+  <div id="status">Conectando…</div>
+  <script src="config.js"></script>
+  <script>
+    (function () {
+      var params = new URLSearchParams(location.search);
+      var base = (params.get("server") || window.LIVEPLAY_SERVER || "").replace(/\/+$/, "");
+      var status = document.getElementById("status");
+
+      if (!base) {
+        status.textContent = "Nenhum servidor configurado em config.js";
+        return;
+      }
+
+      // Probing with mode:'no-cors' only tells us whether the host answers at all.
+      // An opaque response means "reachable"; a rejection means "no route".
+      function probe() {
+        fetch(base + "/", { mode: "no-cors", cache: "no-store" })
+          .then(function () { location.replace(base + "/?tv=1"); })
+          .catch(function () {
+            status.textContent = "Sem servidor em " + base + " — nova tentativa em 5s";
+            setTimeout(probe, 5000);
+          });
+      }
+
+      status.textContent = "Conectando a " + base + "…";
+      probe();
+    })();
+  </script>
+</body>
+</html>

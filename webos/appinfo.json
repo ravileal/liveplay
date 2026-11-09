@@ -1,0 +1,14 @@
+{
+  "id": "com.ravileal.liveplay",
+  "version": "0.1.0",
+  "vendor": "Ravi Leal",
+  "type": "web",
+  "main": "index.html",
+  "title": "LivePlay",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "resolution": "1920x1080",
+  "bgColor": "#000000",
+  "disableBackHistoryAPI": true,
+  "handlesRelaunch": true
+}

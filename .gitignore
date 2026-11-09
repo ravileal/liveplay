@@ -2,3 +2,6 @@ data/
 .ruff_cache/
 __pycache__/
 *.pyc
+.webos-toolchain/
+.webos-dist/
+*.ipk
