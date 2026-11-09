@@ -1,6 +1,5 @@
-# Only app/ and web/ go into the image; keep the build context small.
+# Only app/, web/ and test/ go into the image; keep the build context small.
 data/
-test/
 .git/
 **/__pycache__/
 **/.ruff_cache/

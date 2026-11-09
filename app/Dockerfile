@@ -37,6 +37,9 @@ zipfile.ZipFile('/tmp/argos.argosmodel').extractall('/app/models')" \
 
 COPY app/ /app/app/
 COPY web/ /app/web/
+# Tests ship with the image so `python -m unittest discover -s /app/test` works
+# inside the running container (the documented way to run them).
+COPY test/ /app/test/
 
 # The HLS bind mount (./data/hls) is created on the host by the operator; it
 # must be writable by uid 1000. /tmp/hls above only covers the no-mount case.

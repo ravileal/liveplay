@@ -584,8 +584,10 @@ class StreamEngine:
 
         Probes the local partial file with ``ffprobe`` once per (hash, index)
         and caches only positive results, so a transient failure (metadata not
-        there yet, ffprobe error, timeout) retries on the next spawn. Any
-        failure falls back to ``"copy"``, which never breaks playback.
+        there yet, ffprobe error, timeout) retries on the next spawn. A failed
+        probe falls back to ``"transcode"``: an unknown codec copied through
+        loads a playlist that stays black whenever the source is HEVC/Hi10P
+        (the usual anime release), while a transcode always plays.
         """
         mode = HLS_VIDEO_MODE
         if mode == "off":
@@ -619,7 +621,10 @@ class StreamEngine:
             pix_fmt = lines[1].lower() if len(lines) > 1 else ""
         except Exception as exc:  # noqa: BLE001 - a probe must never break playback
             log.debug("hls video probe failed for %s/%s: %s", hash_str, file_index, exc)
-            return "copy"
+            # Nothing is cached: the probe usually fails only because the file
+            # is still being created, so a later spawn re-probes and may still
+            # take the cheap copy path once the codec is known.
+            return "transcode"
         plan = "copy"
         if codec not in BROWSER_VIDEO_CODECS:
             plan = "transcode"

@@ -106,8 +106,11 @@ Rules:
   and seekable). The transcode branch also passes `-re` on the input (before `-i`), so encoding is
   paced to realtime; stream copy stays unpaced. This keeps CPU bounded to roughly one core instead
   of pinning the host. The decision comes from `ffprobe -select_streams v:0 -show_entries
-  stream=codec_name,pix_fmt` on the local partial file with an 8 s timeout; any probe failure falls back
-  to stream copy. HEVC must be transcoded because Chrome on Linux has no HEVC decoder: a remux would
+  stream=codec_name,pix_fmt` on the local partial file with a 20 s timeout; a probe failure falls back
+  to the transcode branch (and is not cached, so a later spawn re-probes): an unknown codec copied
+  through would load the playlist and stay black whenever the source is HEVC/Hi10P — the usual anime
+  release — while a transcode always plays. HEVC must be transcoded because Chrome on Linux has no
+  HEVC decoder: a remux would
   load the playlist but leave the player black. One process per (hash, index), guarded by a lock;
   auto-killed after 600 s without a request. A dead remuxer is retried with capped backoff (3 s → 30 s)
   while the file is incomplete — never disabled. Audio is always transcoded because MSE rejects

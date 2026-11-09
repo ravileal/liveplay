@@ -120,7 +120,9 @@ docker exec torrent-play-transmission transmission-remote --session-info | grep 
 - **Vídeo é copiado ou recodificado conforme o codec**: H.264 8-bit 4:2:0 continua em stream copy
   (`-c:v copy`), sem perda de qualidade e com CPU desprezível; HEVC, AV1 e Hi10P/4:2:2/4:4:4 são
   recodificados automaticamente para H.264 8-bit (`libx264 veryfast`, CRF 21), com custo de CPU
-  proporcional ao tamanho do arquivo. `HLS_VIDEO_TRANSCODE=off` desliga a recodificação e
+  proporcional ao tamanho do arquivo. Se o codec não puder ser lido (arquivo ainda nascendo, ffprobe
+  falhando), a escolha é recodificar: copiar um HEVC às cegas deixa o player preto no PC, mesmo
+  funcionando no celular. `HLS_VIDEO_TRANSCODE=off` desliga a recodificação e
   `force` recodifica sempre.
 - **Áudio é sempre recodificado para AAC estéreo 160k**, então AC3, DTS, FLAC e MP3 tocam em qualquer
   navegador. O custo é CPU baixo (só o áudio), mas não é bit-exact.
