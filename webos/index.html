@@ -24,11 +24,58 @@
         return;
       }
 
-      // Probing with mode:'no-cors' only tells us whether the host answers at all.
-      // An opaque response means "reachable"; a rejection means "no route".
+      function beacon(query) {
+        // Fire-and-forget: the server logs the request line, and it is the only
+        // channel back to us from the TV (the app origin cannot read responses).
+        fetch(base + "/__tvdiag?" + query, { mode: "no-cors", cache: "no-store" })
+          .catch(function () {});
+      }
+
+      // What this TV engine actually supports, measured instead of assumed: the
+      // player page silently falls back to "direct mode" when hls.js says no.
+      function reportEngine() {
+        var ms = typeof MediaSource !== "undefined";
+        function sup(type) {
+          try { return ms && MediaSource.isTypeSupported(type) ? 1 : 0; } catch (e) { return 0; }
+        }
+        var probe = document.createElement("video");
+        var fields = [
+          "stage=env",
+          "ua=" + encodeURIComponent(navigator.userAgent),
+          "ms=" + (ms ? 1 : 0),
+          "h264=" + sup('video/mp4; codecs="avc1.42E01E,mp4a.40.2"'),
+          "h264hi=" + sup('video/mp4; codecs="avc1.4D401F,mp4a.40.2"'),
+          "ts=" + sup('video/mp2t; codecs="avc1.42E01E,mp4a.40.2"'),
+          "hevc=" + sup('video/mp4; codecs="hvc1.1.6.L93.B0"'),
+          "nhls=" + encodeURIComponent(probe.canPlayType("application/vnd.apple.mpegurl") || "-")
+        ];
+        beacon(fields.join("&"));
+      }
+
+      function reportCdn(next) {
+        var settled = false;
+        var script = document.createElement("script");
+        function done(result, version) {
+          if (settled) return;
+          settled = true;
+          beacon("stage=cdn&cdn=" + result + "&ver=" + encodeURIComponent(version || "-"));
+          next();
+        }
+        script.onload = function () { done("ok", window.Hls && window.Hls.version); };
+        script.onerror = function () { done("fail"); };
+        setTimeout(function () { done("timeout"); }, 2500);
+        script.src = "https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js";
+        document.head.appendChild(script);
+      }
+
       function probe() {
+        // mode:'no-cors' separates "host answers" (opaque response) from "no
+        // route"; a rejection means the TV cannot see the server at all.
         fetch(base + "/", { mode: "no-cors", cache: "no-store" })
-          .then(function () { location.replace(base + "/?tv=1"); })
+          .then(function () {
+            reportEngine();
+            reportCdn(function () { location.replace(base + "/?tv=1"); });
+          })
           .catch(function () {
             status.textContent = "Sem servidor em " + base + " — nova tentativa em 5s";
             setTimeout(probe, 5000);

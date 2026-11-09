@@ -53,8 +53,9 @@ webos/
 
 ## Known gaps (server side, not the app)
 
-- `cdn.jsdelivr.net/npm/hls.js@1` is floating inside the major: pin the exact version and
-  self-host it from the player.
+- ~~`hls.js` from CDN~~ — now self-hosted: `web/hls.min.js` (pinned 1.7.4) served as
+  `/static/hls.min.js`. The TV has no route to jsdelivr (measured: script load timed out),
+  which is what made the player fall back to direct mode.
 - Encoder declares a fixed `-level 5.1`; it must follow the resolution (4.2 up to 1080p).
 - `HLS_VIDEO_TRANSCODE=auto` stream-copies when the probe reads the file, which is what
   shipped HEVC to the TV; the TV path needs a compat mode that always transcodes.
