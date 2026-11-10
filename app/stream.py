@@ -231,10 +231,12 @@ _OUTRO_TITLE_RE = re.compile(
     re.IGNORECASE,
 )
 CHAPTER_SPAN_MIN = 5.0
-CHAPTER_SPAN_MAX = 600.0
-# Seconds of opening assumed at the head of an episode when the release has
-# chapters but names none of them as an opening. 0 disables the fallback.
-INTRO_FALLBACK_S = float(os.environ.get("INTRO_FALLBACK_S", "90"))
+# A chapter is only an opening or a credit roll when its own window is short
+# enough to be one and sits on the right half of the episode: an opening in the
+# first half, a credit roll in the second. Anything else is just a chapter with
+# a suggestive name.
+CHAPTER_MAX_RATIO = 0.15
+CHAPTER_HALF = 0.5
 THUMB_CACHE_MAX = 64
 THUMB_TIMEOUT = float(os.environ.get("THUMB_TIMEOUT", "20"))
 THUMB_DEFAULT_WIDTH = 320
@@ -2293,14 +2295,21 @@ class StreamEngine:
         return round(duration, 3), markers
 
     @staticmethod
-    def _chapter_spans(chapters: list[dict]) -> tuple[dict | None, dict | None]:
+    def _chapter_spans(chapters: list[dict], duration: float = 0.0) -> tuple[dict | None, dict | None]:
         """Derive the opening and the credit roll from chapter titles.
 
-        Only named chapters are used: a release without an "Opening"/"Ending"
-        chapter yields ``None`` for that span instead of a guessed window.
+        Two filters, both required. The name has to say what the chapter is
+        (``Opening``/``OP1``/``Ending``/``ED2``...), and the window has to look
+        like one: at most 15 % of the runtime, in the first half for an opening
+        and in the second half for a credit roll. A release that ships chapters
+        but names none of them gets no span at all — a guessed window is worse
+        than a missing button.
         """
         intro: dict | None = None
         outro: dict | None = None
+        if not isinstance(duration, (int, float)) or duration <= 0:
+            return None, None
+        first_half = float(duration) * CHAPTER_HALF
         for i, chapter in enumerate(chapters):
             title = str(chapter.get("title") or "")
             start = chapter.get("start")
@@ -2312,12 +2321,14 @@ class StreamEngine:
             if not isinstance(end, (int, float)):
                 continue
             length = float(end) - float(start)
-            if not (CHAPTER_SPAN_MIN <= length <= CHAPTER_SPAN_MAX):
+            if length < CHAPTER_SPAN_MIN:
+                continue
+            if length > float(duration) * CHAPTER_MAX_RATIO:
                 continue
             span = {"start": round(float(start), 3), "end": round(float(end), 3)}
-            if intro is None and _INTRO_TITLE_RE.search(title):
+            if intro is None and float(start) < first_half and _INTRO_TITLE_RE.search(title):
                 intro = span
-            elif _OUTRO_TITLE_RE.search(title):
+            elif (float(start) >= first_half and _OUTRO_TITLE_RE.search(title)):
                 outro = span          # last match wins: the credit roll
         return intro, outro
 
@@ -2338,14 +2349,10 @@ class StreamEngine:
         if cached is not None:
             return cached
         duration, chapters = self._probe_chapters(path)
-        intro, outro = self._chapter_spans(chapters)
-        # Releases that tag the ending but not the opening leave the skip button
-        # with nothing to jump to. When the file *is* chaptered, fall back to a
-        # short opening window at the head of the episode (INTRO_FALLBACK_S=0
-        # turns this off).
-        if intro is None and chapters and duration > 0 and INTRO_FALLBACK_S > 0:
-            intro = {"start": 0.0, "end": round(min(INTRO_FALLBACK_S, duration * 0.08), 3),
-                     "source": "fallback"}
+        # No named opening in the release means no skip button: the window is
+        # never assumed from the runtime (a fixed 90 s guessed at episodes whose
+        # opening is 12 s or 2 min, depending on the show).
+        intro, outro = self._chapter_spans(chapters, duration)
         result = {
             "duration": duration,
             "source": "chapters" if chapters else ("none" if duration > 0 else "unavailable"),

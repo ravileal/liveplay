@@ -1252,8 +1252,17 @@
 
   /* -------------------------------------------------------- idle / visibility */
 
+  /* A legenda mora abaixo da barra e desce até quase a borda quando a HUD sai;
+     app.js expõe o reposicionamento, e quem sabe que a HUD mudou é este
+     arquivo — nada de evento sintético no meio. */
+  function placeCaptionsSoon() {
+    if (typeof window.LPPlaceCaptions !== 'function') return;
+    try { window.LPPlaceCaptions(); } catch (e) { /* noop */ }
+  }
+
   function showControls() {
     stage.classList.remove('is-idle');
+    placeCaptionsSoon();
     if (idleTimer) window.clearTimeout(idleTimer);
     idleTimer = null;
     if (video.paused || video.ended) return;      // paused: keep them up
@@ -1303,6 +1312,7 @@
     }
     if (!isOpen() || menuOpen || dragging) return;
     stage.classList.add('is-idle');
+    placeCaptionsSoon();
     hushUntil = Date.now() + HUSH_MS;
   }
 
@@ -1425,10 +1435,11 @@
   var TAP_WAIT_MS = 300;     // a lone tap waits this long for a partner
   var DOUBLE_TAP_MS = 340;   // two releases inside this window are one gesture
   var REVEAL_MUTE_MS = 700;  // the tap's own play/pause must not flash the chrome
-  var REVEAL_TAP_MS = 1300;   // a second tap this soon after a hidden-chrome tap
+  var REVEAL_TAP_MS = 2000;   // a second tap this soon after a hidden-chrome tap
                              // brings the chrome back (it also covers the lone
                              // tap that already fired at TAP_WAIT_MS)
-  var BOTTOM_BAND = 0.2;     // lowest 20 % of the stage: reveal, never play/pause
+  var BOTTOM_BAND = 0.35;    // lowest 35 % of the stage: reveal, never play/pause
+  var TOP_BAND = 0.20;       // ... and the top 20 %: the title band, also a reveal strip
 
   var tapWasHidden = false;  // chrome state when the finger went down
   var tapOnChrome = false;   // the press landed on the bar surface
@@ -1497,6 +1508,17 @@
     var rect = stage.getBoundingClientRect();
     if (!rect || !rect.height) return false;
     var rel = (Number(y) || 0) - rect.top;
+    return rel >= rect.height * (1 - BOTTOM_BAND);
+  }
+
+  /* The top strip is where the title and the close button come from, so a
+     finger landing up there is asking for the chrome too. Between the two
+     bands the picture keeps its play/pause. */
+  function inRevealBand(y) {
+    var rect = stage.getBoundingClientRect();
+    if (!rect || !rect.height) return false;
+    var rel = (Number(y) || 0) - rect.top;
+    if (rel <= rect.height * TOP_BAND) return true;
     return rel >= rect.height * (1 - BOTTOM_BAND);
   }
 
@@ -1598,6 +1620,19 @@
       return;
     }
 
+    /* The mirror of the reveal: with the chrome on screen, a second tap inside
+       the same window takes it away. The tight pair (a side double tap) is not
+       this gesture — it seeks and keeps the bars. */
+    var hidePair = !wasHidden && !lastTapWasHidden && gap > DOUBLE_TAP_MS &&
+      gap <= REVEAL_TAP_MS;
+    if (hidePair) {
+      cancelPendingTap();                     // ... and no second toggle
+      lastTapAt = now;
+      lastTapWasHidden = false;
+      hideControls();
+      return;
+    }
+
     if (pair) {
       cancelPendingTap();
       lastTapAt = now;
@@ -1662,7 +1697,7 @@
        bottom bar come from, so the finger there is asking for the chrome. It
        only applies while the chrome is hidden — with the bars on screen the
        surface rule above already owns that band. */
-    if (tapWasHidden && inBottomBand(pressY(evt))) {
+    if (tapWasHidden && inRevealBand(pressY(evt))) {
       cancelPendingTap();                             // a pending toggle dies here
       lastTapAt = tapAt;
       lastTapWasHidden = false;

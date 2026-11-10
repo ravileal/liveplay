@@ -245,7 +245,13 @@ video::-webkit-media-text-track-container {
    glyph with it even while the film is paused (a clean picture is the whole
    point of the tap that hid it). It comes back the moment the chrome does,
    because is-idle is the only thing that set it. */
-.pl-stage.is-idle .pl-big-play { opacity: 0; pointer-events: none; }
+/* Hidden with the rest of the chrome only while the film is running: paused,
+   the centre button stays on screen so the picture never looks dead. It stays
+   untouchable either way while the chrome is hidden - a finger on the picture
+   is a play/pause for the tap machine to judge, not a button of the HUD. */
+.pl.is-playing .pl-stage.is-idle .pl-big-play { opacity: 0; }
+
+.pl-stage.is-idle .pl-big-play { pointer-events: none; }
 
 /* ---------------------------------------------------------- gesture toast */
 

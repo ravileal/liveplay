@@ -146,8 +146,11 @@ de progresso com trecho já baixado, tempos e botões redondos de −10 s / play
   eventos do navegador, inclusive quando o iOS sai da tela cheia pelos próprios controles.
 - **Mobile**: HUD compacta (botões de 38 px, título 13 px, slider de 5 px com faixa de toque de 25 px),
   toque na imagem dá play/pause com a HUD **oculta** (o play/pause não pode trazer a barra de volta), toque
-  na superfície da HUD a esconde sem dar play, toque nos **20% de baixo** da tela com a HUD oculta mostra a
-  HUD, um **segundo toque em até ~1,3 s** também mostra a HUD (sem dar play de novo),
+  na superfície da HUD a esconde sem dar play, toque nos **35% de baixo** ou nos **20% de cima** da tela com a
+  HUD oculta mostra a HUD, um **segundo toque em até 2 s** também mostra a HUD (sem dar play de novo) e, com a
+  HUD à mostra, um segundo toque na mesma janela de 2 s a esconde, um **botão central de play/pause fica
+  visível mesmo com o resto da HUD oculta quando o vídeo está pausado** (e não captura o toque: quem manda
+  no gesto é a máquina de toque),
   **duplo toque no meio mostra a HUD**, **duplo toque nas laterais retrocede/avança 10 s** com um
   aviso curto dos segundos, e o **swipe para cima com a HUD oculta só traz a HUD** — a faixa de secções
   abre no swipe seguinte, com a HUD já visível; em tela cheia — paisagem inclusive — a HUD encolhe para
@@ -160,6 +163,9 @@ de progresso com trecho já baixado, tempos e botões redondos de −10 s / play
   contexto ao segurar um controle — no player e na tela inicial.
 - **HLS é o único modo**: o seletor HLS/Direto saiu da interface. O caminho direto continua existindo
   apenas como fallback interno, sem botão, para quando `window.Hls` não estiver disponível.
+- **Legenda acompanha a HUD**: com a HUD oculta (o estado normal enquanto o filme corre) ela desce até
+  **6 px** da borda inferior; quando a HUD entra, ela sobe para a folga acima da barra, com transição de
+  180 ms — sem pular de um lugar para o outro.
 - **Anel de carregamento**: anel em volta do botão central, com o percentual do torrent. Ele significa
   "carregando", não "baixando": aparece antes do primeiro frame, durante um stall ou num seek/pausa em
   trecho sem dados; pausa com dados já em buffer não mostra nada, e com o vídeo tocando ele **nunca**
@@ -180,13 +186,14 @@ de progresso com trecho já baixado, tempos e botões redondos de −10 s / play
 - **Faixa de capítulos (estilo Plex)**: seta ↓ com o foco na linha de baixo, ou scroll para baixo, abre uma
   faixa sobreposta à HUD, estilo Plex (a barra fica atrás, coberta), com miniatura + tempo + nome de
   cada seção; escolher pula para ela. Fecha com ↑, Esc, scroll para cima ou clique no vídeo.
-- **Pular abertura / Próximo episódio**: derivados dos capítulos nomeados — a abertura (`Opening`, `OP1`)
-  gera o botão de pular e o bloco final (`Ending`, `Credits`, `ED`) gera o de próximo episódio com
-  contagem de 10 s; interagir cancela. Release que marca só o encerramento recebe uma abertura de
-  fallback de 90 s (`INTRO_FALLBACK_S=0` desliga). O próximo episódio sai do mesmo torrent quando há
+- **Pular abertura / Próximo episódio**: derivados dos capítulos nomeados, e só quando o capítulo também
+  parece com um: no máximo **15% da duração** do episódio e na metade certa do filme — abertura na
+  primeira metade (`Opening`, `OP1`, `Intro`), encerramento na segunda (`Ending`, `Credits`, `ED`,
+  com espaço para um capítulo anterior, tipo `Preview`). Nada é inventado: release que não nomeia a
+  abertura simplesmente não recebe o botão (a janela fixa de 90 s que existia antes foi removida — ela
+  aparecia em episódio cuja abertura tem 15 s e desaparecia nos que têm 2 min). O próximo episódio sai do mesmo torrent quando há
   mais de um arquivo, senão procura o episódio seguinte da mesma série em outro torrent da lista.
-- **Legenda**: `video::cue` branco, sem caixa de fundo, com sombra preta em camadas e bloco subido ~9 %
-  da altura do vídeo (longe da barra); o seletor é um botão redondo só com ícone CC que abre um dropdown
+- **Legenda**: desenhada em camada própria, branca, sem caixa de fundo, com sombra preta em camadas; o seletor é um botão redondo só com ícone CC que abre um dropdown
   escuro próprio e espelha a escolha no `<select>` nativo escondido.
 - **hls.js 1.7.4 é servido pelo próprio app** (`web/hls.min.js`), não por CDN: a TV não tem rota para o
   jsdelivr.

@@ -977,6 +977,9 @@
     s.boxSizing = 'border-box';
     s.pointerEvents = 'none';
     s.zIndex = '1';
+    // Desliza em vez de pular quando a HUD entra ou sai: a legenda acompanha
+    // a barra em vez de reaparecer noutro lugar.
+    s.transition = 'bottom 180ms ease-out';
     s.textAlign = 'center';
     s.color = '#fff';
     s.fontFamily = 'system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
@@ -1018,6 +1021,10 @@
     } catch (e) { /* noop */ }
     return window.innerHeight || 0;
   }
+
+  // A HUD (player-ui.js) avisa quando entra ou sai; sem isso a legenda ficaria
+  // no lugar antigo até o próximo repaint de texto.
+  try { window.LPPlaceCaptions = function () { placeCaptions(); }; } catch (e) { /* noop */ }
 
   function placeCaptions() {
     if (!state.open) return;
@@ -1074,6 +1081,14 @@
 
     var maxWidth = '88%';
 
+    // Com a HUD oculta não há barra para desviar: a legenda desce até quase a
+    // borda (é o estado em que o filme é assistido). A HUD volta, ela sobe.
+    var chromeIdle = false;
+    try {
+      chromeIdle = !!(dom.player.querySelector('.pl-stage.is-idle'));
+    } catch (e) { chromeIdle = false; }
+    if (chromeIdle) bottom = 6;
+
     if (pillTop > 0 && pillLeft > 0 && stageW > 0) {
       // Largura que faz a legenda caber AO LADO da pill: metade do espaço
       // livre à esquerda dela, dos dois lados do centro.
@@ -1083,9 +1098,10 @@
         // Cabe ao lado: nada de subir. Estreitar e ficar baixo é melhor do que
         // subir para o meio do quadro para desviar do botão.
         maxWidth = (pct > 88 ? 88 : pct) + '%';
-      } else if (stageH > 0) {
+      } else if (stageH > 0 && !chromeIdle) {
         // Não cabe ao lado (retrato, pill larga e centrada): sobe o mínimo
-        // para passar por cima dela, com teto de ~32% do palco.
+        // para passar por cima dela, com teto de ~32% do palco. Só com a HUD
+        // à mostra — oculta, a legenda já está abaixo da pill.
         var above = stageH - pillTop + 4;
         var cap = Math.round(stageH * 0.32);
         if (cap < bottom) cap = bottom;

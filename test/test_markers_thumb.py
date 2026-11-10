@@ -341,7 +341,7 @@ class HttpRoutesTest(unittest.TestCase):
 
 
 class ChapterSpanTest(unittest.TestCase):
-    """The intro/outro spans are derived from chapter titles, never invented."""
+    """The intro/outro spans come from named chapters that also look like one."""
 
     def test_opening_and_credits_are_mapped(self):
         chapters = [
@@ -349,7 +349,7 @@ class ChapterSpanTest(unittest.TestCase):
             {"start": 90.5, "end": 1300.0, "title": "Part A"},
             {"start": 1300.0, "end": 1420.0, "title": "Ending"},
         ]
-        intro, outro = stream_mod.StreamEngine._chapter_spans(chapters)
+        intro, outro = stream_mod.StreamEngine._chapter_spans(chapters, 1420.0)
         self.assertEqual(intro, {"start": 0.0, "end": 90.5})
         self.assertEqual(outro, {"start": 1300.0, "end": 1420.0})
 
@@ -358,7 +358,8 @@ class ChapterSpanTest(unittest.TestCase):
             {"start": 0.0, "end": 700.0, "title": "Capítulo 1"},
             {"start": 700.0, "end": 1400.0, "title": "Capítulo 2"},
         ]
-        self.assertEqual(stream_mod.StreamEngine._chapter_spans(chapters), (None, None))
+        self.assertEqual(
+            stream_mod.StreamEngine._chapter_spans(chapters, 1400.0), (None, None))
 
     def test_short_and_abbreviated_titles(self):
         chapters = [
@@ -367,24 +368,59 @@ class ChapterSpanTest(unittest.TestCase):
             {"start": 95.0, "end": 1300.0, "title": "Episode"},
             {"start": 1300.0, "end": 1410.0, "title": "ED2"},
         ]
-        intro, outro = stream_mod.StreamEngine._chapter_spans(chapters)
+        intro, outro = stream_mod.StreamEngine._chapter_spans(chapters, 1410.0)
         self.assertEqual(intro, {"start": 2.0, "end": 95.0})
         self.assertEqual(outro, {"start": 1300.0, "end": 1410.0})
 
     def test_last_credits_chapter_wins(self):
         chapters = [
-            {"start": 0.0, "end": 60.0, "title": "Intro"},
-            {"start": 60.0, "end": 140.0, "title": "Ending theme"},
-            {"start": 140.0, "end": 170.0, "title": "End credits"},
+            {"start": 0.0, "end": 88.0, "title": "Intro"},
+            {"start": 88.0, "end": 1300.0, "title": "Episode"},
+            {"start": 1300.0, "end": 1380.0, "title": "Ending"},
+            {"start": 1380.0, "end": 1420.0, "title": "End credits"},
         ]
-        _intro, outro = stream_mod.StreamEngine._chapter_spans(chapters)
-        self.assertEqual(outro, {"start": 140.0, "end": 170.0})
+        _intro, outro = stream_mod.StreamEngine._chapter_spans(chapters, 1420.0)
+        self.assertEqual(outro, {"start": 1380.0, "end": 1420.0})
 
     def test_missing_end_falls_back_to_next_start(self):
         chapters = [{"start": 0.0, "title": "Opening"},
                     {"start": 88.0, "end": 1400.0, "title": "Body"}]
-        intro, _outro = stream_mod.StreamEngine._chapter_spans(chapters)
+        intro, _outro = stream_mod.StreamEngine._chapter_spans(chapters, 1400.0)
         self.assertEqual(intro, {"start": 0.0, "end": 88.0})
+
+    def test_opening_longer_than_fifteen_percent_is_rejected(self):
+        # 400 s of a 1400 s episode is 28 %: that is a part, not an opening.
+        chapters = [{"start": 0.0, "end": 400.0, "title": "Opening"},
+                    {"start": 400.0, "end": 1400.0, "title": "Body"}]
+        self.assertEqual(
+            stream_mod.StreamEngine._chapter_spans(chapters, 1400.0), (None, None))
+
+    def test_opening_in_the_second_half_is_rejected(self):
+        chapters = [{"start": 900.0, "end": 980.0, "title": "Opening"}]
+        self.assertEqual(
+            stream_mod.StreamEngine._chapter_spans(chapters, 1400.0), (None, None))
+
+    def test_ending_in_the_first_half_is_rejected(self):
+        chapters = [{"start": 300.0, "end": 380.0, "title": "Ending"}]
+        self.assertEqual(
+            stream_mod.StreamEngine._chapter_spans(chapters, 1400.0), (None, None))
+
+    def test_chapter_before_the_ending_is_allowed(self):
+        # A "Preview" chapter between the episode and the credit roll must not
+        # stop the roll from being found.
+        chapters = [
+            {"start": 0.0, "end": 88.0, "title": "Intro"},
+            {"start": 88.0, "end": 1200.0, "title": "Episode"},
+            {"start": 1200.0, "end": 1290.0, "title": "Preview"},
+            {"start": 1290.0, "end": 1380.0, "title": "Ending"},
+        ]
+        _intro, outro = stream_mod.StreamEngine._chapter_spans(chapters, 1400.0)
+        self.assertEqual(outro, {"start": 1290.0, "end": 1380.0})
+
+    def test_unknown_duration_yields_nothing(self):
+        chapters = [{"start": 0.0, "end": 90.0, "title": "Opening"}]
+        self.assertEqual(
+            stream_mod.StreamEngine._chapter_spans(chapters, 0.0), (None, None))
 
 
 if __name__ == "__main__":
