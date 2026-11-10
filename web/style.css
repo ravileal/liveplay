@@ -339,6 +339,61 @@ body {
   white-space: nowrap;
 }
 
+/* --------------------------------------------------------- mapa de peças */
+
+.buffer {
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+
+.buffer[hidden] { display: none; }
+
+.buffer-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 7px;
+}
+
+.buffer-label {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Torrent-side status line: the player never shows it, so it cannot cover the
+   video on the TV. */
+.t-wait {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--warn);
+}
+
+.t-wait[hidden] { display: none; }
+
+.buffer-map {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 3px;
+}
+
+/* Cells are always built at the wide count; on phones the tail stays hidden and
+   paintPieces() buckets the bitfield over the 10 visible ones. */
+.buffer-map .cell:nth-child(n + 11) { display: none; }
+
+.cell {
+  display: block;
+  height: 9px;
+  background: #2a3036;
+  border-radius: 2px;
+  transition: background-color 0.2s ease;
+}
+
+.cell.on { background: var(--ok); }
+
 /* ------------------------------------------------------------ lista de arq */
 
 .files {
@@ -510,6 +565,9 @@ body {
   .header h1 { font-size: 1.75rem; }
   .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .card { padding: 18px; }
+  .buffer-map { grid-template-columns: repeat(20, minmax(0, 1fr)); }
+  .buffer-map .cell:nth-child(n + 11) { display: block; }
+  .cell { height: 11px; }
 }
 
 @media (max-width: 380px) {

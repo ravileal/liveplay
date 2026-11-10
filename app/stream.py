@@ -96,6 +96,34 @@ SUB_LANG_NAMES = {
 # How long a blocking read waits for pieces before giving up.
 STREAM_WAIT_TIMEOUT = float(os.environ.get("STREAM_WAIT_TIMEOUT", "1800"))
 
+# --- play-while-downloading: bounded waits on the HLS route -----------------
+# A fragment hls.js asks for is produced by ffmpeg only once the pieces it
+# needs are on disk. The request waits for them instead of failing: hls.js
+# treats a hard error on a fragment as fatal, while a 503 + Retry-After is
+# retried. Kept well under the 25 s default so a stalled wait never outlives
+# the player's own fragment timeout by much (see README risk notes).
+SEGMENT_WAIT_TIMEOUT = float(os.environ.get("SEGMENT_WAIT_TIMEOUT", "25"))
+SEGMENT_POLL_INTERVAL = float(os.environ.get("SEGMENT_POLL_INTERVAL", "0.25"))
+SEGMENT_RETRY_AFTER = os.environ.get("SEGMENT_RETRY_AFTER", "2")
+# Bytes just ahead of the read frontier that the nudge covers. Transmission
+# exposes no per-piece priority RPC, so this only sizes the range reported in
+# the logs; the actual nudge is file priority + sequential download.
+SEGMENT_WINDOW_BYTES = int(os.environ.get("SEGMENT_WINDOW_BYTES", str(8 * 1024 * 1024)))
+# Bytes the remuxer must have before it can start muxing (container header and
+# the first keyframe). Kept near one megabyte: waiting for a whole segment's
+# worth of source up front would delay the first playlist for no reason.
+SEGMENT_HEAD_BYTES = int(os.environ.get("SEGMENT_HEAD_BYTES", str(1024 * 1024)))
+# Cap on the in-flight wait registry (one entry per artefact being waited on).
+SEGMENT_WAIT_MAX = 256
+
+# Served by ``served_playlist`` when ffmpeg has not written a usable playlist
+# yet: a legal, empty, still-open EVENT playlist keeps hls.js reloading instead
+# of failing the level.
+EMPTY_VIDEO_PLAYLIST = (
+    "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:8\n"
+    "#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:EVENT\n"
+)
+
 # --- chapter markers / seek thumbnails -------------------------------------
 MARKERS_CACHE_MAX = 128
 
@@ -142,6 +170,35 @@ def _playlist_usable(path: str) -> bool:
         return False
     except (OSError, ValueError):
         return False
+
+
+def _file_ready(path: str) -> bool:
+    """True when *path* exists and has been written to (non-empty)."""
+    try:
+        return os.path.getsize(path) > 0
+    except OSError:
+        return False
+
+
+# ``URI="init.mp4"`` inside an ``#EXT-X-MAP`` tag.
+_ATTR_URI_RE = re.compile(r'URI="([^"]*)"')
+
+
+class _WaitSlot:
+    """One in-flight poll loop shared by every request waiting on the same key.
+
+    The first caller (leader) owns the loop and stores its verdict in ``ok``;
+    the others (followers) block on ``event`` and read that verdict. The leader
+    always removes the slot and sets the event, so a follower can never wait on
+    a loop that is gone for longer than one poll interval.
+    """
+
+    __slots__ = ("event", "ok", "started")
+
+    def __init__(self):
+        self.event = threading.Event()
+        self.ok = False
+        self.started = time.monotonic()
 
 
 class _HlsProc:
@@ -194,6 +251,10 @@ class StreamEngine:
         self._markers: dict[str, dict] = {}
         self._thumbs: dict[tuple, bytes] = {}
         self._thumb_locks: dict[tuple, threading.Lock] = {}
+        # In-flight bounded waits (one poll loop per key) and how far the
+        # reader has consumed each file, used to nudge the right region.
+        self._waits: dict[tuple, _WaitSlot] = {}
+        self._frontier: dict[tuple[str, int], int] = {}
         self._translator = None
         if SUB_TRANSLATE_MODE != "off":
             self._translator = SubtitleTranslator()
@@ -343,6 +404,88 @@ class StreamEngine:
             return max(offset, min(end, piece_start))
         return end
 
+    # ------------------------------------------------ piece range arithmetic
+    @staticmethod
+    def piece_span(entry: dict, offset: int, length: int,
+                   piece_size: int) -> tuple[int, int] | None:
+        """Inclusive torrent-wide piece indices covering an in-file byte range.
+
+        ``[offset, offset+length)`` is a *file* range; ``entry["offset"]`` is
+        that file's absolute offset in the torrent layout, so the result can be
+        compared with the ``pieces`` bitfield directly. The range is clamped to
+        the file length, which is what makes a request starting inside the last
+        partial piece map to that piece instead of past the end. Returns
+        ``None`` for an empty range or a missing/zero piece size.
+        """
+        try:
+            piece_size = int(piece_size)
+            file_len = int(entry.get("length") or 0)
+            file_off = int(entry.get("offset") or 0)
+            start = max(0, int(offset))
+            want = max(0, int(length))
+        except (TypeError, ValueError, AttributeError):
+            return None
+        if piece_size <= 0 or want <= 0 or file_len <= 0:
+            return None
+        start = min(start, file_len)
+        end = min(start + want, file_len)
+        if end <= start:
+            return None
+        return (file_off + start) // piece_size, (file_off + end - 1) // piece_size
+
+    def missing_pieces(self, torrent: dict, entry: dict,
+                       offset: int, length: int) -> list[int]:
+        """Piece indices covering the range that are not on disk yet.
+
+        A fully downloaded file is complete by definition and never waits on a
+        trailing partial piece. Without a usable bitfield only the byte counter
+        is trustworthy, so the whole span is reported as missing while the
+        bytes are short (the exact gap is unknown).
+        """
+        file_len = int(entry.get("length") or 0)
+        try:
+            done = int(entry.get("bytesCompleted") or 0)
+        except (TypeError, ValueError):
+            done = 0
+        if file_len > 0 and done >= file_len:
+            return []
+        span = self.piece_span(entry, offset, length, self._piece_size(torrent))
+        if span is None:
+            return []
+        first, last = span
+        bits = self._bitfield(torrent)
+        if not bits:
+            start = max(0, int(offset))
+            end = min(start + max(0, int(length)), file_len)
+            return [] if done >= end else list(range(first, last + 1))
+        try:
+            piece_count = int(torrent.get("pieceCount") or 0)
+        except (TypeError, ValueError):
+            piece_count = 0
+        return [p for p in range(first, last + 1)
+                if not self._piece_done(bits, p, piece_count)]
+
+    def range_present(self, torrent: dict, entry: dict,
+                      offset: int, length: int) -> bool:
+        """True when every piece covering the range is already on disk."""
+        return not self.missing_pieces(torrent, entry, offset, length)
+
+    def frontier(self, hash_str: str, file_index: int) -> int | None:
+        """How far the reader has consumed this file, or ``None``."""
+        return self._frontier.get((str(hash_str).lower(), int(file_index)))
+
+    def _note_read(self, hash_str: str, file_index: int, position: int) -> None:
+        """Record the read frontier so a wait can nudge the right region."""
+        try:
+            key = (str(hash_str).lower(), int(file_index))
+        except (TypeError, ValueError):
+            return
+        # Plain assignment: the last writer owns the playhead after a seek.
+        self._frontier[key] = int(position)
+        if len(self._frontier) > 1024:
+            self._frontier.clear()
+            self._frontier[key] = int(position)
+
     # ------------------------------------------------------------ public API
     def _path_from_entry(self, entry: dict, torrent: dict, hash_str: str, file_index: int) -> str:
         name = str(entry.get("name") or "")
@@ -479,8 +622,232 @@ class StreamEngine:
                     "stream_chunks: no data at %s for %s/%s, stopping", position, hash_str, file_index,
                 )
                 return
+            # Bytes are about to reach the reader: this is the playhead a
+            # concurrent HLS wait should nudge Transmission towards.
+            self._note_read(hash_str, file_index, position + len(data))
             yield data
             position += len(data)
+
+    # ------------------------------------------- bounded waits (play-while-dl)
+    def _call_quietly(self, method: str, arguments: dict) -> bool:
+        """Fire an RPC that is an optimisation, never a requirement."""
+        rpc = self.rpc
+        if rpc is None:
+            return False
+        try:
+            rpc.call(method, arguments)
+            return True
+        except Exception as exc:  # noqa: BLE001 - a failed nudge must not fail a request
+            log.debug("rpc %s failed: %s", method, exc)
+            return False
+
+    def _nudge(self, hash_str: str, file_index: int, torrent: dict, entry: dict,
+               offset: int, length: int) -> None:
+        """Ask Transmission to fetch the bytes this request is waiting for.
+
+        Transmission has no per-piece priority RPC, so a byte range can only be
+        expressed as a file-level hint: the file becomes wanted and high
+        priority, and sequential download is switched on so the client fetches
+        front-to-back, i.e. right behind the playhead. The piece math decides
+        *whether* to nudge (nothing missing, nothing to do) and what the logs
+        report. Called once per wait, never in the poll loop, and every error
+        is swallowed: the nudge is an optimisation over the plain wait.
+        """
+        try:
+            missing = self.missing_pieces(torrent, entry, offset, length)
+        except Exception as exc:  # noqa: BLE001 - local math on an RPC snapshot
+            log.debug("nudge piece math for %s/%s: %s", hash_str, file_index, exc)
+            return
+        if not missing:
+            return
+        try:
+            index = int(file_index)
+        except (TypeError, ValueError):
+            return
+        sequential = torrent.get("sequential_download",
+                                 torrent.get("sequentialDownload"))
+        if not sequential:
+            self._call_quietly("torrent-set",
+                               {"ids": [hash_str], "sequential_download": True})
+        self._call_quietly("torrent-set", {
+            "ids": [hash_str],
+            "priority-high": [index],
+            "files-wanted": [index],
+        })
+        log.debug("nudged %s/%s: %d missing piece(s) from %d",
+                  hash_str, index, len(missing), missing[0])
+
+    def _nudge_for_hls(self, hash_str: str, file_index: int) -> None:
+        """Nudge towards what the remuxer reads next (its read frontier)."""
+        try:
+            torrent = self._torrent(hash_str)
+            entry = self._file_entry(torrent, file_index)
+        except Exception as exc:  # noqa: BLE001 - metadata may not be there yet
+            log.debug("hls nudge snapshot for %s/%s: %s", hash_str, file_index, exc)
+            return
+        offset = self.frontier(hash_str, file_index) or 0
+        length = SEGMENT_WINDOW_BYTES
+        try:
+            file_len = int(entry.get("length") or 0)
+        except (TypeError, ValueError):
+            file_len = 0
+        if file_len > 0:
+            length = max(1, min(SEGMENT_WINDOW_BYTES, file_len - offset))
+        self._nudge(hash_str, file_index, torrent, entry, offset, length)
+
+    def _trim_waits_locked(self) -> None:
+        """Keep the in-flight registry bounded (leaders remove themselves)."""
+        if len(self._waits) <= SEGMENT_WAIT_MAX:
+            return
+        for key, slot in list(self._waits.items()):
+            if slot.event.is_set():
+                self._waits.pop(key, None)
+        extra = len(self._waits) - SEGMENT_WAIT_MAX
+        if extra > 0:
+            for key, _slot in sorted(self._waits.items(),
+                                     key=lambda kv: kv[1].started)[:extra]:
+                self._waits.pop(key, None)
+
+    @staticmethod
+    def _probe_quiet(probe) -> bool:
+        """Run *probe* and swallow every error (unknown state is "not yet")."""
+        try:
+            return bool(probe())
+        except Exception as exc:  # noqa: BLE001 - an RPC blip is not a verdict
+            log.debug("wait probe failed: %s", exc)
+            return False
+
+    def _poll(self, probe, deadline: float, abort=None) -> bool:
+        """Poll *probe* until True, *deadline*, or *abort*; never raises."""
+        while True:
+            if self._probe_quiet(probe):
+                return True
+            if abort is not None:
+                try:
+                    if abort():
+                        log.debug("wait aborted early")
+                        return False
+                except Exception as exc:  # noqa: BLE001 - a probe-only hook
+                    log.debug("wait abort hook failed: %s", exc)
+            now = time.monotonic()
+            if now >= deadline:
+                return False
+            time.sleep(min(max(0.0, SEGMENT_POLL_INTERVAL), deadline - now))
+
+    def _coalesce(self, key: tuple, probe, timeout: float,
+                  on_lead=None, abort=None) -> bool:
+        """Run *probe* until True, sharing one poll loop per *key*.
+
+        The first caller leads the loop (and runs *on_lead* exactly once); the
+        others block on the leader's Event instead of issuing their own RPC
+        polling, so a burst of hls.js retries costs one ``torrent-get`` per
+        poll instead of one per request. No lock is held while sleeping.
+        """
+        timeout = max(0.0, float(timeout))
+        deadline = time.monotonic() + timeout
+        while True:
+            with self._lock:
+                slot = self._waits.get(key)
+                leader = slot is None
+                if leader:
+                    slot = _WaitSlot()
+                    self._waits[key] = slot
+                    self._trim_waits_locked()
+
+            if leader:
+                try:
+                    if on_lead is not None:
+                        try:
+                            on_lead()
+                        except Exception as exc:  # noqa: BLE001 - never fail a request
+                            log.debug("wait lead hook failed: %s", exc)
+                    slot.ok = self._poll(probe, deadline, abort=abort)
+                    return slot.ok
+                finally:
+                    with self._lock:
+                        if self._waits.get(key) is slot:
+                            del self._waits[key]
+                    slot.event.set()
+
+            # Follower: wait for the leader's verdict. The key names the exact
+            # condition being polled, so the leader's answer is ours too — no
+            # extra RPC from this thread while it is still polling.
+            if slot is None:  # pragma: no cover - defensive, leader branch returned
+                continue
+            remaining = deadline - time.monotonic()
+            if remaining <= 0.0:
+                return self._probe_quiet(probe)
+            slot.event.wait(min(remaining, max(0.05, SEGMENT_POLL_INTERVAL * 2)))
+            if slot.event.is_set():
+                if slot.ok:
+                    return True
+                if self._probe_quiet(probe):
+                    return True
+                if time.monotonic() >= deadline:
+                    return False
+            # The leader is still polling (or just gave up): loop, which either
+            # re-joins the loop or takes it over for the rest of the budget.
+
+    def _range_probe(self, hash_str: str, file_index: int, offset: int, length: int):
+        """A probe closure: are all pieces covering this range on disk?"""
+        def probe() -> bool:
+            torrent = self._torrent(hash_str)
+            entry = self._file_entry(torrent, file_index)
+            return self.range_present(torrent, entry, offset, length)
+        return probe
+
+    def wait_for_range(self, hash_str: str, file_index: int, offset: int,
+                       length: int, timeout: float | None = None,
+                       nudge: bool = True) -> bool:
+        """Block (bounded) until the range's pieces are on disk; True if they are.
+
+        The HLS route cannot know which source bytes an m4s fragment needs, but
+        it does know where the remuxer has already read to, and that window is
+        what gets waited on. Concurrent waits for the same range share one poll
+        loop, and the leader nudges Transmission once before polling. An RPC
+        that fails is "not ready yet", never an exception.
+        """
+        try:
+            want = int(length or 0)
+            offset = max(0, int(offset or 0))
+            index = int(file_index)
+        except (TypeError, ValueError):
+            return False
+        if want <= 0:
+            return True
+        timeout = SEGMENT_WAIT_TIMEOUT if timeout is None else float(timeout)
+        key = ("range", str(hash_str).lower(), index, offset, want)
+
+        def on_lead() -> None:
+            if not nudge:
+                return
+            try:
+                torrent = self._torrent(hash_str)
+                entry = self._file_entry(torrent, index)
+            except Exception as exc:  # noqa: BLE001 - metadata may lag the RPC
+                log.debug("range nudge snapshot for %s/%s: %s", hash_str, index, exc)
+                return
+            self._nudge(hash_str, index, torrent, entry, offset, want)
+
+        ok = self._coalesce(key, self._range_probe(hash_str, index, offset, want),
+                            timeout, on_lead=on_lead)
+        if not ok:
+            self._log_gap(hash_str, index, offset, want)
+        return ok
+
+    def _log_gap(self, hash_str: str, file_index: int, offset: int,
+                 length: int) -> None:
+        """Log why a bounded wait gave up (best effort, never raises)."""
+        try:
+            torrent = self._torrent(hash_str)
+            entry = self._file_entry(torrent, file_index)
+            missing = self.missing_pieces(torrent, entry, offset, length)
+        except Exception as exc:  # noqa: BLE001 - diagnostics only
+            log.debug("gap probe for %s/%s: %s", hash_str, file_index, exc)
+            return
+        if missing:
+            log.info("gave up waiting on %s/%s: %d piece(s) still missing, first %d",
+                     hash_str, file_index, len(missing), missing[0])
 
     # ------------------------------------------------------------------ HLS
     def _hls_out_dir(self, hash_str: str, file_index: int) -> str:
@@ -1242,8 +1609,15 @@ class StreamEngine:
             self._hls[key] = fresh
             return fresh.playlist
 
-    def hls_file(self, hash_str: str, file_index: int, name: str) -> str:
-        """Absolute path of a produced playlist/segment; FileNotFoundError if absent."""
+    def hls_path(self, hash_str: str, file_index: int, name: str) -> str:
+        """Absolute path an HLS artefact would have; FileNotFoundError if unusable.
+
+        Touches the session's ``last_access`` so a request for a fragment that
+        does not exist yet is still an active viewer, not an idle one.
+        """
+        clean = str(name or "")
+        if not clean or clean != os.path.basename(clean) or clean in (".", ".."):
+            raise FileNotFoundError(name)
         key = (str(hash_str).lower(), int(file_index))
         with self._lock:
             entry = self._hls.get(key)
@@ -1252,14 +1626,186 @@ class StreamEngine:
                 out_dir = entry.out_dir
             else:
                 out_dir = self._hls_out_dir(hash_str, file_index)
+        return os.path.join(out_dir, clean)
 
-        clean = str(name or "")
-        if not clean or clean != os.path.basename(clean) or clean in (".", ".."):
-            raise FileNotFoundError(name)
-        path = os.path.join(out_dir, clean)
+    def hls_file(self, hash_str: str, file_index: int, name: str) -> str:
+        """Absolute path of a produced playlist/segment; FileNotFoundError if absent."""
+        path = self.hls_path(hash_str, file_index, name)
         if not os.path.isfile(path):
             raise FileNotFoundError(path)
         return path
+
+    def _remuxer_gone(self, hash_str: str, file_index: int) -> bool:
+        """True when nothing is producing this file (so waiting is pointless)."""
+        key = (str(hash_str).lower(), int(file_index))
+        with self._lock:
+            entry = self._hls.get(key)
+            if entry is None:
+                return True
+            proc = entry.proc
+        return proc is None or proc.poll() is not None
+
+    def _path_probe(self, path: str, hash_str: str, file_index: int):
+        """A probe closure: has ffmpeg written this file yet (non-empty)?"""
+        def probe() -> bool:
+            if _file_ready(path):
+                return True
+            # Keep the reaper from killing a session a viewer is waiting on.
+            key = (str(hash_str).lower(), int(file_index))
+            with self._lock:
+                entry = self._hls.get(key)
+                if entry is not None:
+                    entry.last_access = time.monotonic()
+            return False
+        return probe
+
+    def hls_ready_file(self, hash_str: str, file_index: int, name: str,
+                       timeout: float | None = None, wait: bool = True) -> str:
+        """Path of a produced HLS artefact, waiting (bounded) for ffmpeg.
+
+        A fragment that hls.js asks for before ffmpeg has written it must not
+        answer with a hard error: hls.js treats a fragment error as fatal. The
+        request therefore waits up to *timeout* (``SEGMENT_WAIT_TIMEOUT`` by
+        default) for the file to land, while the leader of the wait nudges
+        Transmission towards the bytes the remuxer reads next. ffmpeg itself is
+        never restarted from here — the running session keeps producing, and
+        nothing is recorded as broken when a wait expires. Raises
+        FileNotFoundError at the deadline so the caller answers 503.
+        """
+        path = self.hls_path(hash_str, file_index, name)
+        if _file_ready(path):
+            return path
+        if not wait:
+            raise FileNotFoundError(path)
+        timeout = SEGMENT_WAIT_TIMEOUT if timeout is None else float(timeout)
+        key = ("hls", str(hash_str).lower(), int(file_index), os.path.basename(path))
+        ok = self._coalesce(
+            key,
+            self._path_probe(path, hash_str, file_index),
+            timeout,
+            on_lead=lambda: self._nudge_for_hls(hash_str, file_index),
+            abort=lambda: self._remuxer_gone(hash_str, file_index),
+        )
+        if ok or _file_ready(path):
+            return path
+        raise FileNotFoundError(path)
+
+    @staticmethod
+    def _filter_playlist(raw: str, out_dir: str) -> str:
+        """Keep only the playlist entries whose files are actually on disk.
+
+        ffmpeg rewrites the EVENT playlist in place as it produces fragments, so
+        a reader can catch it mid-write, and an advertised fragment that never
+        arrives is what makes hls.js stall forever on a segment that does not
+        exist. Only ``#EXTINF``/URI pairs whose file exists and is non-empty are
+        emitted, and the list is truncated at the first gap instead of skipping
+        it: an EVENT playlist must stay a growing prefix, otherwise the player
+        gets a hole in the timeline. A truncated playlist is also served without
+        ``#EXT-X-ENDLIST``, because it is not finished yet. Anything read before
+        ffmpeg wrote ``#EXT-X-TARGETDURATION`` (a torn write) is not a playlist
+        at all, so the legal empty one is served instead.
+        """
+        lines = [line.strip() for line in raw.splitlines() if line.strip()]
+        if not any(line.startswith("#EXT-X-TARGETDURATION:") for line in lines):
+            return EMPTY_VIDEO_PLAYLIST
+
+        kept: list[str] = []
+        pending: str | None = None
+        have_segment = False
+        truncated = False
+        endlist = False
+        for text in lines:
+            if text.startswith("#EXTINF:"):
+                pending = text
+                continue
+            if text.startswith("#EXT-X-MAP:"):
+                match = _ATTR_URI_RE.search(text)
+                uri = os.path.basename(match.group(1)) if match else ""
+                if not uri or not _file_ready(os.path.join(out_dir, uri)):
+                    # Without the init segment no fragment is playable.
+                    return EMPTY_VIDEO_PLAYLIST
+                kept.append(text)
+                continue
+            if text.startswith("#EXT-X-ENDLIST"):
+                endlist = True
+                continue
+            if text.startswith("#"):
+                kept.append(text)
+                continue
+            # A URI line closes the pending #EXTINF; drop both if it is absent.
+            if pending is None or truncated:
+                pending = None
+                continue
+            name = os.path.basename(text)
+            if name and _file_ready(os.path.join(out_dir, name)):
+                kept.append(pending)
+                kept.append(name)
+                have_segment = True
+            else:
+                truncated = True
+            pending = None
+
+        if not kept or kept[0] != "#EXTM3U":
+            return EMPTY_VIDEO_PLAYLIST
+        if endlist and have_segment and not truncated:
+            kept.append("#EXT-X-ENDLIST")
+        return "\n".join(kept) + "\n"
+
+    def _wait_for_file_head(self, hash_str: str, file_index: int,
+                            timeout: float) -> bool:
+        """Wait (bounded) for the head of the file, which ffmpeg must read first.
+
+        The head is the only byte range whose position in the source is known
+        exactly, and nothing can be muxed before the container header and the
+        first keyframes are on disk. ``SEGMENT_HEAD_BYTES`` keeps the window
+        about a megabyte, so this stage is a no-op in the normal case (one RPC,
+        no sleep) and never eats a meaningful part of the request's budget.
+        Returns True when those pieces are on disk.
+        """
+        try:
+            torrent = self._torrent(hash_str)
+            entry = self._file_entry(torrent, file_index)
+            file_len = int(entry.get("length") or 0)
+        except Exception as exc:  # noqa: BLE001 - metadata may not be there yet
+            log.debug("read window probe for %s/%s: %s", hash_str, file_index, exc)
+            return False
+        length = SEGMENT_HEAD_BYTES
+        if file_len > 0:
+            length = max(1, min(SEGMENT_HEAD_BYTES, file_len))
+        return self.wait_for_range(hash_str, file_index, 0, length, timeout=timeout)
+
+    def served_playlist(self, hash_str: str, file_index: int,
+                        timeout: float | None = None) -> str:
+        """The video EVENT playlist, filtered to segments present on disk.
+
+        Waits (bounded) for the playlist to be created when ffmpeg is still in
+        a slow start, then serves the filtered text. A missing playlist at the
+        deadline raises FileNotFoundError (the caller answers 503); a playlist
+        that exists but lists nothing usable is served as a legal empty EVENT
+        playlist, so hls.js keeps reloading instead of failing the level.
+        """
+        path = self.hls_path(hash_str, file_index, "index.m3u8")
+        if not os.path.isfile(path):
+            timeout = SEGMENT_WAIT_TIMEOUT if timeout is None else float(timeout)
+            deadline = time.monotonic() + timeout
+            # Nothing can be muxed before the container header is on disk, so
+            # this request first waits for the bytes ffmpeg must read, then for
+            # the playlist itself — one shared deadline for both stages.
+            self._wait_for_file_head(hash_str, file_index,
+                                     max(0.0, deadline - time.monotonic()))
+            self._coalesce(
+                ("hls-start", str(hash_str).lower(), int(file_index)),
+                self._path_probe(path, hash_str, file_index),
+                max(0.0, deadline - time.monotonic()),
+                on_lead=lambda: self._nudge_for_hls(hash_str, file_index),
+                abort=lambda: self._remuxer_gone(hash_str, file_index),
+            )
+        try:
+            with open(path, "r", encoding="utf-8", errors="replace") as fh:
+                raw = fh.read()
+        except OSError:
+            raise FileNotFoundError(path) from None
+        return self._filter_playlist(raw, os.path.dirname(path))
 
     # ------------------------------------------------- markers / thumbnails
     @staticmethod

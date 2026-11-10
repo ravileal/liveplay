@@ -472,6 +472,24 @@ video::-webkit-media-text-track-container {
   border: 1px solid rgba(255, 255, 255, 0.2);
 }
 
+/* ------------------------------------------------- download ring (exit only)
+   seek-extras.js fades #seek-ring instead of blinking it away: the node stays
+   in the layout with .is-out until the opacity transition ends, then `hidden`
+   is set. The arc, the track and the percentage leave together, so a torrent
+   that hits 100% stops drawing attention without a pop or a double flash. */
+
+#seek-ring {
+  opacity: 1;
+  transition: opacity 220ms ease;
+}
+
+#seek-ring.is-out,
+#seek-ring.is-out .seek-ring-track,
+#seek-ring.is-out .seek-ring-arc,
+#seek-ring.is-out .seek-ring-label {
+  opacity: 0;
+}
+
 /* ------------------------------------------------------------------ small screens */
 
 @media (max-width: 760px) {
@@ -497,6 +515,7 @@ video::-webkit-media-text-track-container {
   .pl-seek-track,
   .pl-seek-thumb,
   .pl-ico-subs,
+  #seek-ring,
   .pl-menu {
     transition: none !important;
     animation: none !important;

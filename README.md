@@ -59,6 +59,11 @@ ETAs e a lista de arquivos. Clique no arquivo de vídeo para abrir o player (HLS
 2. **Leitor bloqueante por peça**: o servidor lê o bitfield `pieces` (base64) do `torrent-get`, calcula a peça
    de cada offset e espera ela existir no disco (poll de 250 ms, backoff para 1 s) antes de devolver bytes.
    Por isso `/stream/{hash}/{index}` nunca entrega buraco, e range requests funcionam no meio do download.
+   A rota HLS usa a mesma espera: um segmento cujas peças ainda não chegaram fica **até 25 s**
+   (`SEGMENT_WAIT_TIMEOUT`) esperando, com `priority-high` no arquivo e `sequential_download` ligado via
+   RPC, e responde **503 + `Retry-After: 2`** se o prazo estourar — o hls.js tenta de novo em vez de
+   morrer. Várias requisições do mesmo segmento compartilham uma única espera. A playlist `EVENT` só lista
+   segmentos que já existem no disco, então o player nunca pede algo que o ffmpeg não vai produzir.
 3. **Remux HLS**: o ffmpeg lê esse mesmo endpoint HTTP e remuxa para fMP4 (segmentos de 4 s, playlist
    crescente) em `HLS_DIR`. O vídeo continua em stream copy (`-c:v copy`), sem recodificação; o áudio é
    sempre convertido para **AAC estéreo 160k** (`-c:a aac -ac 2`). Isso não é capricho: o MSE do
@@ -130,7 +135,14 @@ de progresso com trecho já baixado, tempos e botões redondos de −10 s / play
 - **HLS é o único modo**: o seletor HLS/Direto saiu da interface. O caminho direto continua existindo
   apenas como fallback interno, sem botão, para quando `window.Hls` não estiver disponível.
 - **Anel de download**: no lugar do mapa de peças pontilhado, um anel em volta do botão central mostra o
-  percentual que o torrent já entregou (some quando está 100% e tocando bem).
+  percentual que o torrent já entregou. Ele se aposenta assim que o torrent chega a ~100 % ou quando há
+  mais de 20 s de buffer à frente do playhead, e só volta se o vídeo realmente engasgar.
+- **Duração total desde o primeiro frame**: o tempo do episódio vem do `ffprobe` (`/markers`), não da
+  playlist que cresce, então o total já aparece completo e a barra mapeia o episódio inteiro; o sombreado
+  claro continua mostrando o que já está em cache.
+- **Mapa de peças nos cards**: fora do player cada torrent mostra de novo o bitfield em barrinhas
+  (10 no celular, 20 a partir de 560 px) com o rótulo "N de M peças", atualizado a cada 3 s só enquanto o
+  torrent está incompleto. O aviso "aguardando dados do torrent…" vive no card, nunca dentro do player.
 - **Prévia no slider**: a miniatura aparece no hover, enquanto o arrasto acontece (segue o dedo/mouse
   mesmo fora da barra) e também depois de qualquer salto por teclado ou pelos botões ±10 s. O card é só
   a imagem; o tempo selecionado fica numa etiqueta **abaixo** da barra.

@@ -19,7 +19,7 @@ import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from stream import StreamEngine
+from stream import SEGMENT_RETRY_AFTER, StreamEngine
 from transmission import Transmission, TransmissionError
 
 WEB_DIR = os.environ.get("WEB_DIR", "/app/web")
@@ -125,12 +125,14 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Range")
         self.send_header("Access-Control-Expose-Headers", "Content-Range, Content-Length")
 
-    def _json(self, status: int, obj: dict):
+    def _json(self, status: int, obj: dict, extra_headers: dict | None = None):
         body = json.dumps(obj).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        for header, value in (extra_headers or {}).items():
+            self.send_header(header, value)
         if self.path.startswith("/api/"):
             self._cors_headers()
         self.end_headers()
@@ -500,7 +502,22 @@ class Handler(BaseHTTPRequestHandler):
         self._send_bytes(body, "image/jpeg", cache="public, max-age=86400")
 
     # ------------------------------------------------------------------ hls
+    def _segment_not_ready(self):
+        """503 + Retry-After: the fragment is not on disk *yet*.
+
+        hls.js retries a 503 (it honours ``Retry-After``), whereas a 404/500 on
+        a fragment aborts the whole playback. The engine already waited
+        ``SEGMENT_WAIT_TIMEOUT`` for the pieces, so the player just asks again.
+        """
+        try:
+            retry_after = int(SEGMENT_RETRY_AFTER)
+        except (TypeError, ValueError):
+            retry_after = 2
+        self._json(503, {"error": "segment not ready", "retryAfter": retry_after},
+                   extra_headers={"Retry-After": str(retry_after)})
+
     def _hls(self, hash_str: str, index: int, name: str):
+        assert ENGINE is not None
         if (not name or "/" in name or "\\" in name
                 or ".." in name or name.startswith(".")):
             return self._json(404, {"error": "not found"})
@@ -525,18 +542,43 @@ class Handler(BaseHTTPRequestHandler):
                     ENGINE.subtitle_playlist(hash_str, index, translated=False)
                     .encode("utf-8"),
                     "application/vnd.apple.mpegurl", cache="no-store")
+            # The video EVENT playlist is served filtered: only fragments that
+            # already exist are advertised, so the player never waits for a
+            # segment that is still being produced. Waiting here covers a slow
+            # start (ffmpeg has not written any playlist yet).
+            if name == "index.m3u8":
+                body = ENGINE.served_playlist(hash_str, index).encode("utf-8")
+                return self._send_bytes(
+                    body, "application/vnd.apple.mpegurl", cache="no-store")
             if name.endswith(".pt.vtt"):
+                # Wait for the source cue first: translation needs that file.
+                ENGINE.hls_ready_file(hash_str, index,
+                                      name[:-len(".pt.vtt")] + ".vtt")
                 return self._send_bytes(
                     ENGINE.translated_vtt(hash_str, index, name),
                     "text/vtt; charset=utf-8", cache="no-store")
-            path = ENGINE.hls_file(hash_str, index, name)
+            # Segments, the fMP4 init and subtitle cues: wait (bounded) for
+            # ffmpeg to produce them instead of answering 404 immediately.
+            path = ENGINE.hls_ready_file(hash_str, index, name)
         except (FileNotFoundError, KeyError):
-            return self._json(404, {"error": "segment not ready"})
+            # Tell "this torrent/file does not exist" (404, permanent) from
+            # "ffmpeg has not produced it yet" (503, retry). The check costs one
+            # RPC and only runs on the failing path.
+            if RPC is not None:
+                try:
+                    self._file_meta(hash_str, index)
+                except KeyError:
+                    return self._json(404, {"error": "file not found"})
+                except TransmissionError:
+                    pass        # a flaky RPC is not proof the file is gone
+            return self._segment_not_ready()
+        except IndexError:
+            return self._json(404, {"error": "file not found"})
         except TransmissionError as exc:
             return self._json(502, {"error": str(exc)})
 
         if not path or not os.path.isfile(path):
-            return self._json(404, {"error": "segment not ready"})
+            return self._segment_not_ready()
 
         if name.endswith(".m3u8"):
             return self._send_file(

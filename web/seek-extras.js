@@ -34,6 +34,9 @@
   var TAIL_S = 45;               // next-episode fallback window
   var RING_RADIUS = 54;          // circle r in the 120x120 viewBox
   var RING_CIRC = 2 * Math.PI * RING_RADIUS;
+  var RING_DONE = 0.999;         // reported progress that means "full"
+  var RING_BUFFER_S = 20;        // forwarded buffer that makes the ring noise
+  var RING_FADE_MS = 240;        // matches the CSS opacity transition
   var NEXT_TEXT = 'Próximo episódio';
 
   function $(id) { return document.getElementById(id); }
@@ -103,6 +106,9 @@
     arc: null,
     ringLabel: null,
     centerMarked: false,
+    ringSettled: false,       // fading out or already gone while downloading
+    ringRetired: false,       // hidden by the "download is healthy" rule
+    ringFadeTimer: null,
     preview: null,
     previewImg: null,
     previewTime: null,
@@ -411,6 +417,12 @@
     removeTicks();
     state.file = file;
     state.percent = null;
+    state.ringSettled = false;
+    state.ringRetired = false;
+    if (state.ringFadeTimer) {
+      window.clearTimeout(state.ringFadeTimer);
+      state.ringFadeTimer = null;
+    }
     state.markers = null;
     state.markersKey = key;
     state.nextFile = getNext();
@@ -453,6 +465,12 @@
     state.percent = null;
     state.buffering = false;
     state.playing = false;
+    state.ringSettled = false;
+    state.ringRetired = false;
+    if (state.ringFadeTimer) {
+      window.clearTimeout(state.ringFadeTimer);
+      state.ringFadeTimer = null;
+    }
     state.nextFile = null;
     state.nextVisible = false;
     state.nextShownKey = '';
@@ -550,10 +568,20 @@
   function applyMarkers(data) {
     state.markers = data;
     state.snapTo = null;
+    if (data && data.duration > 0) publishDuration(data.duration, state.markersKey);
     if (state.strip) closeStrip(false);
     drawTicks();
     updateSkipIntro();
     updateNext();
+  }
+
+  /* The same number player-ui.js fetches for the times row: handing it over
+     saves the second request and keeps both sides on one timeline. The key
+     travels with it so a late answer cannot land on the next episode. */
+  function publishDuration(seconds, key) {
+    var api = window.LPTime;
+    if (!api || typeof api.set !== 'function') return;
+    try { api.set(seconds, key); } catch (e) { /* noop */ }
   }
 
   function seekTrack() {
@@ -600,6 +628,10 @@
   function totalDuration() {
     var m = state.markers;
     if (m && m.duration > 0) return m.duration;
+    // player-ui.js owns the authoritative total (same /markers probe): ask it
+    // before trusting the growing EVENT playlist.
+    var shared = sharedDuration();
+    if (shared > 0) return shared;
     if (video) {
       var d = video.duration;
       if (isFinite(d) && d > 0) return d;
@@ -609,6 +641,16 @@
         }
       } catch (e) { /* noop */ }
     }
+    return 0;
+  }
+
+  function sharedDuration() {
+    var api = window.LPTime;
+    if (!api || typeof api.duration !== 'function') return 0;
+    try {
+      var d = Number(api.duration());
+      if (isFinite(d) && d > 0) return d;
+    } catch (e) { /* noop */ }
     return 0;
   }
 
@@ -664,13 +706,55 @@
       hideRing();
       return;
     }
-    var complete = state.percent >= 0.999;
-    if (complete && !state.buffering) {   // done and healthy: ring is noise
-      hideRing();
+    if (ringIdle()) {   // done, or comfortably ahead: no reason to show it
+      fadeRing();
       return;
     }
+    // A retired ring comes back for one reason only: the video stalled.
+    if (state.ringRetired && !state.buffering) return;
+    showRing();
+  }
 
-    state.ring.hidden = false;
+  /* Seconds of contiguous media already downloaded ahead of the playhead. A
+     later range across a hole does not let the next seconds play, so only the
+     range holding the playhead counts. */
+  function forwardBuffer() {
+    if (!video) return 0;
+    var t = Number(video.currentTime) || 0;
+    try {
+      var ranges = video.buffered;
+      if (!ranges || !ranges.length) return 0;
+      for (var i = 0; i < ranges.length; i++) {
+        var start = ranges.start(i);
+        var end = ranges.end(i);
+        if (start <= t + 0.5 && end > t) return end - t;
+        if (start > t + 0.5) break;
+      }
+    } catch (e) { /* noop */ }
+    return 0;
+  }
+
+  /* The ring means "still downloading". It is noise the moment the torrent is
+     complete or the player already holds 20 s ahead, and buffering is the only
+     reason to bring it back. */
+  function ringIdle() {
+    if (state.buffering) return false;
+    if (state.percent !== null && state.percent >= RING_DONE) return true;
+    if (video && !video.paused && !video.ended && forwardBuffer() > RING_BUFFER_S) return true;
+    return false;
+  }
+
+  function showRing() {
+    var ring = state.ring;
+    if (!ring) return;
+    if (state.ringFadeTimer) {
+      window.clearTimeout(state.ringFadeTimer);
+      state.ringFadeTimer = null;
+    }
+    state.ringSettled = false;
+    state.ringRetired = false;
+    ring.classList.remove('is-out');
+    ring.hidden = false;
     if (center && !state.centerMarked) {
       center.classList.add('seek-ring-on');
       state.centerMarked = true;
@@ -681,18 +765,67 @@
     if (state.ringLabel) {
       var text = Math.round(state.percent * 100) + '%';
       if (state.ringLabel.textContent !== text) state.ringLabel.textContent = text;
-      state.ringLabel.title = text + ' baixado';
+      var title = text + ' baixado';
+      if (state.ringLabel.title !== title) state.ringLabel.title = title;
     }
-    state.ring.classList.toggle('is-slim', state.playing && !state.buffering);
-    state.ring.classList.toggle('is-buffering', state.buffering);
+    ring.classList.toggle('is-slim', state.playing && !state.buffering);
+    ring.classList.toggle('is-buffering', state.buffering);
+  }
+
+  /* Exit through the CSS opacity transition instead of display:none: the arc
+     and the number leave together and nothing pops back for a stale poll. */
+  function fadeRing() {
+    var ring = state.ring;
+    if (!ring) return;
+    if (ring.hidden) {
+      if (state.ringFadeTimer) {
+        window.clearTimeout(state.ringFadeTimer);
+        state.ringFadeTimer = null;
+      }
+      state.ringSettled = false;
+      ring.classList.remove('is-out');
+      return;
+    }
+    if (state.ringSettled) return;      // already on its way out
+    state.ringSettled = true;
+    state.ringRetired = true;
+    ring.classList.add('is-out');
+    if (state.ringFadeTimer) window.clearTimeout(state.ringFadeTimer);
+    state.ringFadeTimer = window.setTimeout(function () {
+      state.ringFadeTimer = null;
+      var node = state.ring;
+      if (!node || !state.ringSettled) return;
+      node.hidden = true;
+      node.classList.remove('is-out');
+      if (center && state.centerMarked) {
+        center.classList.remove('seek-ring-on');
+        state.centerMarked = false;
+      }
+    }, RING_FADE_MS);
   }
 
   function hideRing() {
-    if (state.ring) state.ring.hidden = true;
+    if (state.ringFadeTimer) {
+      window.clearTimeout(state.ringFadeTimer);
+      state.ringFadeTimer = null;
+    }
+    state.ringSettled = false;
+    if (state.ring) {
+      state.ring.classList.remove('is-out');
+      state.ring.hidden = true;
+    }
     if (center && state.centerMarked) {
       center.classList.remove('seek-ring-on');
       state.centerMarked = false;
     }
+  }
+
+  /* timeupdate runs four times a second, ahead of the 2 s poll: a buffer that
+     just grew past the threshold retires the ring right away. */
+  function maybeHideRing() {
+    if (!state.ring || state.ring.hidden || state.ringSettled) return;
+    if (!ringIdle()) return;
+    fadeRing();
   }
 
   function setBuffering(on) {
@@ -1486,6 +1619,7 @@
     if (!state.open) return;
     updateSkipIntro();
     updateNext();
+    maybeHideRing();
     if (video) state.lastTime = video.currentTime || 0;
   }
 

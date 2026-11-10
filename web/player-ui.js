@@ -6,6 +6,12 @@
 
   var IDLE_MS = 1500;
   var SEEK_STEP = 10;
+  var AUTH_KEY_TRIES = 12;       // window.LP.current() may lag the open event
+  var AUTH_KEY_MS = 250;
+  var AUTH_TRIES = 8;            // the server probes the file lazily: retry
+  var AUTH_RETRY_MS = 400;
+  var AUTH_RETRY_MAX_MS = 2000;
+  var AUTH_SLACK_S = 2;          // hls.js may report the true duration late
 
   function $(id) { return document.getElementById(id); }
 
@@ -73,11 +79,166 @@
 
   function isOpen() { return !root.hidden; }
 
+  /* ---------------------------------------------------- authoritative length
+     The HLS playlist is an EVENT list that keeps growing while ffmpeg produces
+     segments, so video.duration is Infinity (or a few seconds) for most of the
+     download. The server already knows the real length: /markers/<hash>/<index>
+     probes the file once and answers {duration: seconds}. Fetch it when a file
+     opens and use it as the total for the label, the bar and every clamp, so
+     the bar is the episode's timeline from the first frame instead of a total
+     that climbs under the viewer. */
+
+  var auth = {
+    key: '',            // 'hash:index' the duration below belongs to
+    duration: 0,        // authoritative total in seconds; 0 = unknown
+    timer: null
+  };
+
+  function clearAuthTimer() {
+    if (auth.timer) {
+      window.clearTimeout(auth.timer);
+      auth.timer = null;
+    }
+  }
+
+  function resetAuth() {
+    clearAuthTimer();
+    auth.key = '';
+    auth.duration = 0;
+  }
+
+  function currentKey() {
+    var lp = window.LP;
+    if (lp && typeof lp.current === 'function') {
+      try {
+        var cur = lp.current();
+        if (cur && cur.hash) {
+          return String(cur.hash) + ':' + (Number(cur.index) || 0);
+        }
+      } catch (e) { /* fall through to the src probe */ }
+    }
+    // Fallback: app.js loads /hls|/stream/{hash}/{index}/… (hls.js uses a blob
+    // URL, so this only helps in direct mode).
+    var src = video ? (video.currentSrc || video.getAttribute('src') || '') : '';
+    var m = String(src).match(/\/(?:hls|stream)\/([0-9a-f]{32,40})\/(\d+)(?:[\/?]|$)/i);
+    if (m) return m[1] + ':' + (Number(m[2]) || 0);
+    return '';
+  }
+
+  function knownTotal() {
+    var key = currentKey();
+    if (key && key === auth.key && auth.duration > 0) return auth.duration;
+    return 0;
+  }
+
+  function fetchJSON(url) {
+    if (typeof window.fetch !== 'function' || typeof window.Promise !== 'function') return null;
+    try {
+      return window.fetch(url, {
+        cache: 'no-store',
+        headers: { Accept: 'application/json' }
+      }).then(function (res) {
+        if (!res || !res.ok) return null;
+        return res.json();
+      }).then(function (data) {
+        return data || null;
+      })['catch'](function () {
+        return null;
+      });
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /* One request per opened file (plus bounded retries while the server is
+     still probing), never a poll: the duration of a file cannot change. */
+  function loadAuth(key, attempt) {
+    var parts = key.split(':');
+    var hash = parts[0];
+    var index = parts[1] || '0';
+    var p = fetchJSON('/markers/' + encodeURIComponent(hash) + '/' + index);
+    if (!p) return;      // no fetch here: keep today's behaviour
+    p.then(function (data) {
+      if (data) return data;
+      // Tolerate the long route some server builds expose.
+      return fetchJSON('/api/torrents/' + encodeURIComponent(hash) + '/' + index +
+        '/markers');
+    }).then(function (data) {
+      if (auth.key !== key) return;              // switched away meanwhile
+      var d = data ? Number(data.duration) : 0;
+      if (isFinite(d) && d > 0) {
+        auth.duration = d;
+        renderProgress();
+        return;
+      }
+      // 404 or duration 0: the probe ran before the file head arrived.
+      if (attempt + 1 >= AUTH_TRIES) return;
+      clearAuthTimer();
+      auth.timer = window.setTimeout(function () {
+        auth.timer = null;
+        if (auth.key === key) loadAuth(key, attempt + 1);
+      }, Math.min(AUTH_RETRY_MAX_MS, AUTH_RETRY_MS * (attempt + 1)));
+    });
+  }
+
+  /* The key is the file identity: an open resets it, and a next-episode switch
+     (window.LP.open() keeps #player visible, so only loadedmetadata reports it)
+     changes it, which triggers exactly one new fetch. */
+  function resolveAuth(attempt) {
+    var key = currentKey();
+    if (!key) {
+      if (!isOpen() || attempt >= AUTH_KEY_TRIES) return;
+      clearAuthTimer();
+      auth.timer = window.setTimeout(function () {
+        auth.timer = null;
+        resolveAuth(attempt + 1);
+      }, AUTH_KEY_MS);
+      return;
+    }
+    if (key === auth.key) return;   // known file: loadAuth owns any retry
+    clearAuthTimer();
+    auth.key = key;
+    auth.duration = 0;
+    loadAuth(key, 0);
+    renderProgress();
+  }
+
+  /* seek-extras.js reads the same endpoint for chapters; when its answer lands
+     first we take it instead of asking the server again. The key is checked
+     against the live file so a late answer never lands on the next episode. */
+  window.LPTime = {
+    duration: function () { return knownTotal(); },
+    set: function (seconds, key) {
+      var live = currentKey();
+      var d = Number(seconds);
+      if (!live || !isFinite(d) || d <= 0) return;
+      if (key && String(key) !== live) return;
+      if (live === auth.key && auth.duration > 0) return;
+      clearAuthTimer();
+      auth.key = live;
+      auth.duration = d;
+      renderProgress();
+    }
+  };
+
+  function exactTotal() {
+    if (knownTotal() > 0) return true;
+    return isFinite(video.duration) && video.duration > 0;
+  }
+
   function duration() {
+    var total = knownTotal();
     var d = video.duration;
-    if (isFinite(d) && d > 0) return d;
-    // Growing EVENT playlist: duration is Infinity until the remuxer ends it,
-    // so fall back to the furthest buffered point the viewer can reach.
+    var finite = isFinite(d) && d > 0;
+    if (total > 0) {
+      // hls.js sometimes learns the real length once the remuxer has the whole
+      // timeline; trust it only when it agrees with the probe.
+      if (finite && d > total && d - total <= AUTH_SLACK_S) return d;
+      return total;
+    }
+    if (finite) return d;
+    // Growing EVENT playlist and no authoritative value yet: the furthest
+    // buffered point is the best the viewer can reach.
     try {
       if (video.buffered && video.buffered.length) {
         return video.buffered.end(video.buffered.length - 1);
@@ -116,7 +277,7 @@
     played.style.width = pct + '%';
     thumb.style.left = pct + '%';
     setText(timeNow, fmt(now));
-    setText(timeTotal, total > 0 ? (isFinite(video.duration) ? fmt(total) : fmt(total) + '+') : '--:--');
+    setText(timeTotal, total > 0 ? fmt(total) + (exactTotal() ? '' : '+') : '--:--');
     seek.setAttribute('aria-valuenow', String(Math.round(pct)));
     seek.setAttribute('aria-valuetext', fmt(now) + ' de ' + (timeTotal.textContent || ''));
 
@@ -388,8 +549,14 @@
   video.addEventListener('ended', function () { syncPlayState(); showControls(); });
   video.addEventListener('timeupdate', renderProgress);
   video.addEventListener('progress', renderProgress);
-  video.addEventListener('loadedmetadata', renderProgress);
-  video.addEventListener('durationchange', renderProgress);
+  video.addEventListener('loadedmetadata', function () {
+    resolveAuth(0);      // an episode switch keeps #player visible
+    renderProgress();
+  });
+  video.addEventListener('durationchange', function () {
+    resolveAuth(0);
+    renderProgress();
+  });
   video.addEventListener('seeking', renderProgress);
 
   // A click on the picture surface (never on the chrome) toggles playback.
@@ -531,9 +698,11 @@
     if (!isOpen()) {
       closeMenu(false);
       stage.classList.add('is-idle');
+      resetAuth();          // next open resolves its own file
       return;
     }
     syncPlayState();
+    resolveAuth(0);
     renderProgress();
     showControls();
   }).observe(root, { attributes: true, attributeFilter: ['hidden'] });
@@ -560,5 +729,6 @@
   syncRetry();
   syncPlayState();
   syncSubs();
+  resolveAuth(0);     // the player may already be open when this script runs
   renderProgress();
 })();

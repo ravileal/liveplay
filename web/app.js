@@ -5,10 +5,16 @@
   'use strict';
 
   var POLL_MS = 1500;          // /api/torrents
+  var PIECES_MS = 3000;        // /api/torrents/<hash>/pieces
   var RETRY_MS = 2000;         // hls.js retry
   var MAX_RETRIES = 60;
   var MIN_VIDEO_BYTES = 5 * 1024 * 1024;
   var VIDEO_EXT = { mkv: 1, mp4: 1, avi: 1, webm: 1, ts: 1, m4v: 1 };
+  var CELLS_SMALL = 10;        // piece map cells on phones
+  var CELLS_WIDE = 20;         // piece map cells from 560px on
+  var WIDE_MQ = '(min-width: 560px)';
+  // Torrent-side status, shown on the card only: the player keeps #player-hint
+  // for fatal errors, otherwise the text would cover the video.
   var BUFFERING = 'aguardando dados do torrent…';
 
   function $(id) { return document.getElementById(id); }
@@ -45,7 +51,9 @@
     retries: 0,
     retryTimer: null,
     resumeAt: 0,      // position to resume after a fatal retry
-    subsChoice: null, // track picked by hand; survives SUBTITLE_TRACKS_UPDATED
+    piecesTimer: null,     // piece map polling, one timer for the whole list
+    subsChoice: null,      // track picked by hand; survives SUBTITLE_TRACKS_UPDATED
+    subsChoiceKey: null,   // name/lang of that pickup, so it follows the list
     hint: '',
     notice: ''
   };
@@ -211,6 +219,10 @@
     state.order = order;
     dom.empty.hidden = list.length > 0;
     dom.count.textContent = list.length === 1 ? '1 torrent' : list.length + ' torrents';
+
+    // Start the piece poller for the first incomplete card, stop it when the
+    // last one completes, and keep it off while the player is open.
+    syncPieces();
   }
 
   function buildCard(hash) {
@@ -273,9 +285,25 @@
     details.appendChild(summary);
     details.appendChild(body);
 
+    // Piece map + torrent-side status live on the card, never over the video.
+    var buffer = el('div', 'buffer');
+    var bufferHead = el('div', 'buffer-head');
+    var waitEl = el('span', 't-wait small');
+    waitEl.textContent = BUFFERING;
+    var piecesLabel = el('span', 'buffer-label muted small');
+    var map = el('div', 'buffer-map');
+    map.id = 'pieces-' + hash;
+    map.setAttribute('aria-hidden', 'true');
+    bufferHead.appendChild(waitEl);
+    bufferHead.appendChild(piecesLabel);
+    buffer.appendChild(bufferHead);
+    buffer.appendChild(map);
+    buffer.hidden = true;
+
     root.appendChild(head);
     root.appendChild(bar);
     root.appendChild(meta);
+    root.appendChild(buffer);
     root.appendChild(stats);
     root.appendChild(details);
 
@@ -296,6 +324,16 @@
       up: upEl,
       peers: peersEl,
       eta: etaEl,
+      buffer: buffer,
+      waitEl: waitEl,
+      map: map,
+      piecesLabel: piecesLabel,
+      cells: [],
+      bits: null,
+      pieceCount: 0,
+      piecesInflight: false,
+      piecesTried: false,
+      complete: true,
       summaryText: summaryText,
       body: body,
       rows: [],
@@ -332,6 +370,24 @@
     var pct = clampPct((typeof t.percentDone === 'number' ? t.percentDone : 0) * 100);
     c.fill.style.width = pct.toFixed(1) + '%';
     c.pct.textContent = pct.toFixed(1) + '%';
+
+    // The piece map is informational, so it stays on screen even for a finished
+    // torrent ("N de N peças"); only the "aguardando dados do torrent…" line is
+    // tied to work in flight, and a paused torrent is not waiting for anything.
+    var complete = pct >= 99.999;
+    c.complete = complete;
+    c.buffer.hidden = false;
+    c.waitEl.hidden = complete || c.paused;
+    ensureCells(c);
+    if (complete) {
+      // One last reading paints the full map, then polling stops for this card.
+      if (!c.bits && !c.piecesTried) fetchPieces(c);
+      else if (c.bits) paintPieces(c);
+    } else {
+      // First paint right away; the shared timer refreshes it every PIECES_MS.
+      // A failing endpoint is not retried faster than that.
+      if (!state.open && !c.bits && !c.piecesTried) fetchPieces(c);
+    }
 
     var total = typeof t.sizeWhenDone === 'number' ? t.sizeWhenDone : 0;
     var left = typeof t.leftUntilDone === 'number' ? t.leftUntilDone : 0;
@@ -578,6 +634,9 @@
 
   /* ------------------------------------------------------------- player */
 
+  /* #player-hint carries fatal playback errors only ("HLS não é suportado…",
+     "erro ao carregar o stream", "tente de novo"). Anything about the torrent
+     still fetching data belongs to the card, otherwise it sits over the video. */
   function renderHint() {
     var msg = state.hint || state.notice || '';
     dom.hint.textContent = msg;
@@ -708,6 +767,9 @@
     dom.player.hidden = false;
     document.body.classList.add('pl-open');
 
+    // The player has its own download ring: the cards stop asking for pieces.
+    stopPieces();
+
     emit('open', currentFile());
 
     loadPlayer();
@@ -732,6 +794,9 @@
     dom.playerTitle.textContent = '—';
     resetSubtitleSelect();
 
+    // Back on the list: the piece maps resume for whatever is still missing.
+    syncPieces();
+
     if (was) emit('close', was);
   }
 
@@ -750,30 +815,124 @@
     return 0;
   }
 
-  function renderSubtitleTracks(hls, token) {
-    if (!hls || token !== state.token) return;
-    var tracks = hls.subtitleTracks || [];
+  /* --------------------------------------------------------- legendas */
+
+  function trackName(track) {
+    return String(track && track.name || '').trim();
+  }
+
+  function trackLang(track) {
+    return String(track && track.lang || '').trim();
+  }
+
+  /* "Nome (lang)" when both exist and differ, else the name, else the lang
+     code, else the position. */
+  function trackLabel(track, index) {
+    var name = trackName(track);
+    var lang = trackLang(track);
+    if (name && lang && name.toLowerCase() !== lang.toLowerCase()) {
+      if (name.toLowerCase().indexOf('(' + lang.toLowerCase() + ')') < 0) {
+        return name + ' (' + lang + ')';
+      }
+      return name;
+    }
+    if (name) return name;
+    if (lang) return lang;
+    return 'Faixa ' + (index + 1);
+  }
+
+  /* Stable identity of a rendition across SUBTITLE_TRACKS_UPDATED. A track
+     without name and language is identified by position, so two anonymous
+     renditions do not collapse into one. */
+  function trackKey(track, index) {
+    var name = trackName(track);
+    var lang = trackLang(track);
+    if (!name && !lang) return '#' + index;
+    return name.toLowerCase() + '\u0001' + lang.toLowerCase();
+  }
+
+  /* hls.js may report the same rendition more than once (same NAME and
+     LANGUAGE). Every distinct rendition is listed once, in hls.js order, and
+     each entry keeps the index hls.js knows so selecting it still works. */
+  function subtitleEntries(tracks) {
+    var out = [];
+    var seen = {};
+    for (var i = 0; i < tracks.length; i++) {
+      var track = tracks[i] || {};
+      var key = trackKey(track, i);
+      if (Object.prototype.hasOwnProperty.call(seen, key)) continue;
+      seen[key] = true;
+      out.push({ index: i, key: key, label: trackLabel(track, i) });
+    }
+    return out;
+  }
+
+  function subtitleTracksOf(hls, fallback) {
+    var tracks = hls && Array.isArray(hls.subtitleTracks) ? hls.subtitleTracks : [];
+    if (!tracks.length && Array.isArray(fallback)) tracks = fallback;
+    return tracks;
+  }
+
+  function trackKeyAt(hls, index) {
+    if (index < 0) return '-1';
+    var tracks = hls && Array.isArray(hls.subtitleTracks) ? hls.subtitleTracks : [];
+    return tracks[index] ? trackKey(tracks[index], index) : '';
+  }
+
+  /* The manual pick wins over the default. It is followed by name/lang first,
+     so a list that grew or was reordered still lands on the same rendition. */
+  function resolveSubsChoice(tracks, entries) {
+    var want = (typeof state.subsChoice === 'number' && isFinite(state.subsChoice))
+      ? state.subsChoice
+      : null;
+    var i;
+
+    if (want === -1) return -1;   // "Desligada" is a real choice, keep it off
+
+    if (want !== null && want >= 0) {
+      if (state.subsChoiceKey && state.subsChoiceKey !== '-1') {
+        for (i = 0; i < entries.length; i++) {
+          if (entries[i].key === state.subsChoiceKey) return entries[i].index;
+        }
+      }
+      for (i = 0; i < entries.length; i++) {
+        if (entries[i].index === want) return entries[i].index;
+      }
+    }
+
+    var def = pickDefaultSubtitle(tracks);
+    for (i = 0; i < entries.length; i++) {
+      if (entries[i].index === def) return entries[i].index;
+    }
+    return entries.length ? entries[0].index : -1;
+  }
+
+  function renderSubtitleTracks(hls, token, fallback) {
+    if (!hls || token !== state.token || !dom.subsSelect) return;
+    var tracks = subtitleTracksOf(hls, fallback);
+    var entries = subtitleEntries(tracks);
+
     dom.subsSelect.textContent = '';
-    if (!tracks.length) {
+    if (!entries.length) {
       dom.subsSelect.hidden = true;
       return;
     }
+
     var off = document.createElement('option');
     off.value = '-1';
     off.textContent = 'Desligada';
     dom.subsSelect.appendChild(off);
-    for (var i = 0; i < tracks.length; i++) {
-      var track = tracks[i] || {};
+
+    for (var i = 0; i < entries.length; i++) {
       var opt = document.createElement('option');
-      opt.value = String(i);
-      opt.textContent = track.name || track.lang || ('Faixa ' + (i + 1));
+      opt.value = String(entries[i].index);
+      opt.textContent = entries[i].label;
       dom.subsSelect.appendChild(opt);
     }
-    var chosen = (typeof state.subsChoice === 'number' && state.subsChoice < tracks.length)
-      ? state.subsChoice
-      : pickDefaultSubtitle(tracks);
+
+    var chosen = resolveSubsChoice(tracks, entries);
     hls.subtitleTrack = chosen;
-    hls.subtitleDisplay = true;
+    hls.subtitleDisplay = chosen >= 0;
     dom.subsSelect.value = String(chosen);
     dom.subsSelect.hidden = false;
   }
@@ -796,31 +955,45 @@
   }
 
   function renderNativeSubtitleTracks() {
+    if (!dom.subsSelect) return;
     var usable = nativeSubtitleTracks();
+    var meta = [];
+    var i;
+    for (i = 0; i < usable.length; i++) {
+      meta.push({ lang: usable[i].language, name: usable[i].label });
+    }
+    var entries = subtitleEntries(meta);
+
     dom.subsSelect.textContent = '';
-    if (!usable.length) {
+    if (!entries.length) {
       dom.subsSelect.hidden = true;
       return;
     }
+
     var off = document.createElement('option');
     off.value = '-1';
     off.textContent = 'Desligada';
     dom.subsSelect.appendChild(off);
-    for (var i = 0; i < usable.length; i++) {
-      var t = usable[i];
+
+    for (i = 0; i < entries.length; i++) {
       var opt = document.createElement('option');
-      opt.value = String(i);
-      opt.textContent = t.label || t.language || ('Faixa ' + (i + 1));
+      opt.value = String(entries[i].index);
+      opt.textContent = entries[i].label;
       dom.subsSelect.appendChild(opt);
     }
-    var meta = [];
-    for (i = 0; i < usable.length; i++) {
-      meta.push({ lang: usable[i].language, name: usable[i].label });
-    }
-    var chosen = pickDefaultSubtitle(meta);
+
+    var chosen = resolveSubsChoice(meta, entries);
     applyNativeSubtitleTrack(chosen);
     dom.subsSelect.value = String(chosen);
     dom.subsSelect.hidden = false;
+  }
+
+  function subsKeyFor(n) {
+    if (n < 0) return '-1';
+    if (state.hls) return trackKeyAt(state.hls, n);
+    var usable = nativeSubtitleTracks();
+    if (!usable[n]) return '';
+    return trackKey({ lang: usable[n].language, name: usable[n].label }, n);
   }
 
   function loadPlayer() {
@@ -834,6 +1007,7 @@
     state.retries = 0;
     state.resumeAt = 0;
     state.subsChoice = null;
+    state.subsChoiceKey = null;
     state.fallback = false;
 
     try { dom.video.pause(); } catch (e) { /* noop */ }
@@ -878,16 +1052,19 @@
       scheduleRetry(token);
     });
 
-    hls.on(Hls.Events.MANIFEST_PARSED, function () {
+    hls.on(Hls.Events.MANIFEST_PARSED, function (_evt, data) {
       if (token !== state.token) return;
-      renderSubtitleTracks(hls, token);
+      renderSubtitleTracks(hls, token, data && data.subtitleTracks);
       clearHint();
       tryPlay();
     });
 
-    hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, function () {
+    // Fires whenever hls.js learns (or relearns) the subtitle renditions: the
+    // menu is rebuilt from the full list every time, so a late rendition still
+    // shows up and a manual pick survives the rebuild.
+    hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, function (_evt, data) {
       if (token !== state.token) return;
-      renderSubtitleTracks(hls, token);
+      renderSubtitleTracks(hls, token, data && data.subtitleTracks);
     });
 
     hls.on(Hls.Events.FRAG_LOADED, function () {
@@ -909,8 +1086,10 @@
       return;
     }
 
+    // No hint here: a retry while the torrent still feeds the stream is normal.
+    // The card already says "aguardando dados do torrent…", the player stays
+    // clean so the message never sits over the video.
     state.retries++;
-    setHint(BUFFERING);
 
     // Remember where the viewer was: the rebuilt player must not rewind.
     if (dom.video.currentTime > 0) state.resumeAt = dom.video.currentTime;
@@ -943,15 +1122,154 @@
     tryPlay();
   }
 
-  function onBuffering() {
-    if (!state.open) return;
-    if (!state.fallback) return;   // HLS reports buffering through its retry hints
-    setHint(BUFFERING);
-  }
+  /* Buffering under load is normal while the torrent fills the cache: the card
+     says it, so the player shows nothing (its own ring covers downloads). */
 
   function onPlayable() {
     if (!state.open) return;
     clearHint();
+  }
+
+  /* -------------------------------------------------------- mapa de peças */
+
+  function wideEnough() {
+    try {
+      if (window.matchMedia) return window.matchMedia(WIDE_MQ).matches;
+    } catch (e) { /* noop */ }
+    return false;
+  }
+
+  function visibleCells() {
+    return wideEnough() ? CELLS_WIDE : CELLS_SMALL;
+  }
+
+  /* Cells are always built at the wide count; CSS hides the tail on phones and
+     paintPieces() buckets the bitfield over the visible count only. */
+  function ensureCells(c) {
+    if (!c || !c.map || c.cells.length === CELLS_WIDE) return;
+    c.map.textContent = '';
+    c.cells = [];
+    for (var i = 0; i < CELLS_WIDE; i++) {
+      var cell = el('div', 'cell');
+      c.map.appendChild(cell);
+      c.cells.push(cell);
+    }
+    paintPieces(c);
+  }
+
+  function needsPieces() {
+    var hashes = Object.keys(cards);
+    for (var i = 0; i < hashes.length; i++) {
+      var c = cards[hashes[i]];
+      if (c && !c.complete) return true;
+    }
+    return false;
+  }
+
+  function startPieces() {
+    if (state.piecesTimer || state.open || !needsPieces()) return;
+    tickPieces();
+    state.piecesTimer = window.setInterval(tickPieces, PIECES_MS);
+  }
+
+  function stopPieces() {
+    if (state.piecesTimer) window.clearInterval(state.piecesTimer);
+    state.piecesTimer = null;
+  }
+
+  /* Single timer for the whole list. Paused on open (the player draws its own
+     download ring) and resumed on close. */
+  function syncPieces() {
+    if (state.open || !needsPieces()) {
+      stopPieces();
+      return;
+    }
+    startPieces();
+  }
+
+  function tickPieces() {
+    if (state.open) { stopPieces(); return; }
+    var hashes = Object.keys(cards);
+    for (var i = 0; i < hashes.length; i++) {
+      var c = cards[hashes[i]];
+      if (!c || c.complete) continue;
+      fetchPieces(c);
+    }
+  }
+
+  function decodeBitfield(b64, pieceCount) {
+    var bits = new Uint8Array(pieceCount);
+    if (!b64 || typeof atob !== 'function') return bits;
+    var bin;
+    try { bin = atob(b64); } catch (e) { return bits; }
+    for (var i = 0; i < pieceCount; i++) {
+      var byteIndex = i >> 3;
+      if (byteIndex >= bin.length) break;
+      var byte = bin.charCodeAt(byteIndex);
+      bits[i] = (byte >> (7 - (i & 7))) & 1;
+    }
+    return bits;
+  }
+
+  function fetchPieces(c) {
+    if (!c || c.piecesInflight || !c.hash) return;
+    var hash = c.hash;
+    c.piecesInflight = true;
+    c.piecesTried = true;
+    fetch('/api/torrents/' + hashUrl(hash) + '/pieces', {
+      cache: 'no-store',
+      headers: { Accept: 'application/json' }
+    })
+      .then(function (res) {
+        if (!res.ok) throw new Error('status ' + res.status);
+        return res.json();
+      })
+      .then(function (data) {
+        if (cards[hash] !== c) return;   // card was rebuilt or removed meanwhile
+        var count = data && typeof data.pieceCount === 'number' ? data.pieceCount : 0;
+        if (count <= 0) return;
+        c.pieceCount = count;
+        c.bits = decodeBitfield(data.bitfield, count);
+        paintPieces(c);
+      })
+      .catch(function () { /* mapa é acessório: falha silenciosa */ })
+      .then(function () { c.piecesInflight = false; });
+  }
+
+  function paintPieces(c) {
+    if (!c || !c.bits || !c.pieceCount || !c.cells.length) return;
+    var cells = c.cells;
+    var bits = c.bits;
+    var pieceCount = c.pieceCount;
+    var n = visibleCells();
+    if (n > cells.length) n = cells.length;
+    var done = 0;
+    var i, p;
+
+    for (i = 0; i < pieceCount; i++) if (bits[i]) done++;
+
+    for (i = 0; i < cells.length; i++) {
+      var on = false;
+      if (i < n) {
+        var start = Math.floor((i * pieceCount) / n);
+        var end = Math.floor(((i + 1) * pieceCount) / n);
+        if (start < pieceCount) {
+          if (end <= start) end = start + 1;
+          on = true;
+          for (p = start; p < end && p < pieceCount; p++) {
+            if (!bits[p]) { on = false; break; }
+          }
+        }
+      }
+      if (cells[i].classList.contains('on') !== on) cells[i].classList.toggle('on', on);
+    }
+
+    c.piecesLabel.textContent = done + ' de ' + pieceCount + ' peças';
+  }
+
+  function repaintPieces() {
+    var hashes = Object.keys(cards);
+    for (var i = 0; i < hashes.length; i++) paintPieces(cards[hashes[i]]);
   }
 
   /* --------------------------------------------------------------- boot */
@@ -971,6 +1289,7 @@
       var n = parseInt(dom.subsSelect.value, 10);
       if (isNaN(n)) return;
       state.subsChoice = n;
+      state.subsChoiceKey = subsKeyFor(n);
       if (state.hls) {
         state.hls.subtitleTrack = n;
         state.hls.subtitleDisplay = n >= 0;
@@ -981,20 +1300,37 @@
       }
     });
 
-    dom.video.addEventListener('stalled', onBuffering);
-    dom.video.addEventListener('waiting', onBuffering);
     dom.video.addEventListener('playing', onPlayable);
     dom.video.addEventListener('canplay', onPlayable);
     dom.video.addEventListener('error', function () {
-      if (!state.open) return;
-      if (state.fallback) setHint(BUFFERING);
+      if (!state.open || !state.fallback) return;
+      var err = dom.video.error;
+      var code = err && typeof err.code === 'number' ? err.code : 0;
+      // 3 = decode failure, 4 = source not supported. Those are fatal; a plain
+      // network stumble is retried by the browser and must not cover the video.
+      if (code === 3 || code === 4) setHint('erro ao carregar o stream.');
     });
 
     startPolling();
 
+    // Crossing the 560px breakpoint changes how many cells are visible, so the
+    // bitfield has to be bucketed again over the new count.
+    if (window.matchMedia) {
+      try {
+        var mq = window.matchMedia(WIDE_MQ);
+        if (mq.addEventListener) mq.addEventListener('change', repaintPieces);
+        else if (mq.addListener) mq.addListener(repaintPieces);
+      } catch (e) { /* noop */ }
+    }
+
     document.addEventListener('visibilitychange', function () {
-      if (document.hidden) stopPolling();
-      else startPolling();
+      if (document.hidden) {
+        stopPolling();
+        stopPieces();
+      } else {
+        startPolling();
+        syncPieces();
+      }
     });
   }
 
