@@ -1019,7 +1019,9 @@
     try { bar = dom.player.querySelector('.pl-bottom'); } catch (e) { bar = null; }
     var h = bar && bar.offsetHeight ? bar.offsetHeight : 0;
 
-    var bottom = h + 14 < 70 ? 70 : h + 14;
+    // Folga até a barra: pequena de propósito — a legenda deve ficar colada
+    // embaixo, na faixa onde os olhos já estão lendo o filme.
+    var bottom = h + 8 < 60 ? 60 : h + 8;
 
     // Uma passada pelas pills serve aos dois ajustes: quanto subir e quanto
     // estreitar. Sem pill na tela (ou sem DOM), nada muda.
@@ -1051,25 +1053,25 @@
     if (!stageH) stageH = window.innerHeight || 0;
     if (!stageW) stageW = window.innerWidth || 0;
 
-    if (pillTop > 0 && stageH > 0) {
-      var above = stageH - pillTop + 10;
-      // Teto da subida: no máximo ~32% da altura do palco. Em retrato a pill
-      // fica baixa e o teto não morde; em paisagem segura a legenda em cima
-      // da barra em vez de levá-la para o meio do quadro.
-      var cap = Math.round(stageH * 0.32);
-      if (cap < bottom) cap = bottom;
-      if (above > bottom) bottom = above > cap ? cap : above;
-    }
-
-    // Tela baixa: estreita para a legenda passar ao lado da pill, usando a
-    // borda esquerda real dela. 88% quando há espaço ou nenhuma pill.
     var maxWidth = '88%';
-    if (stageH > 0 && stageH < 480 && pillLeft > 0 && stageW > 0) {
-      var half = 2 * (pillLeft - 10 - (stageLeft + stageW / 2));
+
+    if (pillTop > 0 && pillLeft > 0 && stageW > 0) {
+      // Largura que faz a legenda caber AO LADO da pill: metade do espaço
+      // livre à esquerda dela, dos dois lados do centro.
+      var half = 2 * (pillLeft - 8 - (stageLeft + stageW / 2));
       var pct = Math.round((half / stageW) * 100);
-      if (pct < 50) pct = 50;
-      if (pct > 88) pct = 88;
-      maxWidth = pct + '%';
+      if (pct >= 50) {
+        // Cabe ao lado: nada de subir. Estreitar e ficar baixo é melhor do que
+        // subir para o meio do quadro para desviar do botão.
+        maxWidth = (pct > 88 ? 88 : pct) + '%';
+      } else if (stageH > 0) {
+        // Não cabe ao lado (retrato, pill larga e centrada): sobe o mínimo
+        // para passar por cima dela, com teto de ~32% do palco.
+        var above = stageH - pillTop + 4;
+        var cap = Math.round(stageH * 0.32);
+        if (cap < bottom) cap = bottom;
+        if (above > bottom) bottom = above > cap ? cap : above;
+      }
     }
 
     if (h > 0) {
