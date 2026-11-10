@@ -412,6 +412,30 @@
   .seek-strip-meta { padding: 7px 10px 9px; }
 }
 
+/* ------------------------------------------------------- touch gestures */
+
+/* A finger on the stage must not hand the drag to the browser: a scroll or
+   overscroll gesture makes Chrome/Safari answer with pointercancel, which is
+   what killed the swipe before pointerup ever ran on a real phone. Owning the
+   vertical axis here keeps the whole gesture in JS. touch-action is not
+   additive, it intersects down the tree, so the stage has to hand the x axis
+   back while the strip is open - otherwise the rail's own pan-x below would
+   resolve to none and a finger could no longer pan it. */
+@media (hover: none), (pointer: coarse) {
+  .pl-stage { touch-action: none; }
+  .pl-stage.is-strip-open { touch-action: pan-x; }
+
+  /* The subtitle list is the other native scroller inside the stage
+     (.pl-menu, 45vh). seek-extras.js mirrors its open state on the stage so
+     a long track list keeps scrolling with a finger; a swipe is blocked there
+     anyway, so only the vertical pan is handed back. */
+  .pl-stage.is-menu-open { touch-action: pan-y; }
+
+  /* Horizontal panning on the rail stays native: a vertical drag there is
+     never a swipe (the JS ignores a gesture that starts on the strip). */
+  .seek-strip-rail { touch-action: pan-x; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .seek-ring,
   .seek-ring-arc,

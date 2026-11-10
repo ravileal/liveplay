@@ -619,6 +619,8 @@
   var VOL_STEP = 5;
 
   var btnMute = $('pl-mute');
+  var volGroup = $('pl-vol');
+  var volPop = $('pl-vol-pop');
   var volSlider = $('pl-volume');
   var icoVol = btnMute && btnMute.querySelector ? btnMute.querySelector('.pl-ico-vol') : null;
   var icoVolMute = btnMute && btnMute.querySelector ? btnMute.querySelector('.pl-ico-vol-mute') : null;
@@ -629,6 +631,9 @@
   var muted = false;        // kept apart from vol: 0 is not "muted"
   var volWriting = false;   // guards the volumechange echo of our own write
   var volWritable = true;   // iOS ignores video.volume: keep the label honest
+
+  var VOL_POP_MS = 3000;    // how long a tap keeps the slider on screen
+  var volPopTimer = null;
 
   function showIcon(svg, on) {
     if (!svg) return;
@@ -736,12 +741,62 @@
     if (pct > 0) storeVolume();
   }
 
+  /* The slider is a popover, not a row item. `:hover` and `:focus-within` are
+     CSS; the class below is for the phone, where a hover is a leftover and a
+     focused button can stay focused for the rest of the film. */
+  function clearVolPopTimer() {
+    if (volPopTimer) {
+      window.clearTimeout(volPopTimer);
+      volPopTimer = null;
+    }
+  }
+
+  function hideVolPop() {
+    clearVolPopTimer();
+    if (volGroup) volGroup.classList.remove('is-visible');
+  }
+
+  function revealVolPop() {
+    if (!volGroup || !volPop) return;
+    clearVolPopTimer();          // a second tap restarts the window, never stacks
+    volGroup.classList.add('is-visible');
+    volPopTimer = window.setTimeout(function () {
+      volPopTimer = null;
+      if (volGroup) volGroup.classList.remove('is-visible');
+      // A tap also focuses the button, and :focus-within would pin the bar
+      // open for good: on a touch screen the timer is what ends the reveal.
+      if (coarsePointer() && btnMute && document.activeElement === btnMute) {
+        try { btnMute.blur(); } catch (e) { /* noop */ }
+      }
+    }, VOL_POP_MS);
+  }
+
+  /* Any press outside the group closes the revealed bar, and takes the focus
+     with it so :focus-within cannot keep it on screen. */
+  function volOutsideDown(evt) {
+    if (!volGroup || !evt) return;
+    var target = evt.target;
+    if (target && volGroup.contains(target)) return;
+    hideVolPop();
+    var active = document.activeElement;
+    if (active && volGroup.contains(active) && typeof active.blur === 'function') {
+      try { active.blur(); } catch (e) { /* noop */ }
+    }
+  }
+
   if (btnMute) {
     btnMute.addEventListener('click', function (evt) {
       evt.stopPropagation();
       toggleMute();
+      // There is no hover to keep the slider up on a phone: the tap opens it.
+      if (coarsePointer()) revealVolPop();
       activity();
     });
+  }
+
+  if (volGroup) {
+    window.addEventListener('pointerdown', volOutsideDown, true);
+    if (!window.PointerEvent) window.addEventListener('touchstart', volOutsideDown, true);
   }
 
   if (volSlider) {
@@ -796,8 +851,10 @@
   });
 
   // A file switch (window.LP.open without closing) swaps the source, not the
-  // element: re-assert the level so the new stream never starts at full blast.
+  // element: re-assert the level so the new stream never starts at full blast,
+  // and drop any bar a tap had left open on the previous episode.
   video.addEventListener('loadedmetadata', function () {
+    hideVolPop();
     writeVolume();
     renderVolume();
   });
@@ -808,11 +865,13 @@
   var icoExpand = btnFull && btnFull.querySelector ? btnFull.querySelector('.pl-ico-expand') : null;
   var icoCompress = btnFull && btnFull.querySelector ? btnFull.querySelector('.pl-ico-compress') : null;
 
-  var fsRequested = false;   // we asked for it, so we may leave it on close
+  var fsRequested = false;   // we asked for the document API, so we may leave it
+  var videoFs = false;       // iOS keeps its fullscreen on the <video> element
+  var videoFsSeen = false;   // webkitbeginfullscreen confirmed it
 
   /* The TV box owns the screen and answers its own fullscreen handshake; an
-     engine without the API cannot do it either. In both cases the control
-     must not be there at all. */
+     engine without any of the paths below cannot do it either. In both cases
+     the control must not be there at all. */
   function isTvBox() {
     var search = '';
     var ua = '';
@@ -822,8 +881,47 @@
     return /Web0S|webOS|NetCast/i.test(ua);
   }
 
+  function userAgent() {
+    try { return String((window.navigator && window.navigator.userAgent) || ''); } catch (e) { return ''; }
+  }
+
+  /* iPhone/iPad/iPod, plus the iPad that lies and calls itself a Mac: on those
+     the element-level API either does not exist (Safari before 16.4) or does
+     not give video fullscreen, so the <video> path is the one that works. */
+  function isAppleMobile() {
+    var ua = userAgent();
+    if (/iPhone|iPad|iPod/i.test(ua)) return true;
+    var points = 0;
+    try { points = Number((window.navigator && window.navigator.maxTouchPoints) || 0); } catch (e) { points = 0; }
+    return /Macintosh/i.test(ua) && points > 1;
+  }
+
+  /* Path 1: the standard element API and its prefixes. */
+  function elementFsRequest() {
+    var el = document.documentElement;
+    if (!el) return null;
+    return el.requestFullscreen || el.webkitRequestFullscreen ||
+           el.mozRequestFullScreen || el.msRequestFullscreen || null;
+  }
+
+  /* Path 2: WebKit's video-only fullscreen (iOS/iPadOS). */
+  function videoFsSupported() {
+    return !!(video && typeof video.webkitEnterFullscreen === 'function');
+  }
+
   function fsElement() {
     return document.fullscreenElement || document.webkitFullscreenElement || null;
+  }
+
+  /* Never trust a flag we set: iOS leaves its video fullscreen through its own
+     controls, and the ESC key leaves the document one, so ask the engine. */
+  function isFull() {
+    if (fsElement()) return true;
+    if (videoFs) return true;
+    try {
+      if (video && video.webkitDisplayingFullscreen) return true;
+    } catch (e) { /* engine has no such property */ }
+    return false;
   }
 
   function syncFull(on) {
@@ -836,24 +934,81 @@
   }
 
   function fsChanged() {
-    var on = !!fsElement();
+    var on = isFull();
     if (!on) fsRequested = false;
     syncFull(on);
   }
 
+  function enterVideoFull() {
+    if (!videoFsSupported()) return;
+    videoFs = true;
+    syncFull(true);
+    try {
+      video.webkitEnterFullscreen();
+    } catch (e) {
+      videoFs = false;
+      syncFull(!!fsElement());
+      return;
+    }
+    // An engine that refuses silently leaves neither the event nor the flag:
+    // after a beat, put the icon back instead of lying about the state.
+    window.setTimeout(function () {
+      if (!videoFs || videoFsSeen) return;
+      var shown = null;
+      try {
+        if (typeof video.webkitDisplayingFullscreen === 'boolean') shown = video.webkitDisplayingFullscreen;
+      } catch (e2) { shown = null; }
+      if (shown === false) {
+        videoFs = false;
+        syncFull(!!fsElement());
+      }
+    }, 1200);
+  }
+
+  function leaveVideoFull() {
+    try {
+      if (typeof video.webkitExitFullscreen === 'function') video.webkitExitFullscreen();
+    } catch (e) { /* noop */ }
+  }
+
+  /* Everything here runs straight from the click: a mobile browser drops the
+     user gesture at the first await, and both APIs need it. */
   function enterFull() {
     var el = document.documentElement;
-    var fn = el.requestFullscreen || el.webkitRequestFullscreen;
-    if (!fn) return;
+    var fn = elementFsRequest();
+    if (isAppleMobile() && videoFsSupported()) {   // element API lies there
+      enterVideoFull();
+      return;
+    }
+    if (!fn) {
+      enterVideoFull();                            // the only path left
+      return;
+    }
     fsRequested = true;
     try {
       var p = fn.call(el);
-      if (p && typeof p['catch'] === 'function') p['catch'](function () { fsRequested = false; });
-    } catch (e) { fsRequested = false; }
+      if (p && typeof p['catch'] === 'function') {
+        p['catch'](function () {
+          fsRequested = false;
+          // Refused element request (iframe policy, odd engine): the video
+          // path is the last resort. By now the gesture may be gone, in which
+          // case the click simply does nothing visible.
+          if (!fsElement()) enterVideoFull();
+        });
+      }
+    } catch (e) {
+      fsRequested = false;
+      enterVideoFull();
+    }
   }
 
   function leaveFull() {
-    var fn = document.exitFullscreen || document.webkitExitFullscreen;
+    if (videoFs) {
+      leaveVideoFull();
+      return;
+    }
+    var fn = document.exitFullscreen || document.webkitExitFullscreen ||
+             document.mozCancelFullScreen || document.msExitFullscreen;
     if (!fn) return;
     try {
       var p = fn.call(document);
@@ -863,8 +1018,7 @@
 
   function setupFullscreen() {
     if (!btnFull) return;
-    var can = !!(document.documentElement.requestFullscreen ||
-                 document.documentElement.webkitRequestFullscreen);
+    var can = !!(elementFsRequest() || videoFsSupported());
     var hide = isTvBox() || !can;
 
     btnFull.hidden = hide;
@@ -874,15 +1028,30 @@
     btnFull.style.display = hide ? 'none' : '';
     if (hide) return;
 
-    syncFull(!!fsElement());
+    syncFull(isFull());
     btnFull.addEventListener('click', function (evt) {
       evt.stopPropagation();
-      if (fsElement()) leaveFull();
+      if (isFull()) leaveFull();
       else enterFull();
       activity();
     });
+
+    // Path 1 events: the document element entered or left.
     document.addEventListener('fullscreenchange', fsChanged);
     document.addEventListener('webkitfullscreenchange', fsChanged);
+
+    // Path 2 events: iOS video fullscreen, entered by us or by its own
+    // controls. These are what keep the icon and the label honest there.
+    video.addEventListener('webkitbeginfullscreen', function () {
+      videoFs = true;
+      videoFsSeen = true;
+      syncFull(true);
+    });
+    video.addEventListener('webkitendfullscreen', function () {
+      videoFs = false;
+      videoFsSeen = false;
+      syncFull(!!fsElement());
+    });
   }
 
   /* ------------------------------------------------------ per-open lifecycle */
@@ -893,14 +1062,17 @@
     closeMenu(false);
     menuIndex = 0;
     swallowVideoTap = false;
+    hideVolPop();              // a fresh open never inherits a revealed slider
     restoreVolume();
-    if (btnFull && !btnFull.hidden) syncFull(!!fsElement());
+    if (btnFull && !btnFull.hidden) syncFull(isFull());
   }
 
   function onPlayerClose() {
     closeMenu(false);
     menuIndex = 0;
     swallowVideoTap = false;
+    hideVolPop();
+    if (videoFs) leaveVideoFull();               // iOS fullscreen covers the app
     if (fsRequested && fsElement()) leaveFull();
     var active = document.activeElement;
     if (active && root.contains(active) && typeof active.blur === 'function') {
@@ -1026,10 +1198,12 @@
   /* ------------------------------------------------- remote / keyboard mapping */
 
   /* Order matters: the D-pad walks the row exactly as it is laid out. A
-     hidden or disabled control (fullscreen on the TV, volume where the skin
-     drops it on a phone) drops out of the ring. */
+     hidden or disabled control (fullscreen on the TV, subtitles where the
+     stream has none) drops out of the ring. The volume slider is never in it:
+     the mute button owns the level on a remote, and the bar is a mouse/touch
+     popover. */
   function focusRing() {
-    return [btnBack, btnPlay, btnFwd, btnMute, volSlider, subsBtn, btnFull, btnClose].filter(function (el) {
+    return [btnBack, btnPlay, btnFwd, btnMute, subsBtn, btnFull, btnClose].filter(function (el) {
       return el && !el.hidden && !el.disabled && el.offsetParent !== null;
     });
   }
@@ -1091,6 +1265,34 @@
     if (active === volSlider && (key === 'ArrowLeft' || key === 'ArrowRight')) {
       evt.preventDefault();
       return;
+    }
+
+    /* The mute button *is* the volume control on a remote: 5 % a press, mute
+       on OK, and ←/→ at the ends walks the row so the D-pad still reaches the
+       subtitle button instead of being trapped on the level. The slider never
+       takes a focus stop there. */
+    if (active === btnMute) {
+      if (key === 'ArrowLeft' || key === 'ArrowRight') {
+        evt.preventDefault();
+        var vDelta = key === 'ArrowRight' ? VOL_STEP : -VOL_STEP;
+        var vPct = Math.round(vol * 100);
+        if ((vDelta < 0 && vPct <= 0) || (vDelta > 0 && vPct >= 100)) {
+          moveFocus(vDelta > 0 ? 1 : -1);
+        } else {
+          stepVolume(vDelta);
+        }
+        activity();
+        return;
+      }
+      if (key === 'ArrowUp' || key === 'ArrowDown') {
+        // Vertical keys walk the row: the level lives on the lateral arrows, so
+        // this is the only way a D-pad gets from volume to the subtitle button.
+        evt.preventDefault();
+        moveFocus(key === 'ArrowDown' ? 1 : -1);
+        activity();
+        return;
+      }
+      return;   // Enter/Space keep their native activation: the click mutes
     }
 
     // A focused control owns the arrows, so a D-pad can walk the chrome.

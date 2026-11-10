@@ -574,3 +574,90 @@ body {
   .input-row { flex-direction: column; }
   .btn.primary { width: 100%; }
 }
+
+/* ------------------------------------------------- input / selection hygiene */
+
+/* A tap on the home screen is a tap, not a text gesture: no WebKit blue flash,
+   no long-press callout, no selection box over a card, a button, a file row or
+   the piece map. WebKit does not inherit -webkit-tap-highlight-color, so the
+   interactive leaves name it too. Layout, colours and gestures are untouched —
+   no touch-action here, the list keeps scrolling and the page keeps its zoom. */
+
+html,
+body,
+button,
+a,
+label,
+summary,
+.card,
+.t-name,
+.file,
+.buffer,
+.buffer-label,
+.cell {
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* user-select is not inherited in every engine, so the chrome names it. One
+   universal pass under body beats a brittle class list: every current and
+   future row/stat/label is covered without touching its own rule. */
+body * {
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Fields stay real text: the magnet URL must still be selectable, editable and
+   pasteable on the phone, and contenteditable descendants inherit that back.
+   Specificity (0,0,1)/(0,1,0) plus source order beats `body *`. */
+input,
+textarea,
+select,
+[contenteditable],
+[contenteditable] * {
+  -webkit-user-select: text;
+  -moz-user-select: text;
+  -ms-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+/* The only copyable chrome text is the torrent name — people do paste it back
+   into a search box. It gets text selection, which paints with the accent
+   ::selection below instead of the browser's blue box. */
+.t-name {
+  -webkit-user-select: text;
+  -moz-user-select: text;
+  user-select: text;
+}
+
+/* Placeholder is part of the field, never a selection surface. */
+.input-row input::placeholder {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* A tap also focuses a button; it must not leave a box behind. Keyboard and
+   D-pad users keep their ring through :focus-visible (.btn:focus-visible). */
+button:focus:not(:focus-visible),
+a:focus:not(:focus-visible),
+summary:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* Anything that still gets selected uses the app accent, not the browser blue. */
+::selection {
+  background: rgba(78, 161, 255, 0.35);
+  color: inherit;
+}

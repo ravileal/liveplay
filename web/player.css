@@ -529,6 +529,7 @@ video::-webkit-media-text-track-container {
   .pl-seek-thumb,
   .pl-ico-subs,
   #seek-ring,
+  .pl-vol-pop,
   .pl-menu {
     transition: none !important;
     animation: none !important;
@@ -556,21 +557,49 @@ video::-webkit-media-text-track-container {
 /* Nothing inside the overlay is a document: a long press must not open a
    callout, a drag must not start a text selection, a tap must not flash the
    WebKit highlight. Highlight colour is not inherited in WebKit, hence the
-   wildcard; the subtree is scoped to .pl so the page behind keeps its own
-   defaults. */
-.pl,
-.pl *,
-.pl *::before,
-.pl *::after {
+   wildcard; the subtree is scoped to #player so the page behind keeps its own
+   defaults. Text fields keep their own behaviour — a magnet link the user
+   pastes somewhere must stay selectable. */
+#player,
+#player *,
+#player *::before,
+#player *::after {
   -webkit-tap-highlight-color: transparent;
 }
 
-.pl,
-.pl * {
+#player,
+#player * {
   -webkit-touch-callout: none;
   -webkit-user-select: none;
   -moz-user-select: none;
+  -ms-user-select: none;
   user-select: none;
+}
+
+#player input,
+#player textarea,
+#player [contenteditable],
+#player [contenteditable] * {
+  -webkit-user-select: text;
+  -moz-user-select: text;
+  -ms-user-select: text;
+  user-select: text;
+}
+
+/* No tap leaves a box behind: the UA paints its light-blue focus rectangle on
+   whatever a finger just activated, and :focus-visible is the only state that
+   keeps a ring (TV / D-pad, where it is the cursor). */
+#player button:focus:not(:focus-visible),
+#player a:focus:not(:focus-visible),
+#player [role="slider"]:focus:not(:focus-visible),
+#player .pl-menu-item,
+#player .pl-menu-item:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* Firefox draws its own inner ring on buttons, which ignores `outline`. */
+#player button::-moz-focus-inner {
+  border: 0;
 }
 
 /* `manipulation` drops the 300 ms double-tap wait and the double-tap zoom so a
@@ -594,18 +623,9 @@ video::-webkit-media-text-track-container {
   touch-action: none;
 }
 
-/* Focus ring for keyboard / D-pad only. A tap also focuses a button, but it
-   must not leave a box behind: plain :focus stays silent, :focus-visible keeps
-   the white ring the .pl-icon / .pl-big-play rules already draw. */
-.pl button:focus:not(:focus-visible),
-.pl [role="slider"]:focus:not(:focus-visible) {
-  outline: none;
-}
-
-.pl-menu-item:focus:not(:focus-visible) {
-  outline: none;
-}
-
+/* Focus rings are keyboard / D-pad only; the tap-safe rules live in the
+   #player block above. The slider is the one control that still shows a ring
+   when reached with the keyboard, because its thumb is the whole affordance. */
 .pl-vol-slider:focus-visible {
   outline: 2px solid rgba(255, 255, 255, 0.85);
   outline-offset: 3px;
@@ -613,9 +633,11 @@ video::-webkit-media-text-track-container {
 
 /* --------------------------------------------------- volume + fullscreen */
 
-/* Mute button + slider as one horizontal group; it is a rigid flex item, so
-   the row's gap arithmetic below the fold stays exact. */
+/* Mute button + slider. The button is the only thing standing in the row; the
+   slider rides above it in a popover, so an appearing bar cannot move a single
+   other control. The group stays a rigid flex item. */
 .pl-vol {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -623,6 +645,52 @@ video::-webkit-media-text-track-container {
 }
 
 .pl-vol-btn { flex: 0 0 auto; }
+
+/* The bar floats over the row (absolute, above the group) instead of taking
+   width from it: nothing in .pl-controls reflows when it opens or closes.
+   Three ways in, as the control needs them — pointer hover, keyboard/D-pad
+   focus, and the .is-visible class a phone tap sets for ~3 s because a touch
+   screen has no hover to lean on. Hidden means invisible AND untouchable, and
+   visibility is delayed out so the fade can finish first. */
+.pl-vol-pop {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 10px);
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: rgba(16, 18, 20, 0.94);
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.66),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate(-50%, 6px);
+  transition:
+    opacity 140ms ease,
+    transform 140ms ease,
+    visibility 0s linear 140ms;
+}
+
+.pl-vol:hover .pl-vol-pop,
+.pl-vol:focus-within .pl-vol-pop,
+.pl-vol.is-visible .pl-vol-pop {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translate(-50%, 0);
+  transition:
+    opacity 140ms ease,
+    transform 140ms ease,
+    visibility 0s;
+}
+
+/* Inside the popover the track can afford to be longer than the 90 px a
+   permanent row item could: there is nothing beside it to crowd. */
+.pl-vol-pop .pl-vol-slider { width: 132px; }
 
 /* A range input pared down to a 4 px track with a 14 px round thumb. The box
    is 28 px tall: the 12 px of dead space above and below the track still takes
@@ -871,7 +939,7 @@ video::-webkit-media-text-track-container {
 
   .pl-seek-thumb { width: 14px; height: 14px; margin-left: -7px; }
 
-  .pl-vol-slider { width: 84px; }
+  .pl-vol-pop .pl-vol-slider { width: 120px; }
 
   #subs-menu {
     min-width: 190px;
@@ -913,16 +981,9 @@ video::-webkit-media-text-track-container {
   #subs-menu > li > button { font-size: 14px; }
 }
 
-/* The slider is the first thing that does not fit. With it the row needs
-   3 × 44 (transport) + 44 + 8 + 84 (mute + slider) + 44 (CC) + 4 × 8 gaps =
-   344 px of content, i.e. 376 px of viewport at zero slack. At 390 px it still
-   fits, but on a 6 px spacer: mute, slider and CC end up almost touching, so
-   the row reads as one crowded strip. Below 420 px the slider is dropped and
-   the mute button stands alone — tap-to-mute is the half of the control a
-   phone actually uses — and from 421 px up it comes back with real air. */
-@media (max-width: 420px) {
-  .pl-vol-slider { display: none; }
-}
+/* The row no longer has to fit the slider: it is a popover above the mute
+   button, so even a 360 px portrait screen keeps back, play, forward, mute and
+   CC on one line with air to spare. */
 
 /* Short landscape (390-430 px tall): the top bar is the first thing to give.
    The title keeps a single 15 px truncated line instead of disappearing, so
@@ -946,7 +1007,7 @@ video::-webkit-media-text-track-container {
 
   .pl-times { font-size: 12px; }
 
-  .pl-vol-slider { width: 70px; }
+  .pl-vol-pop .pl-vol-slider { width: 104px; }
 
   .pl-big-play { width: 64px; height: 64px; }
   .pl-big-play svg { width: 28px; height: 28px; }

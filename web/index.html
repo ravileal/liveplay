@@ -113,8 +113,11 @@
                 <path d="M16 12h5"/>
               </svg>
             </button>
-            <input id="pl-volume" class="pl-vol-slider" type="range"
-                   min="0" max="100" step="1" value="100" aria-label="Volume">
+            <div id="pl-vol-pop" class="pl-vol-pop">
+              <input id="pl-volume" class="pl-vol-slider" type="range"
+                     min="0" max="100" step="1" value="100"
+                     aria-label="Volume" tabindex="-1">
+            </div>
           </div>
 
           <span class="pl-spacer"></span>

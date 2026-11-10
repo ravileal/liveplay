@@ -133,21 +133,25 @@ de progresso com trecho já baixado, tempos e botões redondos de −10 s / play
   entre eles (retroceder, play, avançar, volume, legenda, tela cheia, fechar), **↑** solta o foco e volta a
   buscar, Enter/Espaço alternam, **voltar do webOS (461)** e **Esc** fecham. No slider de volume as setas
   laterais mudam 5 % e as verticais saem do controle, então o D-pad nunca fica preso nele.
-- **Volume**: slider + botão de mudo (ícone acompanha o nível), nível guardado em `localStorage` e
-  restaurado a cada abertura; mudo é estado separado e desmutar volta ao nível anterior.
-- **Tela cheia**: botão no topo direito só quando não é a TV e o navegador suporta (`tv=1`, UA webOS ou
-  ausência de `requestFullscreen` escondem o botão).
+- **Volume**: o botão de mudo fica na linha e o slider abre num popover (hover no desktop, toque por 3 s
+  no celular, nunca por cima dos outros controles). No controle remoto o próprio botão é o ajuste: ←/→
+  mudam 5 %, OK silencia, ↑/↓ saem do controle. Nível em `localStorage`, restaurado a cada abertura; mudo
+  é estado separado e desmutar volta ao nível anterior.
+- **Tela cheia**: botão no topo direito só quando não é a TV. Usa a Fullscreen API onde existe e cai no
+  `video.webkitEnterFullscreen()` no iPhone/iPad (onde a API de elemento não existe); o ícone segue os
+  eventos do navegador, inclusive quando o iOS sai da tela cheia pelos próprios controles.
 - **Mobile**: HUD redimensionada (alvos de 44 px, título em uma linha, safe-area de notch/home indicator),
   slider de volume vira só o botão de mudo abaixo de 420 px, menu de legenda com 44 px por item e scroll,
-  arrastar o dedo **para cima** abre a faixa de capítulos e **para baixo** fecha — mesmo gesto que o
-  scroll do mouse e as setas fazem no desktop. Sem highlight azul de toque, sem seleção de texto e sem
-  menu de contexto ao segurar um controle.
+  arrastar o dedo **para cima** abre a faixa de capítulos e **para baixo** fecha (gesto por Pointer Events,
+  com o palco dono do eixo vertical, para o navegador não cancelar o arrasto), mesmo gesto que o scroll do
+  mouse e as setas fazem no desktop. Sem highlight azul de toque, sem seleção de texto e sem menu de
+  contexto ao segurar um controle — no player e na tela inicial.
 - **HLS é o único modo**: o seletor HLS/Direto saiu da interface. O caminho direto continua existindo
   apenas como fallback interno, sem botão, para quando `window.Hls` não estiver disponível.
 - **Anel de carregamento**: anel em volta do botão central, com o percentual do torrent. Ele significa
-  "carregando", não "baixando": aparece com o vídeo pausado, antes do primeiro frame, durante um stall ou
-  num seek para trecho sem dados — e **nunca** com o vídeo tocando, qualquer que seja o percentual do
-  torrent.
+  "carregando", não "baixando": aparece antes do primeiro frame, durante um stall ou num seek/pausa em
+  trecho sem dados; pausa com dados já em buffer não mostra nada, e com o vídeo tocando ele **nunca**
+  aparece, qualquer que seja o percentual do torrent.
 - **Duração total desde o primeiro frame**: o tempo do episódio vem do `ffprobe` (`/markers`), não da
   playlist que cresce, então o total já aparece completo e a barra mapeia o episódio inteiro; o sombreado
   claro continua mostrando o que já está em cache.

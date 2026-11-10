@@ -28,6 +28,7 @@
   var SWIPE_MIN_PX = 50;         // vertical travel that counts as a swipe
   var SWIPE_DOMINANCE = 1.4;     // |dy| must beat |dx| by this factor
   var SWIPE_COOLDOWN_MS = 300;   // one gesture, at most one toggle
+  var SWIPE_TAP_GUARD_MS = 400;  // a swipe must not also land as a tap-to-play
   var LP_WAIT_MS = 5000;         // how long to wait for window.LP
   var LP_POLL_MS = 100;
   var RESOLVE_TRIES = 12;        // current() may lag the open event
@@ -140,6 +141,7 @@
     swipeX: 0,
     swipeY: 0,
     swipeCooldownUntil: 0,
+    swipeTapUntil: 0,         // a swipe just fired: swallow its synthetic tap
     pills: null,
     btnSkip: null,
     btnNext: null,
@@ -188,7 +190,7 @@
     bindSeek();
     bindStage();
     bindWheel();
-    bindTouch();
+    bindGestures();
   }
 
   function buildRing() {
@@ -394,6 +396,7 @@
     positionPills();
     resetSwipe();
     state.swipeCooldownUntil = 0;
+    state.swipeTapUntil = 0;
     if (!state.open) {
       state.open = true;
       state.token++;
@@ -432,6 +435,7 @@
     state.ringSettled = false;
     resetSwipe();
     state.swipeCooldownUntil = 0;
+    state.swipeTapUntil = 0;
     if (state.ringFadeTimer) {
       window.clearTimeout(state.ringFadeTimer);
       state.ringFadeTimer = null;
@@ -482,6 +486,7 @@
     state.ringSettled = false;
     resetSwipe();
     state.swipeCooldownUntil = 0;
+    state.swipeTapUntil = 0;
     if (state.ringFadeTimer) {
       window.clearTimeout(state.ringFadeTimer);
       state.ringFadeTimer = null;
@@ -755,19 +760,40 @@
 
        - waiting/stalled fired and playing has not resumed (a real stall)
        - a seek whose target range is not in the buffer yet
+       - the video is paused on a spot that has no data in hand
        - no decoded frame at the playhead (before the first frame)
-       - the video is paused: the percentage is the loading state we keep
 
-     Smooth playback hides it at any torrent percent. */
+     Smooth playback hides it at any torrent percent. Pausing is not a loading
+     state by itself: a paused playhead that already holds the next
+     RING_MIN_S seconds is ready to play, so the ring fades out and the next
+     poll finds nothing to bring back. */
   function ringLoading() {
     if (!video) return false;
     if (state.buffering) return true;
     if (video.ended) return false;
     if (state.seeking && forwardBuffer() < RING_MIN_S) return true;
-    if (video.paused) return true;
+    if (video.paused && pausedNeedsData()) return true;
     var rs = Number(video.readyState);
     if (!isFinite(rs) || rs < 2) return true;   // HAVE_METADATA: no frame yet
     return false;
+  }
+
+  /* Paused: the ring is only honest where the playhead has nothing to show.
+     Both tests reuse the thresholds of the playing branch, so a pause and a
+     seek into the same spot agree. There is nothing left to download at the
+     end of the media, so a pause on the last half second stays silent. */
+  function pausedNeedsData() {
+    var rs = Number(video.readyState);
+    if (!isFinite(rs) || rs < 2) return true;   // no frame decoded yet
+    if (atMediaEnd()) return false;
+    return forwardBuffer() < RING_MIN_S;
+  }
+
+  function atMediaEnd() {
+    var d = Number(video.duration);
+    if (!isFinite(d) || d <= 0) return false;
+    var t = Number(video.currentTime) || 0;
+    return t >= d - RING_MIN_S;
   }
 
   function showRing() {
@@ -1534,6 +1560,32 @@
     return !!q('.pl-menu-wrap.is-open');
   }
 
+  /* The stage owns the vertical axis on coarse pointers (touch-action: none in
+     seek-extras.css). touch-action intersects down the tree, so while the
+     subtitle list is open the stage has to hand pan-y back or a long track list
+     could not be scrolled with a finger. The menu's own class belongs to
+     player-ui.js: mirror it here instead of writing to it. */
+  function watchSubsMenu() {
+    if (stage && stage.__seekSubsWatch) return;
+    if (!stage || typeof window.MutationObserver !== 'function') return;
+    stage.__seekSubsWatch = true;
+
+    var sync = function () {
+      if (!stage) return;
+      if (subsMenuOpen()) stage.classList.add('is-menu-open');
+      else stage.classList.remove('is-menu-open');
+    };
+
+    var host = $('pl-subs') || q('.pl-menu-wrap');
+    var obs = new window.MutationObserver(sync);
+    if (host) {
+      obs.observe(host, {
+        attributes: true, attributeFilter: ['hidden', 'class'], subtree: true
+      });
+    }
+    sync();
+  }
+
   function canOpenStrip(anywhere) {
     if (!state.open || !stage) return false;
     var m = state.markers;
@@ -1543,6 +1595,9 @@
     var active = document.activeElement;
     var tag = (active && active.tagName) || '';
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return false;
+    // The volume control owns the vertical arrows (its level lives on the
+    // lateral ones), so ArrowDown there walks the row instead of opening us.
+    if (active && (active.id === 'pl-mute' || active.id === 'pl-volume')) return false;
     if (isInsidePills(active)) return false;   // ArrowDown there returns to play
 
     if (anywhere) return true;                 // wheel: the whole stage counts
@@ -1617,7 +1672,7 @@
     video.addEventListener('pause', function () {
       setPlaying(false);
       setBuffering(false);
-      renderRing();   // paused: the percentage is the loading state we keep
+      renderRing();   // paused: only a playhead without data keeps the ring
     });
     video.addEventListener('ended', function () {
       setPlaying(false);
@@ -1714,16 +1769,41 @@
     return !!(state.pills && node && state.pills.contains && state.pills.contains(node));
   }
 
-  /* ------------------------------------------------------------ touch swipe */
+  /* --------------------------------------------------------- swipe gesture */
 
-  /* Swipe up opens the chapter rail, swipe down closes it. Additive only: a
-     tap, a horizontal drag and everything that starts on the chrome is left
-     exactly as it was. */
+  /* One finger up opens the chapter rail, one finger down closes it. Pointer
+     events are the primary path: on a real phone the browser used to take the
+     vertical drag as a scroll/overscroll, fire touchcancel and kill the
+     gesture before touchend ever ran (synthetic TouchEvents never did that).
+     touch-action on .pl-stage now keeps the axis for us, so pointerup arrives
+     with the finger. Additive only: a tap, a horizontal drag and anything that
+     starts on the chrome is left exactly as it was. The touch listeners stay
+     as a fallback for engines without PointerEvent. */
 
-  function bindTouch() {
-    if (!stage || stage.__seekTouch) return;
-    stage.__seekTouch = true;
+  function bindGestures() {
+    if (!stage || stage.__seekGestures) return;
+    stage.__seekGestures = true;
+    if (window.PointerEvent) bindPointerSwipe();
+    else bindTouchSwipe();
+  }
 
+  function bindPointerSwipe() {
+    try {
+      stage.addEventListener('pointerdown', onSwipeDown, { passive: true });
+      // Non-passive: a recognised swipe cancels the default on the move.
+      stage.addEventListener('pointermove', onSwipeMove, { passive: false });
+    } catch (e) {
+      stage.addEventListener('pointerdown', onSwipeDown, false);
+      stage.addEventListener('pointermove', onSwipeMove, false);
+    }
+    stage.addEventListener('pointerup', onSwipeUp, false);
+    stage.addEventListener('pointercancel', onSwipeCancel, false);
+    // Capture phase: the finger that swiped must not also count as the click
+    // on the video that toggles playback.
+    stage.addEventListener('click', onSwipeClick, true);
+  }
+
+  function bindTouchSwipe() {
     try {
       stage.addEventListener('touchstart', onTouchStart, { passive: true });
       stage.addEventListener('touchmove', onTouchMove, { passive: false });
@@ -1765,58 +1845,101 @@
     return false;
   }
 
-  function onTouchStart(evt) {
-    resetSwipe();
-    if (!state.open || !evt) return;
-    var list = evt.changedTouches;
-    if (!list || list.length !== 1) return;            // no finger, or a pinch
-    if (evt.touches && evt.touches.length > 1) return;
-    if (Date.now() < state.swipeCooldownUntil) return; // the last one just fired
-    if (swipeBlocked(evt.target)) return;
-
-    var t = list[0];
-    state.swipeId = t.identifier;
-    state.swipeArmed = true;
-    state.swipeX = Number(t.clientX) || 0;
-    state.swipeY = Number(t.clientY) || 0;
+  /* Shared arm test: the player is open, the last swipe is not still cooling
+     down and the gesture did not start on chrome that owns it. */
+  function canStartSwipe(node) {
+    if (!state.open) return false;
+    if (Date.now() < state.swipeCooldownUntil) return false;
+    return !swipeBlocked(node);
   }
 
-  function onTouchMove(evt) {
-    if (!state.swipeArmed || !evt) return;
-    var t = findTouch(evt.touches, state.swipeId) ||
-      findTouch(evt.changedTouches, state.swipeId);
-    if (!t) return;
+  function armSwipe(id, x, y) {
+    state.swipeId = id;
+    state.swipeArmed = true;
+    state.swipeX = Number(x) || 0;
+    state.swipeY = Number(y) || 0;
+  }
 
-    var dx = (Number(t.clientX) || 0) - state.swipeX;
-    var dy = (Number(t.clientY) || 0) - state.swipeY;
+  function swipeDelta(x, y) {
+    return {
+      dx: (Number(x) || 0) - state.swipeX,
+      dy: (Number(y) || 0) - state.swipeY
+    };
+  }
+
+  /* Recognition, shared by both paths. Returns true once the move is live. */
+  function trackSwipe(dx, dy, evt) {
     var ax = Math.abs(dx);
     var ay = Math.abs(dy);
 
     // A clear horizontal drag is never a swipe, not even later in the same
-    // touch: the seek bar and the rail keep their own pointer/scroll paths.
+    // gesture: the seek bar and the rail keep their own paths.
     if (ax >= SWIPE_MIN_PX && ax > SWIPE_DOMINANCE * ay) {
       state.swipeArmed = false;
-      return;
+      return false;
     }
-    if (ay < SWIPE_MIN_PX || ay <= SWIPE_DOMINANCE * ax) return;
+    if (ay < SWIPE_MIN_PX || ay <= SWIPE_DOMINANCE * ax) return false;
 
     state.swipeLive = true;
     // Only now, once the gesture is recognised, is the default cancelled.
-    if (evt.cancelable !== false && evt.preventDefault) evt.preventDefault();
+    if (evt && evt.cancelable !== false && evt.preventDefault) evt.preventDefault();
+    return true;
   }
 
-  function onTouchEnd(evt) {
-    if (!state.swipeArmed || !evt) {
+  function onSwipeDown(evt) {
+    resetSwipe();
+    if (!evt) return;
+    if (evt.isPrimary === false) return;                   // a second finger
+    if (evt.pointerType === 'mouse') return;               // desktop: the wheel
+    if (typeof evt.button === 'number' && evt.button > 0) return;
+    if (!canStartSwipe(evt.target)) return;
+    armSwipe(evt.pointerId, evt.clientX, evt.clientY);
+  }
+
+  function onSwipeMove(evt) {
+    if (!state.swipeArmed || !evt) return;
+    if (evt.pointerId !== state.swipeId) return;
+    var d = swipeDelta(evt.clientX, evt.clientY);
+    trackSwipe(d.dx, d.dy, evt);
+  }
+
+  /* pointerup is the one moment a pointer swipe may act; pointercancel means
+     the browser took the gesture back (a scroll, a second finger, the element
+     going away) and must never toggle anything. */
+  function onSwipeUp(evt) {
+    if (!state.swipeArmed || !evt || evt.pointerId !== state.swipeId) {
       resetSwipe();
       return;
     }
-    var t = findTouch(evt.changedTouches, state.swipeId);
-    if (!t) { resetSwipe(); return; }
+    finishSwipe(evt.clientX, evt.clientY);
+  }
 
-    var dx = (Number(t.clientX) || 0) - state.swipeX;
-    var dy = (Number(t.clientY) || 0) - state.swipeY;
-    var ax = Math.abs(dx);
-    var ay = Math.abs(dy);
+  function onSwipeCancel() {
+    resetSwipe();
+  }
+
+  /* Touch input still synthesises a click after the finger lifts: swallow the
+     one that belongs to the swipe (the picture click that toggles playback) so
+     the rail does not open and pause the video in the same gesture. A pill or
+     a chapter card keeps its own tap. */
+  function onSwipeClick(evt) {
+    if (Date.now() >= state.swipeTapUntil) return;
+    var node = evt && evt.target;
+    if (node) {
+      if (isInsidePills(node)) return;
+      if (state.strip && state.strip.contains && state.strip.contains(node)) return;
+    }
+    state.swipeTapUntil = 0;
+    if (evt.preventDefault) evt.preventDefault();
+    if (evt.stopPropagation) evt.stopPropagation();
+  }
+
+  /* One evaluation for both paths: recognise the end of the gesture, then act
+     at most once. */
+  function finishSwipe(x, y) {
+    var d = swipeDelta(x, y);
+    var ax = Math.abs(d.dx);
+    var ay = Math.abs(d.dy);
     var armed = state.swipeArmed;
     resetSwipe();
 
@@ -1826,7 +1949,39 @@
     if (Date.now() < state.swipeCooldownUntil) return;
 
     state.swipeCooldownUntil = Date.now() + SWIPE_COOLDOWN_MS;
-    swipeRail(dy < 0 ? -1 : 1);
+    if (swipeRail(d.dy < 0 ? -1 : 1)) {
+      state.swipeTapUntil = Date.now() + SWIPE_TAP_GUARD_MS;
+    }
+  }
+
+  function onTouchStart(evt) {
+    resetSwipe();
+    if (!evt) return;
+    var list = evt.changedTouches;
+    if (!list || list.length !== 1) return;            // no finger, or a pinch
+    if (evt.touches && evt.touches.length > 1) return;
+    if (!canStartSwipe(evt.target)) return;
+    var t = list[0];
+    armSwipe(t.identifier, t.clientX, t.clientY);
+  }
+
+  function onTouchMove(evt) {
+    if (!state.swipeArmed || !evt) return;
+    var t = findTouch(evt.touches, state.swipeId) ||
+      findTouch(evt.changedTouches, state.swipeId);
+    if (!t) return;
+    var d = swipeDelta(t.clientX, t.clientY);
+    trackSwipe(d.dx, d.dy, evt);
+  }
+
+  function onTouchEnd(evt) {
+    if (!state.swipeArmed || !evt) {
+      resetSwipe();
+      return;
+    }
+    var t = findTouch(evt.changedTouches, state.swipeId);
+    if (!t) { resetSwipe(); return; }
+    finishSwipe(t.clientX, t.clientY);
   }
 
   function onTouchCancel() {
@@ -1834,18 +1989,18 @@
   }
 
   /* One swipe, one action: an open rail ignores swipe-up (it is already there)
-     and a closed one ignores swipe-down. */
+     and a closed one ignores swipe-down. Returns true when it did something. */
   function swipeRail(dir) {
-    if (!state.open) return;
+    if (!state.open) return false;
     if (dir < 0) {
-      if (state.strip) return;
-      if (Date.now() - state.stripClosedAt < STRIP_REOPEN_MS) return;
-      if (!canOpenStrip(true)) return;
-      openStrip();
-      return;
+      if (state.strip) return false;
+      if (Date.now() - state.stripClosedAt < STRIP_REOPEN_MS) return false;
+      if (!canOpenStrip(true)) return false;
+      return openStrip();
     }
-    if (!state.strip) return;
+    if (!state.strip) return false;
     closeStrip(true);
+    return true;
   }
 
   function bindKeys() {
@@ -1899,6 +2054,7 @@
     ensureStyles();
     ensureNodes();
     bindKeys();
+    watchSubsMenu();
     watchPlayer();
     pollForLp();
     window.addEventListener('resize', function () {
