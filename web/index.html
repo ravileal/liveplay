@@ -5,7 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#101214">
 <title>Torrent Play — assistir enquanto baixa</title>
+<link rel="icon" href="data:,">
 <link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/player.css">
 </head>
 <body>
 <div class="wrap">
@@ -38,38 +40,90 @@
     <p id="torrents-empty" class="muted empty">Nenhum torrent ainda. Cole um link magnet acima.</p>
   </section>
 
-  <section id="player" class="section player" hidden aria-labelledby="player-title">
-    <div class="section-head">
-      <h2 id="player-title" class="player-title">—</h2>
-      <button id="player-close" class="btn ghost small" type="button">Fechar</button>
-    </div>
-    <div class="card player-body">
-      <div class="modes" role="group" aria-label="Modo de reprodução">
-        <button id="mode-hls" class="btn tab is-active" type="button" aria-pressed="true">HLS</button>
-        <button id="mode-direct" class="btn tab" type="button" aria-pressed="false">Direto</button>
+  <section id="player" class="pl" hidden aria-labelledby="player-title">
+    <div id="pl-stage" class="pl-stage">
+
+      <video id="video" playsinline preload="none" autoplay></video>
+
+      <div class="pl-scrim pl-scrim-top"></div>
+      <div class="pl-scrim pl-scrim-bottom"></div>
+
+      <header class="pl-top">
+        <h2 id="player-title" class="pl-title">—</h2>
+        <button id="player-close" class="pl-icon pl-close" type="button" aria-label="Fechar">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </header>
+
+      <div class="pl-center">
+        <button id="pl-big-play" class="pl-big-play" type="button" aria-label="Reproduzir">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z" fill="currentColor" stroke="none"/></svg>
+        </button>
       </div>
-      <div class="player-tools">
-        <label class="muted small" for="subs-select">Legenda</label>
-        <select id="subs-select" class="subs-select" hidden></select>
-      </div>
-      <video id="video" controls autoplay playsinline preload="none"></video>
-      <p id="player-hint" class="hint" hidden></p>
-      <div class="player-actions">
-        <button id="player-retry" class="btn small" type="button">Tentar de novo</button>
-      </div>
-      <div class="buffer">
-        <div class="buffer-head">
-          <span class="buffer-title">mapa de peças</span>
-          <span id="buffer-label" class="muted small"></span>
+
+      <footer class="pl-bottom">
+
+        <div class="pl-buffer">
+          <div class="buffer">
+            <div class="buffer-head">
+              <span class="buffer-title">cache</span>
+              <span id="buffer-label" class="muted small"></span>
+            </div>
+            <div id="buffer-map" class="buffer-map" aria-hidden="true"></div>
+          </div>
         </div>
-        <div id="buffer-map" class="buffer-map" aria-hidden="true"></div>
-      </div>
+
+        <div id="pl-seek" class="pl-seek" role="slider" tabindex="0"
+             aria-label="Progresso" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div class="pl-seek-track">
+            <div id="pl-seek-buffer" class="pl-seek-buffer"></div>
+            <div id="pl-seek-played" class="pl-seek-played"></div>
+            <div id="pl-seek-thumb" class="pl-seek-thumb"></div>
+          </div>
+          <div class="pl-times">
+            <span id="pl-time-now">0:00</span>
+            <span id="pl-time-total">--:--</span>
+          </div>
+        </div>
+
+        <div class="pl-controls">
+          <button id="pl-back" class="pl-icon" type="button" aria-label="Voltar 10 segundos">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 6L5 12l6 6M19 6l-6 6 6 6"/></svg>
+          </button>
+          <button id="pl-play" class="pl-icon pl-play" type="button" aria-label="Reproduzir ou pausar">
+            <svg class="pl-ico-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z" fill="currentColor" stroke="none"/></svg>
+            <svg class="pl-ico-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5v14M15 5v14"/></svg>
+          </button>
+          <button id="pl-fwd" class="pl-icon" type="button" aria-label="Avançar 10 segundos">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 6l6 6-6 6M5 6l6 6-6 6"/></svg>
+          </button>
+
+          <span class="pl-spacer"></span>
+
+          <div class="pl-group">
+            <label class="pl-label" for="subs-select">Legenda</label>
+            <select id="subs-select" class="subs-select" hidden></select>
+          </div>
+
+          <div class="modes" role="group" aria-label="Modo de reprodução">
+            <button id="mode-hls" class="btn tab is-active" type="button" aria-pressed="true">HLS</button>
+            <button id="mode-direct" class="btn tab" type="button" aria-pressed="false">Direto</button>
+          </div>
+        </div>
+
+        <p id="player-hint" class="pl-hint hint" hidden></p>
+        <div class="pl-actions">
+          <button id="player-retry" class="btn small" type="button" hidden>Tentar de novo</button>
+        </div>
+      </footer>
+
     </div>
   </section>
 
 </div>
 
 <script src="/static/hls.min.js"></script>
+<script src="/static/player-ui.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

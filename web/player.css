@@ -1,0 +1,366 @@
+/* Fullscreen player skin — TV first, Plex-like. Layered on top of style.css. */
+
+.pl {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  margin: 0;
+  padding: 0;
+  background: #000;
+}
+
+.pl-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+}
+
+.pl-stage video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+}
+
+/* ------------------------------------------------------------------ scrims */
+
+.pl-scrim {
+  position: absolute;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 220ms ease;
+}
+
+.pl-scrim-top {
+  top: 0;
+  height: 34%;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.82), rgba(0, 0, 0, 0));
+}
+
+.pl-scrim-bottom {
+  bottom: 0;
+  height: 46%;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.9), rgba(0, 0, 0, 0));
+}
+
+/* ------------------------------------------------------------------- top bar */
+
+.pl-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 28px 44px;
+  opacity: 1;
+  transition: opacity 220ms ease, transform 220ms ease;
+}
+
+.pl-title {
+  margin: 0;
+  min-width: 0;
+  flex: 1;
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: #fff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
+}
+
+/* --------------------------------------------------------------- round buttons */
+
+.pl-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  cursor: pointer;
+  transition: background 140ms ease, transform 140ms ease, box-shadow 140ms ease;
+}
+
+.pl-icon svg {
+  width: 26px;
+  height: 26px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.pl-icon:hover,
+.pl-icon:focus-visible {
+  background: rgba(255, 255, 255, 0.22);
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.85);
+  transform: scale(1.04);
+}
+
+.pl-close svg { width: 22px; height: 22px; }
+
+.pl-play .pl-ico-pause { display: none; }
+.pl.is-playing .pl-play .pl-ico-play { display: none; }
+.pl.is-playing .pl-play .pl-ico-pause { display: block; }
+
+/* ------------------------------------------------------------ center play glyph */
+
+.pl-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.pl-big-play {
+  width: 116px;
+  height: 116px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(10, 12, 14, 0.55);
+  backdrop-filter: blur(6px);
+  color: #fff;
+  cursor: pointer;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+  transition: transform 160ms ease, background 160ms ease, opacity 200ms ease;
+}
+
+.pl-big-play svg { width: 52px; height: 52px; margin-left: 6px; }
+
+.pl-big-play:hover,
+.pl-big-play:focus-visible {
+  background: rgba(30, 34, 40, 0.8);
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.85), 0 12px 40px rgba(0, 0, 0, 0.55);
+  transform: scale(1.05);
+}
+
+.pl.is-playing .pl-big-play { opacity: 0; pointer-events: none; }
+
+/* ---------------------------------------------------------------- bottom bar */
+
+.pl-bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 0 44px 30px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  opacity: 1;
+  transition: opacity 220ms ease, transform 220ms ease;
+}
+
+/* idle: controls fade out while the video plays */
+.pl-stage.is-idle .pl-top { opacity: 0; transform: translateY(-8px); }
+.pl-stage.is-idle .pl-bottom { opacity: 0; transform: translateY(8px); }
+.pl-stage.is-idle .pl-scrim { opacity: 0; }
+.pl-stage.is-idle { cursor: none; opacity: 1; }
+.pl-stage.is-idle .pl-top,
+.pl-stage.is-idle .pl-bottom { pointer-events: none; }
+
+/* ----------------------------------------------------------------- piece map */
+
+.pl-buffer .buffer { margin: 0; }
+.pl-buffer .buffer-head { margin-bottom: 6px; }
+.pl-buffer .buffer-title { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+.pl-buffer .buffer-map {
+  display: flex;
+  gap: 1px;
+  height: 4px;
+  opacity: 0.35;
+}
+.pl-buffer .buffer-map .cell {
+  flex: 1 1 0;
+  height: 100%;
+  border-radius: 1px;
+}
+.pl-buffer .muted { color: rgba(255, 255, 255, 0.6); }
+
+/* ---------------------------------------------------------------- seek slider */
+
+.pl-seek {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  outline: none;
+  cursor: pointer;
+  padding: 6px 0;
+}
+
+.pl-seek-track {
+  position: relative;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.24);
+  transition: height 140ms ease;
+}
+
+.pl-seek-buffer,
+.pl-seek-played {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+  width: 0;
+}
+
+.pl-seek-buffer { background: rgba(255, 255, 255, 0.34); }
+.pl-seek-played { background: var(--accent, #4ea1ff); }
+
+.pl-seek-thumb {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 16px;
+  height: 16px;
+  margin-left: -8px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+  transform: translateY(-50%) scale(0.85);
+  transition: transform 140ms ease;
+}
+
+.pl-seek:hover .pl-seek-track,
+.pl-seek:focus-visible .pl-seek-track { height: 10px; }
+
+.pl-seek:hover .pl-seek-thumb,
+.pl-seek:focus-visible .pl-seek-thumb { transform: translateY(-50%) scale(1); }
+
+.pl-seek:focus-visible .pl-seek-track {
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.7);
+}
+
+.pl-times {
+  display: flex;
+  justify-content: space-between;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+/* ------------------------------------------------------------------ controls */
+
+.pl-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.pl-spacer { flex: 1 1 auto; }
+
+.pl-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pl-label {
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.pl .subs-select {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  padding: 8px 14px;
+  font: inherit;
+  font-size: 15px;
+  max-width: 260px;
+}
+
+.pl .subs-select:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.7);
+}
+
+.pl .modes { margin: 0; }
+
+.pl .modes .btn.tab {
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  padding: 8px 18px;
+  font-size: 14px;
+  letter-spacing: 0.04em;
+}
+
+.pl .modes .btn.tab.is-active {
+  background: rgba(255, 255, 255, 0.9);
+  color: #101214;
+  border-color: transparent;
+}
+
+.pl .modes .btn.tab:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.7);
+}
+
+/* --------------------------------------------------------------------- hints */
+
+.pl-hint {
+  margin: 0;
+  padding: 10px 16px;
+  align-self: flex-start;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 15px;
+  backdrop-filter: blur(4px);
+}
+
+.pl-actions { display: flex; gap: 10px; }
+
+.pl-actions .btn.small {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+/* ------------------------------------------------------------------ small screens */
+
+@media (max-width: 760px) {
+  .pl-top { padding: 14px 18px; }
+  .pl-title { font-size: 17px; }
+  .pl-bottom { padding: 0 18px 18px; gap: 10px; }
+  .pl-icon { width: 44px; height: 44px; }
+  .pl-icon svg { width: 22px; height: 22px; }
+  .pl-big-play { width: 84px; height: 84px; }
+  .pl-big-play svg { width: 38px; height: 38px; }
+  .pl-label { display: none; }
+  .pl .subs-select { max-width: 140px; font-size: 13px; padding: 6px 10px; }
+  .pl .modes .btn.tab { padding: 6px 12px; font-size: 12px; }
+  .pl-buffer { display: none; }
+}

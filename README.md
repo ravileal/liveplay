@@ -115,6 +115,23 @@ seed de `settings.json` e o app reforça por torrent (`torrent-set`). Para confe
 docker exec torrent-play-transmission transmission-remote --session-info | grep -i sequential
 ```
 
+## Player
+
+A reprodução abre em tela cheia com chrome própria (`web/player.css` + `web/player-ui.js`),
+sem `controls` nativo: fundo escuro com scrims em gradiente, título limpo (nome do arquivo sem
+resolução/codec/hash, o nome cru fica em `title`), barra de progresso com trecho já baixado,
+tempo decorrido/total, e controles redondos de −10 s / play / +10 s, legenda e modo.
+
+- **Auto-hide**: os controles somem 3,5 s depois da última interação enquanto o vídeo toca, e
+  permanecem visíveis em pausa. Qualquer tecla, clique ou toque traz de volta.
+- **Teclado e controle remoto**: ←/→ busca ±10 s, ↓ entra nos controles (foco no play), ←/→
+  caminham pelos controles enquanto um deles tem foco, ↑ sai do foco e volta a buscar, Enter/Espaço
+  alternam play/pause, e o botão voltar do webOS (keyCode 461) ou Esc fecha o player.
+- **Barra de cache**: o mapa de peças virou uma faixa fina de 4 px abaixo do título "cache" — mostra
+  o que o torrent já entregou, distinto do progresso de reprodução.
+- **hls.js 1.7.4 é servido pelo próprio app** (`web/hls.min.js`), não por CDN: a TV não tem rota para
+  o jsdelivr e o player caía no modo direto sem isso.
+
 ## Limites conhecidos
 
 - **Vídeo é copiado ou recodificado conforme o codec**: H.264 8-bit 4:2:0 continua em stream copy
