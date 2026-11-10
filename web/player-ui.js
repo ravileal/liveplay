@@ -1,10 +1,10 @@
 /* Player skin: fullscreen overlay chrome around the existing <video>.
    Owns only presentation and player controls (play/pause, seek, +/-10s,
-   keyboard and TV remote). Stream loading stays in app.js. */
+   keyboard and TV remote, subtitle menu). Stream loading stays in app.js. */
 (function () {
   'use strict';
 
-  var IDLE_MS = 3500;
+  var IDLE_MS = 1500;
   var SEEK_STEP = 10;
 
   function $(id) { return document.getElementById(id); }
@@ -106,7 +106,7 @@
   function syncPlayState() {
     var playing = !video.paused && !video.ended;
     root.classList.toggle('is-playing', playing);
-    btnPlay.setAttribute('aria-label', playing ? 'Pausar' : 'Reproduzir');
+    if (btnPlay) btnPlay.setAttribute('aria-label', playing ? 'Pausar' : 'Reproduzir');
   }
 
   function renderProgress() {
@@ -161,6 +161,201 @@
     renderProgress();
   }
 
+  /* ------------------------------------------------------ subtitle dropdown */
+
+  var subsSel = $('subs-select');
+  var subsWrap = $('pl-subs');
+  var subsBtn = $('subs-toggle');
+  var subsMenu = $('subs-menu');
+  var subsCurrent = $('subs-current');
+
+  var menuOpen = false;
+  var menuIndex = 0;
+  var items = [];
+  var subsKey = '';
+
+  function optionsKey() {
+    if (!subsSel) return '';
+    var parts = [];
+    for (var i = 0; i < subsSel.options.length; i++) {
+      parts.push(subsSel.options[i].value + '\u0001' + subsSel.options[i].textContent);
+    }
+    return parts.join('\u0002');
+  }
+
+  function markSelection() {
+    if (!subsSel) return;
+    var value = subsSel.value;
+    var label = '';
+    var found = false;
+    for (var i = 0; i < items.length; i++) {
+      var isOn = items[i].getAttribute('data-value') === value;
+      items[i].classList.toggle('is-selected', isOn);
+      items[i].setAttribute('aria-selected', isOn ? 'true' : 'false');
+      if (isOn) {
+        label = items[i].getAttribute('data-label') || '';
+        found = true;
+      }
+    }
+    if (!found && items.length) {
+      label = items[0].getAttribute('data-label') || '';
+      items[0].classList.add('is-selected');
+      items[0].setAttribute('aria-selected', 'true');
+    }
+    if (subsCurrent) subsCurrent.textContent = label || 'Legendas';
+    if (subsBtn) subsBtn.title = label || '';
+  }
+
+  function buildMenu() {
+    if (!subsMenu || !subsSel) return;
+    subsMenu.textContent = '';
+    items = [];
+
+    for (var i = 0; i < subsSel.options.length; i++) {
+      var opt = subsSel.options[i];
+      var li = document.createElement('li');
+      li.className = 'pl-menu-item';
+      li.id = 'pl-sub-opt-' + i;
+      li.setAttribute('role', 'option');
+      li.setAttribute('tabindex', '-1');
+      li.setAttribute('data-value', opt.value);
+      li.setAttribute('data-label', opt.textContent || '');
+      li.setAttribute('aria-selected', 'false');
+
+      var span = document.createElement('span');
+      span.className = 'pl-menu-text';
+      span.textContent = opt.textContent || '';
+      li.appendChild(span);
+
+      li.addEventListener('click', function (evt) {
+        evt.stopPropagation();
+        choose(this.getAttribute('data-value'));
+      });
+
+      subsMenu.appendChild(li);
+      items.push(li);
+    }
+  }
+
+  function syncSubs() {
+    if (!subsSel || !subsWrap) return;
+    var visible = !subsSel.hidden && subsSel.options.length > 0;
+    subsWrap.hidden = !visible;
+    if (!visible) {
+      closeMenu(false);
+      return;
+    }
+    var key = optionsKey();
+    if (key !== subsKey) {
+      subsKey = key;
+      buildMenu();
+      if (menuOpen) {
+        if (items.length) highlight(Math.min(menuIndex, items.length - 1));
+        else closeMenu(true);
+      }
+    }
+    markSelection();
+  }
+
+  function selectedIndex() {
+    if (!subsSel) return 0;
+    var value = subsSel.value;
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].getAttribute('data-value') === value) return i;
+    }
+    return 0;
+  }
+
+  function highlight(index) {
+    if (!items.length) return;
+    if (index < 0) index = items.length - 1;
+    if (index >= items.length) index = 0;
+    menuIndex = index;
+    for (var i = 0; i < items.length; i++) {
+      items[i].classList.toggle('is-focus', i === index);
+    }
+    if (subsMenu) subsMenu.setAttribute('aria-activedescendant', items[index].id);
+    try { items[index].focus({ preventScroll: true }); } catch (e) {
+      try { items[index].focus(); } catch (e2) { /* noop */ }
+    }
+  }
+
+  function openMenu() {
+    if (!subsBtn || !subsMenu || !items.length) return;
+    menuOpen = true;
+    subsMenu.hidden = false;
+    subsBtn.setAttribute('aria-expanded', 'true');
+    if (subsWrap) subsWrap.classList.add('is-open');
+    showControls();
+    highlight(selectedIndex());
+  }
+
+  function closeMenu(focusButton) {
+    if (!menuOpen) return;
+    menuOpen = false;
+    if (subsMenu) subsMenu.hidden = true;
+    if (subsBtn) subsBtn.setAttribute('aria-expanded', 'false');
+    if (subsWrap) subsWrap.classList.remove('is-open');
+    if (focusButton && subsBtn) {
+      try { subsBtn.focus(); } catch (e) { /* noop */ }
+    }
+    if (isOpen()) showControls();
+  }
+
+  /* The native <select> is the source of truth for app.js; the custom menu
+     mirrors the choice back into it and fires a bubbling 'change'. */
+  function choose(value) {
+    if (!subsSel) return;
+    if (subsSel.value !== value) {
+      subsSel.value = value;
+      var sent = false;
+      try {
+        subsSel.dispatchEvent(new Event('change', { bubbles: true }));
+        sent = true;
+      } catch (e) { sent = false; }
+      if (!sent) {
+        var evt = document.createEvent('HTMLEvents');
+        evt.initEvent('change', true, false);
+        subsSel.dispatchEvent(evt);
+      }
+    }
+    closeMenu(true);
+    syncSubs();
+  }
+
+  function chooseHighlighted() {
+    if (!items.length) return;
+    var li = items[menuIndex] || items[0];
+    if (li) choose(li.getAttribute('data-value'));
+  }
+
+  if (subsBtn) {
+    subsBtn.addEventListener('click', function (evt) {
+      evt.stopPropagation();
+      if (menuOpen) closeMenu(true);
+      else openMenu();
+    });
+  }
+
+  if (subsSel) {
+    subsSel.addEventListener('change', syncSubs);
+    if (window.MutationObserver) {
+      new MutationObserver(syncSubs).observe(subsSel, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['hidden']
+      });
+    }
+  }
+
+  window.addEventListener('pointerdown', function (evt) {
+    if (!menuOpen) return;
+    if (subsWrap && subsWrap.contains(evt.target)) return;
+    closeMenu(false);
+  }, true);
+
   /* -------------------------------------------------------- idle / visibility */
 
   function showControls() {
@@ -168,10 +363,10 @@
     if (idleTimer) window.clearTimeout(idleTimer);
     idleTimer = null;
     if (video.paused || video.ended) return;      // paused: keep them up
+    if (menuOpen || dragging) return;             // interaction in progress
     idleTimer = window.setTimeout(function () {
-      if (!isOpen() || dragging) return;
+      if (!isOpen() || dragging || menuOpen) return;
       if (video.paused || video.ended) return;
-      if (document.activeElement === btnPlay) return;
       stage.classList.add('is-idle');
     }, IDLE_MS);
   }
@@ -182,9 +377,9 @@
 
   btnPlay.addEventListener('click', function (e) { e.stopPropagation(); toggle(); });
   btnBig.addEventListener('click', function (e) { e.stopPropagation(); toggle(); });
-  btnBack.addEventListener('click', function (e) { e.stopPropagation(); nudge(-SEEK_STEP); activity(); });
-  btnFwd.addEventListener('click', function (e) { e.stopPropagation(); nudge(SEEK_STEP); activity(); });
-  btnClose.addEventListener('click', function () { if (idleTimer) window.clearTimeout(idleTimer); });
+  if (btnBack) btnBack.addEventListener('click', function (e) { e.stopPropagation(); nudge(-SEEK_STEP); activity(); });
+  if (btnFwd) btnFwd.addEventListener('click', function (e) { e.stopPropagation(); nudge(SEEK_STEP); activity(); });
+  if (btnClose) btnClose.addEventListener('click', function () { if (idleTimer) window.clearTimeout(idleTimer); });
 
   video.addEventListener('play', function () { syncPlayState(); showControls(); });
   video.addEventListener('pause', function () { syncPlayState(); showControls(); });
@@ -194,7 +389,9 @@
   video.addEventListener('loadedmetadata', renderProgress);
   video.addEventListener('durationchange', renderProgress);
   video.addEventListener('seeking', renderProgress);
-  video.addEventListener('click', function () { activity(); });
+
+  // A click on the picture surface (never on the chrome) toggles playback.
+  video.addEventListener('click', function () { toggle(); activity(); });
 
   function ratioFromEvent(evt) {
     var rect = seek.getBoundingClientRect();
@@ -221,16 +418,13 @@
 
   stage.addEventListener('pointermove', activity);
   stage.addEventListener('pointerdown', activity);
+  stage.addEventListener('mouseenter', activity);
   stage.addEventListener('touchstart', activity, { passive: true });
 
   /* ------------------------------------------------- remote / keyboard mapping */
 
-  var subsSel = $('subs-select');
-  var modeHls = $('mode-hls');
-  var modeDirect = $('mode-direct');
-
   function focusRing() {
-    return [btnBack, btnPlay, btnFwd, subsSel, modeHls, modeDirect, btnClose].filter(function (el) {
+    return [btnBack, btnPlay, btnFwd, subsBtn, btnClose].filter(function (el) {
       return el && !el.hidden && !el.disabled && el.offsetParent !== null;
     });
   }
@@ -243,20 +437,47 @@
     ring[next].focus();
   }
 
+  function menuKey(evt, key, code) {
+    if (code === 461 || key === 'Escape') { evt.preventDefault(); closeMenu(true); return; }
+    if (key === 'ArrowDown') { evt.preventDefault(); highlight(menuIndex + 1); return; }
+    if (key === 'ArrowUp') { evt.preventDefault(); highlight(menuIndex - 1); return; }
+    if (key === 'Home') { evt.preventDefault(); highlight(0); return; }
+    if (key === 'End') { evt.preventDefault(); highlight(items.length - 1); return; }
+    if (key === 'Enter' || key === ' ' || key === 'Spacebar') {
+      evt.preventDefault();
+      chooseHighlighted();
+      return;
+    }
+    if (key === 'ArrowLeft' || key === 'ArrowRight') { evt.preventDefault(); return; }
+    if (key === 'Tab') { closeMenu(false); }
+  }
+
   document.addEventListener('keydown', function (evt) {
     if (!isOpen()) return;
 
     var key = evt.key;
     var code = evt.keyCode;
+
+    if (menuOpen) { menuKey(evt, key, code); return; }
+
     var active = document.activeElement;
     var tag = (active && active.tagName) || '';
     var typing = tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA';
     var onControl = tag === 'BUTTON' || typing;
 
+    activity();          // any key brings the chrome back
+
     // webOS back button.
     if (code === 461 || key === 'Escape') {
       evt.preventDefault();
       btnClose.click();
+      return;
+    }
+
+    // The subtitle button opens the menu with OK / down / up.
+    if (active === subsBtn && (key === 'Enter' || key === ' ' || key === 'ArrowDown' || key === 'ArrowUp')) {
+      evt.preventDefault();
+      openMenu();
       return;
     }
 
@@ -306,6 +527,7 @@
      writes is what turns a progress tick into an infinite mutation loop. */
   new MutationObserver(function () {
     if (!isOpen()) {
+      closeMenu(false);
       stage.classList.add('is-idle');
       return;
     }
@@ -335,5 +557,6 @@
   applyTitle();
   syncRetry();
   syncPlayState();
+  syncSubs();
   renderProgress();
 })();

@@ -1,12 +1,30 @@
 /* Fullscreen player skin — TV first, Plex-like. Layered on top of style.css. */
 
+/* The overlay covers the viewport and nothing behind it may peek through:
+   fixed + inset 0, with dvh so mobile browser chrome cannot clip it. */
 .pl {
   position: fixed;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 40;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
   margin: 0;
   padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  overflow: hidden;
   background: #000;
+}
+
+/* The page behind the player must not scroll while it is open. */
+body.pl-open {
+  overflow: hidden;
+  overscroll-behavior: none;
 }
 
 .pl-stage {
@@ -24,6 +42,43 @@
   height: 100%;
   object-fit: contain;
   background: #000;
+}
+
+/* style.css still carries the old inline-video box (max-height, border and
+   rounded corners); override it here, where it loads later. */
+#video {
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+}
+
+/* ------------------------------------------------------------- subtitles */
+
+/* Native cue rendering: white text outlined by a soft shadow, no black box. */
+video::cue {
+  color: #fff;
+  background-color: transparent;
+  font-family: inherit;
+  font-size: 5vh;
+  line-height: 1.35;
+  text-shadow:
+    0 0 2px #000,
+    0 0 4px #000,
+    0 0 8px rgba(0, 0, 0, 0.9),
+    1px 1px 2px #000,
+    -1px 1px 2px #000,
+    1px -1px 2px #000,
+    -1px -1px 2px #000;
+}
+
+/* WebKit paints its own plate behind cue text; clear it as well. Kept as
+   separate rules so an unknown pseudo-element only drops its own rule. */
+video::-webkit-media-text-track-container {
+  background-color: transparent !important;
+}
+
+video::-webkit-media-text-track-display {
+  background-color: transparent !important;
 }
 
 /* ------------------------------------------------------------------ scrims */
@@ -183,24 +238,6 @@
 .pl-stage.is-idle .pl-top,
 .pl-stage.is-idle .pl-bottom { pointer-events: none; }
 
-/* ----------------------------------------------------------------- piece map */
-
-.pl-buffer .buffer { margin: 0; }
-.pl-buffer .buffer-head { margin-bottom: 6px; }
-.pl-buffer .buffer-title { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
-.pl-buffer .buffer-map {
-  display: flex;
-  gap: 1px;
-  height: 4px;
-  opacity: 0.35;
-}
-.pl-buffer .buffer-map .cell {
-  flex: 1 1 0;
-  height: 100%;
-  border-radius: 1px;
-}
-.pl-buffer .muted { color: rgba(255, 255, 255, 0.6); }
-
 /* ---------------------------------------------------------------- seek slider */
 
 .pl-seek {
@@ -276,7 +313,7 @@
 
 .pl-spacer { flex: 1 1 auto; }
 
-.pl-group {
+.pl-subs {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -289,43 +326,137 @@
   color: rgba(255, 255, 255, 0.6);
 }
 
+/* -------------------------------------------------- custom subtitle dropdown */
+
+/* The native control stays in the DOM (app.js reads its options and listens
+   for 'change') but is never seen: the custom menu is the visible widget. */
 .pl .subs-select {
-  background: rgba(255, 255, 255, 0.1);
-  color: #fff;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 999px;
-  padding: 8px 14px;
-  font: inherit;
-  font-size: 15px;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.pl-menu-wrap {
+  position: relative;
+}
+
+.pl-menu-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   max-width: 260px;
-}
-
-.pl .subs-select:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.7);
-}
-
-.pl .modes { margin: 0; }
-
-.pl .modes .btn.tab {
-  background: rgba(255, 255, 255, 0.08);
-  color: rgba(255, 255, 255, 0.72);
+  padding: 8px 12px 8px 16px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 999px;
-  padding: 8px 18px;
-  font-size: 14px;
-  letter-spacing: 0.04em;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
 }
 
-.pl .modes .btn.tab.is-active {
-  background: rgba(255, 255, 255, 0.9);
-  color: #101214;
-  border-color: transparent;
+.pl-menu-btn-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.pl .modes .btn.tab:focus-visible {
+.pl-chevron {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 160ms ease;
+}
+
+.pl-subs.is-open .pl-menu-btn {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.pl-subs.is-open .pl-chevron { transform: rotate(180deg); }
+
+.pl-menu-btn:hover,
+.pl-menu-btn:focus-visible {
+  background: rgba(255, 255, 255, 0.18);
   outline: none;
   box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.7);
+}
+
+.pl-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 10px);
+  z-index: 2;
+  min-width: 220px;
+  max-width: 320px;
+  max-height: 45vh;
+  margin: 0;
+  padding: 6px;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  background: #101214;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.7);
+  animation: pl-menu-in 140ms ease;
+}
+
+@keyframes pl-menu-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.pl-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  color: rgba(255, 255, 255, 0.86);
+  font-size: 15px;
+  line-height: 1.3;
+  cursor: pointer;
+  outline: none;
+}
+
+.pl-menu-item:hover { background: rgba(255, 255, 255, 0.08); }
+
+.pl-menu-item.is-focus,
+.pl-menu-item:focus-visible {
+  background: rgba(255, 255, 255, 0.92);
+  color: #101214;
+}
+
+.pl-menu-item.is-selected .pl-menu-text::before {
+  content: "✓";
+  margin-right: 8px;
+  color: var(--accent, #4ea1ff);
+}
+
+.pl-menu-item.is-focus.is-selected .pl-menu-text::before { color: #101214; }
+
+.pl-menu-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* --------------------------------------------------------------------- hints */
@@ -360,7 +491,33 @@
   .pl-big-play { width: 84px; height: 84px; }
   .pl-big-play svg { width: 38px; height: 38px; }
   .pl-label { display: none; }
-  .pl .subs-select { max-width: 140px; font-size: 13px; padding: 6px 10px; }
-  .pl .modes .btn.tab { padding: 6px 12px; font-size: 12px; }
-  .pl-buffer { display: none; }
+  .pl-menu-btn { max-width: 150px; font-size: 13px; padding: 6px 10px 6px 12px; }
+  .pl-menu { min-width: 180px; }
+  video::cue { font-size: 6vh; }
+}
+
+/* ------------------------------------------------------------ reduced motion */
+
+@media (prefers-reduced-motion: reduce) {
+  .pl-top,
+  .pl-bottom,
+  .pl-scrim,
+  .pl-icon,
+  .pl-big-play,
+  .pl-seek-track,
+  .pl-seek-thumb,
+  .pl-menu-btn,
+  .pl-chevron,
+  .pl-menu {
+    transition: none !important;
+    animation: none !important;
+  }
+
+  .pl-stage.is-idle .pl-top,
+  .pl-stage.is-idle .pl-bottom { transform: none; }
+
+  .pl-icon:hover,
+  .pl-icon:focus-visible,
+  .pl-big-play:hover,
+  .pl-big-play:focus-visible { transform: none; }
 }

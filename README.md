@@ -117,20 +117,30 @@ docker exec torrent-play-transmission transmission-remote --session-info | grep 
 
 ## Player
 
-A reprodução abre em tela cheia com chrome própria (`web/player.css` + `web/player-ui.js`),
-sem `controls` nativo: fundo escuro com scrims em gradiente, título limpo (nome do arquivo sem
-resolução/codec/hash, o nome cru fica em `title`), barra de progresso com trecho já baixado,
-tempo decorrido/total, e controles redondos de −10 s / play / +10 s, legenda e modo.
+A reprodução abre em tela cheia ocupando toda a viewport (o `body` trava o scroll) com chrome própria
+(`web/player.css` + `web/player-ui.js` + `web/seek-extras.js`), sem `controls` nativo: scrims em
+gradiente, título limpo (nome do arquivo sem resolução/codec/hash, o nome cru fica em `title`), barra
+de progresso com trecho já baixado, tempos e botões redondos de −10 s / play / +10 s.
 
-- **Auto-hide**: os controles somem 3,5 s depois da última interação enquanto o vídeo toca, e
-  permanecem visíveis em pausa. Qualquer tecla, clique ou toque traz de volta.
-- **Teclado e controle remoto**: ←/→ busca ±10 s, ↓ entra nos controles (foco no play), ←/→
-  caminham pelos controles enquanto um deles tem foco, ↑ sai do foco e volta a buscar, Enter/Espaço
-  alternam play/pause, e o botão voltar do webOS (keyCode 461) ou Esc fecha o player.
-- **Barra de cache**: o mapa de peças virou uma faixa fina de 4 px abaixo do título "cache" — mostra
-  o que o torrent já entregou, distinto do progresso de reprodução.
-- **hls.js 1.7.4 é servido pelo próprio app** (`web/hls.min.js`), não por CDN: a TV não tem rota para
-  o jsdelivr e o player caía no modo direto sem isso.
+- **HUD**: recolhe sozinho ~1,5 s depois que o vídeo começa a tocar e volta com mouse, tecla, toque ou
+  pausa; respeita `prefers-reduced-motion`.
+- **Clique no vídeo** alterna play/pause; **←/→** busca ±10 s, **↓** entra nos controles, setas caminham
+  entre eles, **↑** solta o foco e volta a buscar, Enter/Espaço alternam, **voltar do webOS (461)** e
+  **Esc** fecham.
+- **HLS é o único modo**: o seletor HLS/Direto saiu da interface. O caminho direto continua existindo
+  apenas como fallback interno, sem botão, para quando `window.Hls` não estiver disponível.
+- **Anel de download**: no lugar do mapa de peças pontilhado, um anel em volta do botão central mostra o
+  percentual que o torrent já entregou (some quando está 100% e tocando bem).
+- **Prévia no slider**: passar o mouse mostra quadro + tempo + capítulo do ponto (`/thumb`), com debounce
+  e tolerância a trecho ainda não baixado.
+- **Capítulos**: marcas finas no slider, vindas dos capítulos do próprio arquivo (`/markers`).
+- **Pular abertura / Próximo episódio**: derivados dos capítulos nomeados — a abertura (`Opening`, `OP1`)
+  gera o botão de pular e o bloco final (`Ending`, `Credits`, `ED`) gera o de próximo episódio com
+  contagem de 10 s; interagir cancela. Capítulo sem nome não inventa marcador.
+- **Legenda**: `video::cue` branco, sem caixa de fundo, com sombra preta em camadas; o seletor é um
+  dropdown escuro próprio que espelha a escolha no `<select>` nativo escondido.
+- **hls.js 1.7.4 é servido pelo próprio app** (`web/hls.min.js`), não por CDN: a TV não tem rota para o
+  jsdelivr.
 
 ## Limites conhecidos
 

@@ -10,13 +10,14 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import mimetypes
 import os
 import re
 import shutil
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from stream import StreamEngine
 from transmission import Transmission, TransmissionError
@@ -184,6 +185,18 @@ class Handler(BaseHTTPRequestHandler):
             m = re.fullmatch(r"/stream/(%s)/(\d+)" % HASH_RE, path)
             if m:
                 return self._stream(m.group(1), int(m.group(2)))
+
+            m = re.fullmatch(r"/markers/(%s)/(\d+)" % HASH_RE, path)
+            if m:
+                return self._markers(m.group(1), int(m.group(2)))
+            # Same resource under the collection-style path the player uses.
+            m = re.fullmatch(r"/api/torrents/(%s)/(\d+)/markers" % HASH_RE, path)
+            if m:
+                return self._markers(m.group(1), int(m.group(2)))
+
+            m = re.fullmatch(r"/thumb/(%s)/(\d+)" % HASH_RE, path)
+            if m:
+                return self._thumb(m.group(1), int(m.group(2)))
 
             m = re.fullmatch(r"/hls/(%s)/(\d+)/(.+)" % HASH_RE, path)
             if m:
@@ -435,6 +448,56 @@ class Handler(BaseHTTPRequestHandler):
                              % (hash_str, index, exc))
             sys.stderr.flush()
             return
+
+    # ----------------------------------------------------- markers / thumbs
+    def _markers(self, hash_str: str, index: int):
+        assert ENGINE is not None
+        try:
+            _torrent, meta = self._file_meta(hash_str, index)
+            info = ENGINE.markers(hash_str, index)
+        except (KeyError, IndexError, FileNotFoundError):
+            return self._json(404, {"error": "file not found"})
+        self._json(200, {
+            "hash": hash_str,
+            "index": index,
+            "name": meta.get("name", ""),
+            "duration": info.get("duration", 0),
+            "source": info.get("source", "unavailable"),
+            "markers": info.get("markers", []),
+            "chapters": info.get("chapters", info.get("markers", [])),
+            "intro": info.get("intro"),
+            "outro": info.get("outro"),
+        })
+
+    def _thumb(self, hash_str: str, index: int):
+        assert ENGINE is not None
+        query = parse_qs(urlsplit(self.path).query)
+        raw_t = (query.get("t") or ["0"])[0]
+        try:
+            position = float(raw_t)
+        except (TypeError, ValueError):
+            return self._json(400, {"error": "invalid t"})
+        if not math.isfinite(position) or position < 0:
+            return self._json(400, {"error": "invalid t"})
+
+        width = None
+        if "w" in query:
+            try:
+                width = int((query.get("w") or ["0"])[0])
+            except (TypeError, ValueError):
+                return self._json(400, {"error": "invalid w"})
+
+        try:
+            self._file_meta(hash_str, index)
+            if width is None:
+                body = ENGINE.thumbnail(hash_str, index, position)
+            else:
+                body = ENGINE.thumbnail(hash_str, index, position, width)
+        except (KeyError, IndexError, FileNotFoundError):
+            return self._json(404, {"error": "thumbnail not available"})
+        except ValueError:
+            return self._json(400, {"error": "invalid t"})
+        self._send_bytes(body, "image/jpeg", cache="public, max-age=86400")
 
     # ------------------------------------------------------------------ hls
     def _hls(self, hash_str: str, index: int, name: str):

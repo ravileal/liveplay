@@ -15,6 +15,7 @@ import json
 import logging
 import math
 import os
+import re
 import subprocess
 import threading
 import time
@@ -95,6 +96,28 @@ SUB_LANG_NAMES = {
 # How long a blocking read waits for pieces before giving up.
 STREAM_WAIT_TIMEOUT = float(os.environ.get("STREAM_WAIT_TIMEOUT", "1800"))
 
+# --- chapter markers / seek thumbnails -------------------------------------
+MARKERS_CACHE_MAX = 128
+
+# Chapter titles that mark an opening / credit roll. Derivation only: a file
+# without named chapters gets no intro/outro span, never a guessed one.
+_INTRO_TITLE_RE = re.compile(
+    r"(?:^|[^a-z])(?:intro|opening|op\d*|abertura|オープニング)(?:[^a-z]|$)",
+    re.IGNORECASE,
+)
+_OUTRO_TITLE_RE = re.compile(
+    r"(?:^|[^a-z])(?:ending|credits?|outro|encerramento|ed\d*|エンディング)(?:[^a-z]|$)",
+    re.IGNORECASE,
+)
+CHAPTER_SPAN_MIN = 5.0
+CHAPTER_SPAN_MAX = 600.0
+THUMB_CACHE_MAX = 64
+THUMB_TIMEOUT = float(os.environ.get("THUMB_TIMEOUT", "20"))
+THUMB_DEFAULT_WIDTH = 320
+THUMB_MIN_WIDTH = 64
+THUMB_MAX_WIDTH = 1280
+JPEG_MAGIC = b"\xff\xd8\xff"
+
 
 def _playlist_usable(path: str) -> bool:
     """True only when *path* is a playlist with one positive segment duration.
@@ -165,6 +188,9 @@ class StreamEngine:
         self._plans: dict[tuple[str, int], str] = {}
         self._subs: dict[tuple[str, int], dict] = {}
         self._translated: dict[tuple, bytes] = {}
+        self._markers: dict[str, dict] = {}
+        self._thumbs: dict[tuple, bytes] = {}
+        self._thumb_locks: dict[tuple, threading.Lock] = {}
         self._translator = None
         if SUB_TRANSLATE_MODE != "off":
             self._translator = SubtitleTranslator()
@@ -1231,6 +1257,248 @@ class StreamEngine:
         if not os.path.isfile(path):
             raise FileNotFoundError(path)
         return path
+
+    # ------------------------------------------------- markers / thumbnails
+    @staticmethod
+    def _probe_chapters(path: str) -> tuple[float, list[dict]]:
+        """Read duration and chapter list with ffprobe.
+
+        A missing/partial/unreadable file is not an error: the caller answers
+        with an empty marker list and the client simply retries later. Never
+        raises.
+        """
+        try:
+            probe = subprocess.run(
+                [
+                    "ffprobe",
+                    "-v", "error",
+                    "-show_chapters",
+                    "-show_entries", "format=duration",
+                    "-of", "json",
+                    path,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=HLS_PROBE_TIMEOUT,
+            )
+            if probe.returncode != 0:
+                return 0.0, []
+            data = json.loads(probe.stdout or "{}")
+        except (OSError, subprocess.SubprocessError, ValueError):
+            return 0.0, []
+
+        try:
+            duration = float((data.get("format") or {}).get("duration") or 0)
+        except (TypeError, ValueError, AttributeError):
+            duration = 0.0
+        if not math.isfinite(duration) or duration < 0:
+            duration = 0.0
+
+        markers: list[dict] = []
+        for chapter in data.get("chapters") or []:
+            if not isinstance(chapter, dict):
+                continue
+            try:
+                start = float(str(chapter.get("start_time") or ""))
+                end = float(str(chapter.get("end_time") or ""))
+            except (TypeError, ValueError):
+                continue
+            if start < 0 or end <= start:
+                continue
+            tags = chapter.get("tags") or {}
+            if not isinstance(tags, dict):
+                tags = {}
+            markers.append({
+                "start": round(start, 3),
+                "end": round(end, 3),
+                "title": str(tags.get("title") or "").strip(),
+            })
+        markers.sort(key=lambda m: m["start"])
+        for position, marker in enumerate(markers, 1):
+            if not marker["title"]:
+                marker["title"] = "Capítulo %d" % position
+        return round(duration, 3), markers
+
+    @staticmethod
+    def _chapter_spans(chapters: list[dict]) -> tuple[dict | None, dict | None]:
+        """Derive the opening and the credit roll from chapter titles.
+
+        Only named chapters are used: a release without an "Opening"/"Ending"
+        chapter yields ``None`` for that span instead of a guessed window.
+        """
+        intro: dict | None = None
+        outro: dict | None = None
+        for i, chapter in enumerate(chapters):
+            title = str(chapter.get("title") or "")
+            start = chapter.get("start")
+            end = chapter.get("end")
+            if not isinstance(start, (int, float)):
+                continue
+            if not isinstance(end, (int, float)):
+                end = chapters[i + 1].get("start") if i + 1 < len(chapters) else None
+            if not isinstance(end, (int, float)):
+                continue
+            length = float(end) - float(start)
+            if not (CHAPTER_SPAN_MIN <= length <= CHAPTER_SPAN_MAX):
+                continue
+            span = {"start": round(float(start), 3), "end": round(float(end), 3)}
+            if intro is None and _INTRO_TITLE_RE.search(title):
+                intro = span
+            elif _OUTRO_TITLE_RE.search(title):
+                outro = span          # last match wins: the credit roll
+        return intro, outro
+
+    def markers(self, hash_str: str, file_index: int) -> dict:
+        """Chapter markers for one torrent file, probed once and cached.
+
+        Chapters are container metadata and never change for a given local
+        file, so only positive results (a duration or at least one chapter)
+        are cached: a probe that ran before the header was downloaded is
+        retried on the next request. ``source`` tells the client why the list
+        may be empty: ``chapters`` (embedded chapters), ``none`` (readable but
+        chapterless), ``unavailable`` (not enough of the file on disk yet).
+        """
+        path = self.file_path(hash_str, file_index)
+        if not os.path.isfile(path):
+            raise FileNotFoundError(path)
+        cached = self._markers.get(path)
+        if cached is not None:
+            return cached
+        duration, chapters = self._probe_chapters(path)
+        intro, outro = self._chapter_spans(chapters)
+        result = {
+            "duration": duration,
+            "source": "chapters" if chapters else ("none" if duration > 0 else "unavailable"),
+            "markers": chapters,
+            "chapters": chapters,
+            "intro": intro,
+            "outro": outro,
+        }
+        if chapters or duration > 0:
+            if len(self._markers) >= MARKERS_CACHE_MAX:
+                self._markers.clear()
+            self._markers[path] = result
+        return result
+
+    def _thumb_dir(self, hash_str: str, file_index: int) -> str:
+        base = os.path.basename(self._hls_out_dir(hash_str, file_index))
+        return os.path.join(self.hls_dir, base + "_thumbs")
+
+    def thumbnail(self, hash_str: str, file_index: int, position: float = 0.0,
+                  width: int = THUMB_DEFAULT_WIDTH) -> bytes:
+        """One JPEG frame at ``position`` seconds, cached in memory and on disk.
+
+        The frame is produced by ffmpeg from the local partial file, so it
+        works while the torrent is still downloading as long as the bytes
+        around the seek point are on disk. The cache key includes the clamped
+        width and the requested position rounded to milliseconds; a cached
+        frame never changes, so it is served forever. Raises FileNotFoundError
+        when ffmpeg cannot produce a frame yet (the client retries), ValueError
+        for a negative/non-finite position.
+        """
+        path = self.file_path(hash_str, file_index)
+        try:
+            position = float(position)
+        except (TypeError, ValueError):
+            raise ValueError("invalid position") from None
+        if not math.isfinite(position) or position < 0:
+            raise ValueError("invalid position")
+        try:
+            width = int(width)
+        except (TypeError, ValueError):
+            width = THUMB_DEFAULT_WIDTH
+        width = max(THUMB_MIN_WIDTH, min(THUMB_MAX_WIDTH, width))
+        width -= width % 2  # yuvj420p needs even dimensions
+
+        # Never seek past the end: ffmpeg would exit 0 with no frame.
+        try:
+            duration = float(self.markers(hash_str, file_index).get("duration") or 0)
+        except (KeyError, IndexError, FileNotFoundError, OSError):
+            duration = 0.0
+        if duration > 0:
+            position = min(position, max(0.0, duration - 0.5))
+        position = round(position, 3)
+
+        key = (path, position, width)
+        cached = self._thumbs.get(key)
+        if cached is not None:
+            return cached
+
+        out_dir = self._thumb_dir(hash_str, file_index)
+        name = "t%09d_w%d.jpg" % (int(round(position * 1000)), width)
+        disk_path = os.path.join(out_dir, name)
+        try:
+            if os.path.getsize(disk_path) > 0:
+                with open(disk_path, "rb") as fh:
+                    data = fh.read()
+                if data.startswith(JPEG_MAGIC):
+                    self._cache_thumb(key, data)
+                    return data
+        except OSError:
+            pass
+
+        with self._lock:
+            lock = self._thumb_locks.get(key)
+            if lock is None:
+                lock = self._thumb_locks[key] = threading.Lock()
+        with lock:
+            # Another request may have produced it while this one waited.
+            cached = self._thumbs.get(key)
+            if cached is not None:
+                return cached
+            try:
+                if os.path.getsize(disk_path) > 0:
+                    with open(disk_path, "rb") as fh:
+                        data = fh.read()
+                    if data.startswith(JPEG_MAGIC):
+                        self._cache_thumb(key, data)
+                        return data
+            except OSError:
+                pass
+
+            cmd = [
+                "ffmpeg",
+                "-hide_banner",
+                "-loglevel", "error",
+                "-nostdin",
+                "-ss", "%.3f" % position,
+                "-i", path,
+                "-frames:v", "1",
+                "-vf", "scale=%d:-2" % width,
+                "-f", "image2",
+                "-c:v", "mjpeg",
+                "-q:v", "4",
+                "pipe:1",
+            ]
+            try:
+                proc = subprocess.run(
+                    cmd, capture_output=True, timeout=THUMB_TIMEOUT,
+                )
+            except (OSError, subprocess.SubprocessError) as exc:
+                log.debug("thumbnail ffmpeg failed for %s/%s: %s",
+                          hash_str, file_index, exc)
+                raise FileNotFoundError(name) from None
+            data = proc.stdout or b""
+            if proc.returncode != 0 or not data.startswith(JPEG_MAGIC):
+                log.debug("thumbnail unavailable for %s/%s at %.3fs (rc=%s)",
+                          hash_str, file_index, position, proc.returncode)
+                raise FileNotFoundError(name)
+
+            self._cache_thumb(key, data)
+            try:
+                os.makedirs(out_dir, exist_ok=True)
+                part = disk_path + ".part"
+                with open(part, "wb") as fh:
+                    fh.write(data)
+                os.replace(part, disk_path)
+            except OSError as exc:
+                log.debug("thumbnail cache write %s: %s", disk_path, exc)
+            return data
+
+    def _cache_thumb(self, key: tuple, data: bytes) -> None:
+        if len(self._thumbs) >= THUMB_CACHE_MAX:
+            self._thumbs.clear()
+        self._thumbs[key] = data
 
     def stop_hls(self, hash_str: str, file_index: int) -> None:
         """Kill the remuxer for one (torrent, file), if any."""

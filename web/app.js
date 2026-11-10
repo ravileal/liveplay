@@ -5,9 +5,7 @@
   'use strict';
 
   var POLL_MS = 1500;          // /api/torrents
-  var PIECES_MS = 2000;        // /api/torrents/{hash}/pieces
-  var CELL_COUNT = 200;        // mapa de peças
-  var RETRY_MS = 2000;         // retry do hls.js
+  var RETRY_MS = 2000;         // hls.js retry
   var MAX_RETRIES = 60;
   var MIN_VIDEO_BYTES = 5 * 1024 * 1024;
   var VIDEO_EXT = { mkv: 1, mp4: 1, avi: 1, webm: 1, ts: 1, m4v: 1 };
@@ -29,14 +27,10 @@
     player: $('player'),
     playerTitle: $('player-title'),
     playerClose: $('player-close'),
-    modeHls: $('mode-hls'),
-    modeDirect: $('mode-direct'),
     video: $('video'),
     hint: $('player-hint'),
     subsSelect: $('subs-select'),
-    retry: $('player-retry'),
-    bufferMap: $('buffer-map'),
-    bufferLabel: $('buffer-label')
+    retry: $('player-retry')
   };
 
   var state = {
@@ -44,22 +38,18 @@
     inflight: false,
     online: true,
     open: null,       // {hash, index, name}
-    mode: 'hls',
-    token: 0,         // invalida callbacks de reprodução antigos
+    fallback: false,  // true only while the direct stream replaced HLS
+    token: 0,         // invalidates callbacks from an older playback
     hls: null,
     retries: 0,
     retryTimer: null,
-    resumeAt: 0,      // posição a retomar depois de um retry fatal
-    subsChoice: null, // faixa escolhida à mão; sobrevive a SUBTITLE_TRACKS_UPDATED
-    piecesTimer: null,
-    cells: [],
+    resumeAt: 0,      // position to resume after a fatal retry
+    subsChoice: null, // track picked by hand; survives SUBTITLE_TRACKS_UPDATED
     hint: '',
     notice: ''
   };
 
-  var cards = {};     // hash -> refs do card
-
-  var hlsSupported = !!(window.Hls && typeof window.Hls.isSupported === 'function' && window.Hls.isSupported());
+  var cards = {};     // hash -> card refs
 
   /* ------------------------------------------------------------------ utils */
 
@@ -305,6 +295,7 @@
       summaryText: summaryText,
       body: body,
       rows: [],
+      files: [],
       filesKey: '',
       open: false
     };
@@ -347,6 +338,7 @@
     c.eta.textContent = fmtEta(t.eta);
 
     var files = Array.isArray(t.files) ? t.files : [];
+    c.files = files;
     c.summaryText.textContent = files.length
       ? 'arquivos (' + files.length + ')'
       : 'arquivos';
@@ -591,14 +583,6 @@
   function setNotice(msg) { state.notice = msg || ''; renderHint(); }
   function clearHint() { state.hint = ''; renderHint(); }
 
-  function setModeButtons() {
-    var hls = state.mode === 'hls';
-    dom.modeHls.classList.toggle('is-active', hls);
-    dom.modeDirect.classList.toggle('is-active', !hls);
-    dom.modeHls.setAttribute('aria-pressed', hls ? 'true' : 'false');
-    dom.modeDirect.setAttribute('aria-pressed', hls ? 'false' : 'true');
-  }
-
   function destroyHls() {
     if (state.hls) {
       try { state.hls.destroy(); } catch (e) { /* noop */ }
@@ -611,6 +595,56 @@
     state.retryTimer = null;
   }
 
+  /* ---------------------------------------------------------- public hook */
+
+  // window.LP is the small surface a second client script uses to drive the
+  // player. It is defined unconditionally at load, before init() runs.
+  var listeners = { open: [], close: [] };
+
+  function currentFile() {
+    if (!state.open) return null;
+    return { hash: state.open.hash, index: state.open.index, name: state.open.name };
+  }
+
+  function emit(event, payload) {
+    var list = listeners[event];
+    if (!list) return;
+    for (var i = 0; i < list.length; i++) {
+      try { list[i](payload); } catch (e) { /* a broken consumer must not kill playback */ }
+    }
+  }
+
+  function findFile(hash, index) {
+    var c = cards[hash];
+    if (!c || !c.files) return null;
+    for (var i = 0; i < c.files.length; i++) {
+      if (c.files[i] && String(c.files[i].index) === String(index)) return c.files[i];
+    }
+    return null;
+  }
+
+  function nextFile() {
+    if (!state.open) return null;
+    var c = cards[state.open.hash];
+    if (!c || !c.files || !c.files.length) return null;
+
+    var after = typeof state.open.index === 'number' ? state.open.index : -1;
+    var best = null;
+    for (var i = 0; i < c.files.length; i++) {
+      var f = c.files[i];
+      if (!f || typeof f.index !== 'number') continue;
+      if (f.index <= after) continue;
+      if (!isVideoFile(f)) continue;
+      if (!best || f.index < best.index) best = f;
+    }
+    if (!best) return null;
+    return {
+      hash: state.open.hash,
+      index: best.index,
+      name: String(best.name || ('arquivo ' + best.index))
+    };
+  }
+
   function openPlayer(hash, file, name) {
     state.open = { hash: hash, index: file.index, name: name };
     state.notice = '';
@@ -619,37 +653,33 @@
     dom.playerTitle.textContent = name;
     dom.playerTitle.title = name;
     dom.player.hidden = false;
+    document.body.classList.add('pl-open');
 
-    state.mode = hlsSupported ? 'hls' : 'direct';
-    setModeButtons();
-    if (!hlsSupported) {
-      setNotice('HLS não é suportado neste navegador — usando o modo direto.');
-    }
+    emit('open', currentFile());
 
-    startBufferMap(true);
     loadPlayer();
-
-    if (dom.player.scrollIntoView) {
-      try { dom.player.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { /* noop */ }
-    }
   }
 
   function closePlayer() {
+    var was = currentFile();
+
     state.token++;
     state.open = null;
     clearRetryTimer();
     destroyHls();
-    stopBufferMap();
     clearHint();
     state.notice = '';
     state.hint = '';
+    state.fallback = false;
     try { dom.video.pause(); } catch (e) { /* noop */ }
     dom.video.removeAttribute('src');
     try { dom.video.load(); } catch (e) { /* noop */ }
     dom.player.hidden = true;
+    document.body.classList.remove('pl-open');
     dom.playerTitle.textContent = '—';
-    dom.bufferLabel.textContent = '';
     resetSubtitleSelect();
+
+    if (was) emit('close', was);
   }
 
   function resetSubtitleSelect() {
@@ -751,24 +781,22 @@
     state.retries = 0;
     state.resumeAt = 0;
     state.subsChoice = null;
+    state.fallback = false;
 
     try { dom.video.pause(); } catch (e) { /* noop */ }
     dom.video.removeAttribute('src');
     try { dom.video.load(); } catch (e) { /* noop */ }
 
-    if (state.mode === 'hls' && hlsSupported) {
-      startHls(token);
-    } else {
-      startDirect(token);
-    }
+    // HLS is the only playback mode; startHls degrades to the direct stream
+    // by itself when the browser cannot play HLS at all.
+    startHls(token);
   }
 
   function startHls(token) {
     var Hls = window.Hls;
     if (!Hls || typeof Hls.isSupported !== 'function' || !Hls.isSupported()) {
-      state.mode = 'direct';
-      setModeButtons();
-      setNotice('HLS não é suportado neste navegador — usando o modo direto.');
+      state.fallback = true;
+      setNotice('HLS não é suportado neste navegador — usando o fluxo direto.');
       startDirect(token);
       return;
     }
@@ -851,6 +879,7 @@
 
   function startDirect(token) {
     if (token !== state.token || !state.open) return;
+    state.fallback = true;
     resetSubtitleSelect();
     dom.video.src = '/stream/' + hashUrl(state.open.hash) + '/' + state.open.index;
     try { dom.video.load(); } catch (e) { /* noop */ }
@@ -863,7 +892,7 @@
 
   function onBuffering() {
     if (!state.open) return;
-    if (state.mode !== 'direct') return;
+    if (!state.fallback) return;   // HLS reports buffering through its retry hints
     setHint(BUFFERING);
   }
 
@@ -872,112 +901,10 @@
     clearHint();
   }
 
-  /* -------------------------------------------------------- mapa de peças */
-
-  function buildCells() {
-    dom.bufferMap.textContent = '';
-    state.cells = [];
-    for (var i = 0; i < CELL_COUNT; i++) {
-      var cell = el('div', 'cell');
-      dom.bufferMap.appendChild(cell);
-      state.cells.push(cell);
-    }
-  }
-
-  function startBufferMap(rebuild) {
-    stopBufferMap();
-    if (!state.open) return;
-    if (rebuild || state.cells.length !== CELL_COUNT) buildCells();
-    fetchPieces();
-    state.piecesTimer = window.setInterval(fetchPieces, PIECES_MS);
-  }
-
-  function stopBufferMap() {
-    if (state.piecesTimer) window.clearInterval(state.piecesTimer);
-    state.piecesTimer = null;
-  }
-
-  function decodeBitfield(b64, pieceCount) {
-    var bits = new Uint8Array(pieceCount);
-    if (!b64 || typeof atob !== 'function') return bits;
-    var bin;
-    try { bin = atob(b64); } catch (e) { return bits; }
-    for (var i = 0; i < pieceCount; i++) {
-      var byteIndex = i >> 3;
-      if (byteIndex >= bin.length) break;
-      var byte = bin.charCodeAt(byteIndex);
-      bits[i] = (byte >> (7 - (i & 7))) & 1;
-    }
-    return bits;
-  }
-
-  function fetchPieces() {
-    if (!state.open) return;
-    var hash = state.open.hash;
-    fetch('/api/torrents/' + hashUrl(hash) + '/pieces', {
-      cache: 'no-store',
-      headers: { Accept: 'application/json' }
-    })
-      .then(function (res) {
-        if (!res.ok) throw new Error('status ' + res.status);
-        return res.json();
-      })
-      .then(function (data) {
-        if (!state.open || state.open.hash !== hash) return;
-        var count = data && typeof data.pieceCount === 'number' ? data.pieceCount : 0;
-        if (count <= 0) return;
-        paintPieces(decodeBitfield(data.bitfield, count), count);
-      })
-      .catch(function () { /* mapa é acessório: falha silenciosa */ });
-  }
-
-  function paintPieces(bits, pieceCount) {
-    var cells = state.cells;
-    var n = cells.length;
-    var done = 0;
-
-    for (var i = 0; i < pieceCount; i++) if (bits[i]) done++;
-
-    for (var c = 0; c < n; c++) {
-      var start = Math.floor((c * pieceCount) / n);
-      var end = Math.floor(((c + 1) * pieceCount) / n);
-      var full = false;
-      if (start < pieceCount) {
-        if (end <= start) end = start + 1;
-        full = true;
-        for (var p = start; p < end; p++) {
-          if (!bits[p]) { full = false; break; }
-        }
-      }
-      var cell = cells[c];
-      if (cell.classList.contains('on') !== full) cell.classList.toggle('on', full);
-    }
-
-    dom.bufferLabel.textContent = done + ' de ' + pieceCount + ' peças';
-  }
-
   /* --------------------------------------------------------------- boot */
 
   function init() {
-    if (!hlsSupported) {
-      dom.modeHls.disabled = true;
-      dom.modeHls.title = 'HLS indisponível neste navegador';
-    }
-
     dom.form.addEventListener('submit', onSubmit);
-
-    dom.modeHls.addEventListener('click', function () {
-      if (!hlsSupported) return;
-      state.mode = 'hls';
-      setModeButtons();
-      loadPlayer();
-    });
-
-    dom.modeDirect.addEventListener('click', function () {
-      state.mode = 'direct';
-      setModeButtons();
-      loadPlayer();
-    });
 
     dom.retry.addEventListener('click', function () {
       if (!state.open) return;
@@ -996,7 +923,7 @@
         state.hls.subtitleDisplay = n >= 0;
         return;
       }
-      if (state.mode === 'direct') {
+      if (state.fallback) {
         try { applyNativeSubtitleTrack(n); } catch (e) { /* noop */ }
       }
     });
@@ -1007,22 +934,43 @@
     dom.video.addEventListener('canplay', onPlayable);
     dom.video.addEventListener('error', function () {
       if (!state.open) return;
-      if (state.mode === 'direct') setHint(BUFFERING);
+      if (state.fallback) setHint(BUFFERING);
     });
 
-    setModeButtons();
     startPolling();
 
     document.addEventListener('visibilitychange', function () {
-      if (document.hidden) {
-        stopPolling();
-        stopBufferMap();
-      } else {
-        startPolling();
-        if (state.open) startBufferMap(false);
-      }
+      if (document.hidden) stopPolling();
+      else startPolling();
     });
   }
+
+  /* The hook lives on the window for the whole page life, whatever the DOM
+     state is: a missing element never prevents it from being defined. */
+  window.LP = {
+    current: function () { return currentFile(); },
+    next: function () { return nextFile(); },
+    open: function (hash, index, name) {
+      if (!hash) return;
+      var idx = parseInt(index, 10);
+      if (!isNaN(idx)) index = idx;
+      var file = findFile(hash, index);
+      var label = name || (file && file.name) || ('arquivo ' + index);
+      if (!file) file = { index: index, name: label };
+      openPlayer(hash, file, String(label));
+    },
+    close: function () {
+      if (state.open) closePlayer();
+    },
+    on: function (event, cb) {
+      if (typeof cb !== 'function' || !listeners[event]) return function () {};
+      listeners[event].push(cb);
+      return function () {
+        var i = listeners[event].indexOf(cb);
+        if (i >= 0) listeners[event].splice(i, 1);
+      };
+    }
+  };
 
   init();
 })();

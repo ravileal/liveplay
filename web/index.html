@@ -8,6 +8,7 @@
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/static/style.css">
 <link rel="stylesheet" href="/static/player.css">
+<link rel="stylesheet" href="/static/seek-extras.css">
 </head>
 <body>
 <div class="wrap">
@@ -55,23 +56,13 @@
         </button>
       </header>
 
-      <div class="pl-center">
+      <div id="pl-center" class="pl-center">
         <button id="pl-big-play" class="pl-big-play" type="button" aria-label="Reproduzir">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z" fill="currentColor" stroke="none"/></svg>
         </button>
       </div>
 
       <footer class="pl-bottom">
-
-        <div class="pl-buffer">
-          <div class="buffer">
-            <div class="buffer-head">
-              <span class="buffer-title">cache</span>
-              <span id="buffer-label" class="muted small"></span>
-            </div>
-            <div id="buffer-map" class="buffer-map" aria-hidden="true"></div>
-          </div>
-        </div>
 
         <div id="pl-seek" class="pl-seek" role="slider" tabindex="0"
              aria-label="Progresso" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
@@ -100,14 +91,17 @@
 
           <span class="pl-spacer"></span>
 
-          <div class="pl-group">
-            <label class="pl-label" for="subs-select">Legenda</label>
-            <select id="subs-select" class="subs-select" hidden></select>
-          </div>
-
-          <div class="modes" role="group" aria-label="Modo de reprodução">
-            <button id="mode-hls" class="btn tab is-active" type="button" aria-pressed="true">HLS</button>
-            <button id="mode-direct" class="btn tab" type="button" aria-pressed="false">Direto</button>
+          <div id="pl-subs" class="pl-subs" hidden>
+            <span class="pl-label">Legenda</span>
+            <select id="subs-select" class="subs-select" tabindex="-1" aria-hidden="true" hidden></select>
+            <div class="pl-menu-wrap">
+              <button id="subs-toggle" class="pl-menu-btn" type="button"
+                      aria-haspopup="listbox" aria-expanded="false" aria-controls="subs-menu">
+                <span id="subs-current" class="pl-menu-btn-text">Legendas</span>
+                <svg class="pl-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+              </button>
+              <ul id="subs-menu" class="pl-menu" role="listbox" aria-label="Faixas de legenda" hidden></ul>
+            </div>
           </div>
         </div>
 
@@ -125,5 +119,6 @@
 <script src="/static/hls.min.js"></script>
 <script src="/static/player-ui.js"></script>
 <script src="/static/app.js"></script>
+<script src="/static/seek-extras.js"></script>
 </body>
 </html>

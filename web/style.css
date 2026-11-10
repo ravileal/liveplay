@@ -469,12 +469,6 @@ body {
   padding: 14px;
 }
 
-.modes {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-
 .player-tools {
   display: flex;
   gap: 8px;
@@ -493,15 +487,6 @@ body {
   max-width: 260px;
 }
 
-#video {
-  display: block;
-  width: 100%;
-  max-height: 58vh;
-  background: #000;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-}
-
 .hint {
   margin: 10px 0 0;
   padding: 9px 11px;
@@ -518,54 +503,13 @@ body {
   gap: 8px;
 }
 
-/* ---------------------------------------------------------- mapa de peças */
-
-.buffer {
-  margin-top: 16px;
-  border-top: 1px solid var(--line);
-  padding-top: 12px;
-}
-
-.buffer-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 8px;
-}
-
-.buffer-title {
-  font-size: 0.78rem;
-  color: var(--muted);
-}
-
-.buffer-map {
-  display: grid;
-  grid-template-columns: repeat(10, minmax(0, 1fr));
-  gap: 3px;
-}
-
-.cell {
-  height: 9px;
-  background: #2a3036;
-  border-radius: 2px;
-  transition: background-color 0.2s ease;
-}
-
-.cell.on {
-  background: var(--ok);
-}
-
 /* ------------------------------------------------------------------ responsivo */
 
 @media (min-width: 560px) {
   .wrap { padding: 24px 20px 64px; }
   .header h1 { font-size: 1.75rem; }
   .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .buffer-map { grid-template-columns: repeat(20, minmax(0, 1fr)); }
-  .cell { height: 11px; }
   .card { padding: 18px; }
-  #video { max-height: 62vh; }
 }
 
 @media (max-width: 380px) {
