@@ -947,6 +947,11 @@
      dentro do palco, sobre o vídeo e abaixo do HUD. */
 
   var captionEl = null;      // layer único, criado na primeira abertura
+  var captionFontSaved = null; // maior fonte usada (o guarda do botao central encolhe)
+  // clamp() acompanha a altura da tela: ~20 px no celular em retrato, ~26 px
+  // numa TV 1080p. O px de cima e' o piso de quem nao tem clamp(), e a constante
+  // e' o que o guarda de colisao restaura depois de encolher.
+  var CAPTION_FONT = 'clamp(17px, 2.4vh, 34px)';
   var captionKey = '';       // texto já pintado, para pular quadros iguais
   var SUBS_TICK_MS = 250;    // relógio da legenda enquanto o vídeo toca
 
@@ -989,7 +994,7 @@
     s.wordWrap = 'break-word';
     // clamp() acompanha a altura da tela: ~20 px no celular em retrato, ~26 px
     // numa TV 1080p. O px de cima é o que sobra para quem não tem clamp().
-    s.fontSize = 'clamp(17px, 2.4vh, 34px)';
+    s.fontSize = CAPTION_FONT;
     if (!s.fontSize) s.fontSize = '20px';
     s.textShadow = '0 0 3px #000, 0 0 7px rgba(0, 0, 0, 0.85), ' +
       '2px 2px 3px #000, -2px 2px 3px #000, 2px -2px 3px #000, -2px -2px 3px #000';
@@ -1116,6 +1121,44 @@
       layer.style.bottom = 'calc(env(safe-area-inset-bottom, 0px) + 96px)';
     }
     layer.style.maxWidth = maxWidth;
+
+    // O botão central (que fica visível com o vídeo pausado) e a legenda dividem
+    // a tela. A legenda já está no ponto mais baixo; se ainda assim encostar no
+    // botão, ela encolhe até caber no espaço que sobra abaixo dele — sobrepor o
+    // play nunca é aceitável.
+    try {
+      var big = dom.player.querySelector('.pl-big-play');
+      var bigBox = big && big.getBoundingClientRect ? big.getBoundingClientRect() : null;
+      var bigOn = bigBox && bigBox.width > 0 &&
+        parseFloat(window.getComputedStyle(big).opacity) > 0.05;
+      if (bigOn && sr) {
+        var room = Math.round((sr.bottom - bottom) - bigBox.bottom - 8);
+        var capH = Math.round(layer.getBoundingClientRect().height);
+        if (room > 0 && capH > room) {
+          var cur = parseFloat(window.getComputedStyle(layer).fontSize) || 20;
+          var next = Math.max(13, Math.floor(cur * (room / capH)));
+          if (next < cur) {
+            captionFontSaved = cur;                 // tamanho natural, para voltar
+            layer.style.fontSize = next + 'px';
+          }
+          // Ultimo recurso: se nem a 13 px couber, a camada para no limite do
+          // botao — a legenda pode perder a ultima linha, nunca cobrir o play.
+          var h2 = Math.round(layer.getBoundingClientRect().height);
+          layer.style.maxHeight = h2 > room ? room + 'px' : '';
+          layer.style.overflow = h2 > room ? 'hidden' : '';
+        } else if (captionFontSaved !== null) {
+          layer.style.fontSize = CAPTION_FONT;      // sem colisão: tamanho natural
+          layer.style.maxHeight = '';
+          layer.style.overflow = '';
+          captionFontSaved = null;
+        }
+      } else if (captionFontSaved !== null) {
+        layer.style.fontSize = CAPTION_FONT;
+        layer.style.maxHeight = '';
+        layer.style.overflow = '';
+        captionFontSaved = null;
+      }
+    } catch (e) { /* noop */ }
   }
 
   /* O hls.js marca a rendition padrão como 'showing' e o navegador desenha a

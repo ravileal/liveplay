@@ -213,8 +213,9 @@ video::-webkit-media-text-track-container {
   height: 116px;
   border: 0;
   border-radius: 50%;
-  background: rgba(10, 12, 14, 0.55);
-  backdrop-filter: blur(6px);
+  /* Sem backdrop-filter: sobre um <video> pausado ele pinta blocos pretos no
+     lugar do desfoque. O fundo solido da' o mesmo contraste sem artefato. */
+  background: rgba(8, 10, 12, 0.66);
   color: #fff;
   cursor: pointer;
   pointer-events: auto;
@@ -261,7 +262,7 @@ video::-webkit-media-text-track-container {
    the text is already in the accessibility tree. */
 .pl-toast {
   position: absolute;
-  left: 50%;
+  left: 5%;
   top: 50%;
   z-index: 4;
   padding: 10px 18px;
@@ -279,13 +280,25 @@ video::-webkit-media-text-track-container {
   white-space: nowrap;
   pointer-events: none;
   opacity: 0;
-  transform: translate(-50%, -50%) scale(0.94);
+  transform: translate(-14px, -50%) scale(0.94);
   transition: opacity 160ms ease, transform 160ms ease;
 }
 
 .pl-toast.is-on {
   opacity: 1;
-  transform: translate(-50%, -50%) scale(1);
+  transform: translate(0, -50%) scale(1);
+}
+
+/* Retroceder fica a' esquerda, avancar a' direita: o aviso nasce do lado do
+   gesto, como no player de TV, em vez de aparecer no meio do quadro. */
+.pl-toast.is-right {
+  left: auto;
+  right: 5%;
+  transform: translate(14px, -50%) scale(0.94);
+}
+
+.pl-toast.is-right.is-on {
+  transform: translate(0, -50%) scale(1);
 }
 
 /* ---------------------------------------------------------------- bottom bar */
@@ -539,7 +552,6 @@ video::-webkit-media-text-track-container {
   background: rgba(255, 255, 255, 0.1);
   color: rgba(255, 255, 255, 0.92);
   font-size: 15px;
-  backdrop-filter: blur(4px);
 }
 
 .pl-actions { display: flex; gap: 10px; }

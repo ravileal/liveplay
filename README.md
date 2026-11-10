@@ -151,8 +151,10 @@ de progresso com trecho já baixado, tempos e botões redondos de −10 s / play
   HUD à mostra, um segundo toque na mesma janela de 2 s a esconde, um **botão central de play/pause fica
   visível mesmo com o resto da HUD oculta quando o vídeo está pausado** (e não captura o toque: quem manda
   no gesto é a máquina de toque),
-  **duplo toque no meio mostra a HUD**, **duplo toque nas laterais retrocede/avança 10 s** com um
-  aviso curto dos segundos, e o **swipe para cima com a HUD oculta só traz a HUD** — a faixa de secções
+  **duplo toque no meio mostra a HUD**, **duplo toque nas laterais retrocede/avança 10 s** — o par vale
+  para toques com até **0,5 s** entre eles e, quando o primeiro toque já alternou o vídeo, essa alternância é
+  desfeita, então um duplo toque lento busca sem deixar o filme pausado —, com um aviso curto dos segundos
+  **do lado do gesto** (retroceder à esquerda, avançar à direita), e o **swipe para cima com a HUD oculta só traz a HUD** — a faixa de secções
   abre no swipe seguinte, com a HUD já visível; em tela cheia — paisagem inclusive — a HUD encolhe para
   botões de 38 px
   (~29% da altura da tela), safe-area de notch/home indicator,
@@ -163,6 +165,12 @@ de progresso com trecho já baixado, tempos e botões redondos de −10 s / play
   contexto ao segurar um controle — no player e na tela inicial.
 - **HLS é o único modo**: o seletor HLS/Direto saiu da interface. O caminho direto continua existindo
   apenas como fallback interno, sem botão, para quando `window.Hls` não estiver disponível.
+- **A legenda nunca cobre o botão central**: o botão fica na tela com o vídeo pausado, e a legenda mora
+  embaixo; se um bloco muito alto fosse encostar nele, a fonte encolhe (até 13 px) e, no limite, a camada
+  para na borda do botão (medido: 10 linhas viram 13 px e caem de y 232 a 384, com o botão em 166-224).
+- **Nenhum `backdrop-filter` sobre o vídeo**: desfoque de fundo sobre um `<video>` pausado faz o Chromium
+  pintar blocos pretos no lugar do desfoque. Botão central, pills e faixa de capítulos usam fundo
+  translúcido sólido.
 - **Legenda acompanha a HUD**: com a HUD oculta (o estado normal enquanto o filme corre) ela desce até
   **6 px** da borda inferior; quando a HUD entra, ela sobe para a folga acima da barra, com transição de
   180 ms — sem pular de um lugar para o outro.

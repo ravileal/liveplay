@@ -966,6 +966,7 @@
     cancelPendingTap();
     lastTapAt = 0;
     lastTapWasHidden = false;
+    lastSingleAt = 0;
     revealMuteUntil = 0;
     hideVolPop();
     writeVolume();
@@ -1348,6 +1349,8 @@
     if (!n) { hideSeekToast(); return; }
     var text = seconds < 0 ? '\u00ab ' + n + ' s' : n + ' s \u00bb';
     if (toastEl.textContent !== text) toastEl.textContent = text;
+    // O aviso nasce do lado do gesto: retroceder a' esquerda, avancar a' direita.
+    toastEl.classList.toggle('is-right', !(seconds < 0));
     toastEl.classList.add('is-on');
     if (toastTimer) window.clearTimeout(toastTimer);
     toastTimer = window.setTimeout(function () {
@@ -1433,7 +1436,7 @@
   var TAP_GUARD_MS = 500;    // one finger, one action: pointerup + click
   var TAP_SLOP = 12;         // a wobble, not a drag
   var TAP_WAIT_MS = 300;     // a lone tap waits this long for a partner
-  var DOUBLE_TAP_MS = 340;   // two releases inside this window are one gesture
+  var DOUBLE_TAP_MS = 520;   // two releases inside this window are one gesture
   var REVEAL_MUTE_MS = 700;  // the tap's own play/pause must not flash the chrome
   var REVEAL_TAP_MS = 2000;   // a second tap this soon after a hidden-chrome tap
                              // brings the chrome back (it also covers the lone
@@ -1441,6 +1444,7 @@
   var BOTTOM_BAND = 0.35;    // lowest 35 % of the stage: reveal, never play/pause
   var TOP_BAND = 0.20;       // ... and the top 20 %: the title band, also a reveal strip
 
+  var lastSingleAt = 0;      // when the lone-tap job last ran (for a late pair)
   var tapWasHidden = false;  // chrome state when the finger went down
   var tapOnChrome = false;   // the press landed on the bar surface
   var tapDownX = 0;
@@ -1541,6 +1545,13 @@
     showControls();
   }
 
+  /* Cancels the toggle the lone tap already performed, so the second tap of a
+     late pair seeks without leaving the film paused. */
+  function undoSingle() {
+    lastSingleAt = 0;
+    toggle();
+  }
+
   function cancelPendingTap() {
     if (!pendingTap) return;
     if (pendingTap.timer) window.clearTimeout(pendingTap.timer);
@@ -1595,6 +1606,16 @@
        only reveals. */
     var pair = !!pendingTap && gap >= 0 && gap <= DOUBLE_TAP_MS;
 
+    /* Um duplo toque de celular de verdade cai entre 250 e 500 ms, mas o toque
+       solitario age em 300 ms (latencia que o usuario nao aceita perder). Quando
+       o segundo toque chega DEPOIS disso, o primeiro ja' alternou o video: o par
+       continua valendo e o toggle e' desfeito, senao um duplo toque lento viraria
+       play/pause + seek. */
+    // A janela conta do PRIMEIRO toque (gap), nao do momento em que o toque
+    // solitario agiu: senao o par se esticaria por 300 + 520 ms.
+    var late = !pair && lastSingleAt > 0 && gap >= 0 && gap <= DOUBLE_TAP_MS;
+    if (late) pair = true;
+
     /* The gesture the viewer actually makes on a hidden chrome: tap, see the
        film stop or start, tap again because the HUD never came back. The lone
        tap has already run by then (it fires at TAP_WAIT_MS, before this
@@ -1614,7 +1635,10 @@
       // jumping it as well would be two jobs from one finger.
       if (!pair) return;
       var dir = tapThird(x);
+      // Um par LONGO so' vale se ele busca: no meio, o toggle do primeiro toque
+      // fica como esta' (o segundo toque so' traz a HUD, sem dar play de novo).
       if (!dir) return;                       // middle third: reveal only
+      if (late) undoSingle();
       nudge(dir * SEEK_STEP);
       showSeekToast(dir * SEEK_STEP);
       return;
@@ -1640,6 +1664,7 @@
       showControls();                         // a double tap always reveals
       var third = tapThird(x);
       if (!third) return;                     // middle third: reveal only
+      if (late) undoSingle();                 // ... e desfaz o toggle do 1o toque
       nudge(third * SEEK_STEP);
       showSeekToast(third * SEEK_STEP);
       return;
@@ -1651,6 +1676,7 @@
     pendingTap = {
       timer: window.setTimeout(function () {
         pendingTap = null;
+        lastSingleAt = Date.now();
         singleTap(wasHidden);
       }, TAP_WAIT_MS)
     };
