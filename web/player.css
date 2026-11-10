@@ -262,7 +262,7 @@ video::-webkit-media-text-track-container {
    the text is already in the accessibility tree. */
 .pl-toast {
   position: absolute;
-  left: 5%;
+  left: 22%;
   top: 50%;
   z-index: 4;
   padding: 10px 18px;
@@ -293,7 +293,7 @@ video::-webkit-media-text-track-container {
    gesto, como no player de TV, em vez de aparecer no meio do quadro. */
 .pl-toast.is-right {
   left: auto;
-  right: 5%;
+  right: 22%;
   transform: translate(14px, -50%) scale(0.94);
 }
 

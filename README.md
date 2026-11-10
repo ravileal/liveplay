@@ -154,7 +154,7 @@ de progresso com trecho já baixado, tempos e botões redondos de −10 s / play
   **duplo toque no meio mostra a HUD**, **duplo toque nas laterais retrocede/avança 10 s** — o par vale
   para toques com até **0,5 s** entre eles e, quando o primeiro toque já alternou o vídeo, essa alternância é
   desfeita, então um duplo toque lento busca sem deixar o filme pausado —, com um aviso curto dos segundos
-  **do lado do gesto** (retroceder à esquerda, avançar à direita), e o **swipe para cima com a HUD oculta só traz a HUD** — a faixa de secções
+  **do lado do gesto** (retroceder à esquerda, avançar à direita, ambos deslocados para perto do centro), e o **swipe para cima com a HUD oculta só traz a HUD** — a faixa de secções
   abre no swipe seguinte, com a HUD já visível; em tela cheia — paisagem inclusive — a HUD encolhe para
   botões de 38 px
   (~29% da altura da tela), safe-area de notch/home indicator,
@@ -193,7 +193,10 @@ de progresso com trecho já baixado, tempos e botões redondos de −10 s / play
   marca estiver a menos de 2,5 s, e nunca voltam para a marca em que o playhead já está.
 - **Faixa de capítulos (estilo Plex)**: seta ↓ com o foco na linha de baixo, ou scroll para baixo, abre uma
   faixa sobreposta à HUD, estilo Plex (a barra fica atrás, coberta), com miniatura + tempo + nome de
-  cada seção; escolher pula para ela. Fecha com ↑, Esc, scroll para cima ou clique no vídeo.
+  cada seção; **um clique** na miniatura já fecha a faixa e pula para a seção, e o salto sai do carimbo de
+  tempo daquele cartão (nunca do índice da lista, que muda quando a lista é filtrada ou reordenada). Fecha
+  com ↑, Esc, scroll para cima ou clique no vídeo. Um capítulo que começa em 0:00 é o próprio início do
+  episódio e não entra na faixa — não é uma seção para onde pular.
 - **Pular abertura / Próximo episódio**: derivados dos capítulos nomeados, e só quando o capítulo também
   parece com um: no máximo **15% da duração** do episódio e na metade certa do filme — abertura na
   primeira metade (`Opening`, `OP1`, `Intro`), encerramento na segunda (`Ending`, `Credits`, `ED`,

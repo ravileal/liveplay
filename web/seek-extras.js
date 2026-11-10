@@ -618,6 +618,9 @@
         var ch = list[i] || {};
         var start = Number(ch.start);
         if (!isFinite(start) || start < 0) continue;
+        // Um capitulo que comeca no zero e' o proprio inicio do episodio: nao e'
+        // uma secao para onde pular, entao nao entra na lista.
+        if (start < 1) continue;
         out.chapters.push({ start: start, title: String(ch.title || '') });
       }
     }
@@ -1505,6 +1508,11 @@
     if (evt && evt.stopPropagation) evt.stopPropagation();
     var card = evt && evt.currentTarget;
     if (!card) return;
+    // O salto sai do CARIMBO do proprio cartao, nao do indice: se a lista for
+    // reordenada ou refiltrada entre a montagem e o clique, o indice aponta
+    // para outra secao e o usuario cai num tempo que nao pediu.
+    var start = Number(card.getAttribute('data-start'));
+    if (isFinite(start) && start >= 0) { jumpToTime(start); return; }
     var idx = Number(card.getAttribute('data-index'));
     if (isFinite(idx)) jumpToChapter(idx);
   }
@@ -1595,18 +1603,23 @@
     }
   }
 
-  function jumpToChapter(index) {
-    var m = state.markers;
-    if (!m || !m.chapters || !m.chapters[index] || !video) { closeStrip(true); return; }
-    var t = m.chapters[index].start;
+  /* Um clique no cartao basta: fecha a faixa e posiciona o playhead. */
+  function jumpToTime(start) {
+    if (!video) { closeStrip(true); return; }
+    var t = Number(start);
+    if (!isFinite(t) || t < 0) { closeStrip(true); return; }
     var total = totalDuration();
     if (total > 0) t = Math.min(t, Math.max(0, total - 0.5));
     closeStrip(true);
     try {
       video.currentTime = t;
-    } catch (e) { return; }
-    // No preview card: the rail just closed and the playhead jumped. The
-    // 'seeking' event above no longer flashes it either.
+    } catch (e) { /* noop */ }
+  }
+
+  function jumpToChapter(index) {
+    var m = state.markers;
+    if (!m || !m.chapters || !m.chapters[index]) { closeStrip(true); return; }
+    jumpToTime(m.chapters[index].start);
   }
 
   function closeStrip(restoreFocus, instant) {
@@ -1966,6 +1979,15 @@
     // Capture phase: the finger that swiped must not also count as the click
     // on the video that toggles playback.
     stage.addEventListener('click', onSwipeClick, true);
+    // Um toque na faixa e' do cartao, nunca do video: sem isso o mesmo clique
+    // chega na maquina de toque do player e alterna play/pause depois do salto.
+    stage.addEventListener('pointerdown', function (evt) {
+      if (!state.strip) return;
+      var node = evt && evt.target;
+      if (node && state.strip.contains && state.strip.contains(node)) {
+        evt.stopPropagation();
+      }
+    }, true);
   }
 
   function bindTouchSwipe() {
