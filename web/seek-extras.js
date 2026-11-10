@@ -23,6 +23,9 @@
   var SNAP_KEY_S = 2.5;          // ±10 s steps only snap when the mark is right there
   var SNAP_KEY_MS = 450;         // how long after a key/button press a seek counts as one
   var STRIP_REOPEN_MS = 400;     // wheel momentum must not reopen the strip
+  var STRIP_EXIT_MS = 140;       // matches the CSS closing transition
+  var STRIP_STAGGER_MS = 34;     // per-card entrance delay...
+  var STRIP_STAGGER_MAX = 7;     // ...capped at seven steps (~240 ms)
   var STRIP_THUMB_BATCH = 2;     // thumbnails started per tick
   var STRIP_THUMB_GAP_MS = 90;
   var SWIPE_MIN_PX = 50;         // vertical travel that counts as a swipe
@@ -39,6 +42,7 @@
   var RING_RADIUS = 54;          // circle r in the 120x120 viewBox
   var RING_CIRC = 2 * Math.PI * RING_RADIUS;
   var RING_MIN_S = 0.5;          // playhead range that makes a seek "loaded"
+  var RING_DONE = 0.999;         // torrent percent that counts as finished
   var RING_FADE_MS = 240;        // matches the CSS opacity transition
   var NEXT_TEXT = 'Próximo episódio';
 
@@ -56,6 +60,14 @@
 
   function removeNode(node) {
     if (node && node.parentNode) node.parentNode.removeChild(node);
+  }
+
+  /* Reading a layout property flushes style and layout synchronously, which
+     is what lets a freshly inserted node settle in its pre-animation state
+     before the class that starts the transition is dropped. */
+  function readLayout(node) {
+    if (!node) return 0;
+    return node.offsetWidth || node.offsetHeight || 0;
   }
 
   function fmt(seconds) {
@@ -135,6 +147,9 @@
     stripThumbTimer: null,
     stripOpener: null,
     stripClosedAt: 0,
+    stripClosing: null,       // node fading out; a re-open cancels its hide
+    stripClosingCards: null,
+    stripCloseTimer: null,
     swipeId: null,            // identifier of the finger we are tracking
     swipeArmed: false,        // this touch started somewhere we may use
     swipeLive: false,         // recognised: a swipe, not a tap or a drag
@@ -423,7 +438,7 @@
     var prev = state.file ? (state.file.hash + ':' + state.file.index) : '';
     if (key === prev) return;
 
-    closeStrip(false);
+    closeStrip(false, true);
     hidePreview();
     hideNext();
     hideSkipIntro();
@@ -471,7 +486,8 @@
   }
 
   function handleClose() {
-    if (!state.open && !state.ring && !state.preview && !state.pills && !state.strip) {
+    if (!state.open && !state.ring && !state.preview && !state.pills &&
+        !state.strip && !state.stripClosing) {
       return;
     }
     state.open = false;
@@ -508,7 +524,7 @@
       window.clearTimeout(state.resolveTimer);
       state.resolveTimer = null;
     }
-    closeStrip(false);
+    closeStrip(false, true);
     hidePreview();
     removeTicks();
 
@@ -589,7 +605,7 @@
     state.markers = data;
     state.snapTo = null;
     if (data && data.duration > 0) publishDuration(data.duration, state.markersKey);
-    if (state.strip) closeStrip(false);
+    if (state.strip) closeStrip(false, true);
     drawTicks();
     updateSkipIntro();
     updateNext();
@@ -722,13 +738,15 @@
 
   function renderRing() {
     if (!state.ring) return;
-    if (!state.open || state.percent === null) {
+    if (!state.open) {
       hideRing();
       return;
     }
     // The ring means "carregando", never "baixando". A torrent at 40% that is
     // feeding the picture smoothly has nothing to report, so it fades out and
-    // the next poll finds it already gone.
+    // the next poll finds it already gone. Before the first poll lands there
+    // is no percentage to draw, but a real wait still shows the track: the
+    // buffer test decides on its own (see torrentPending).
     if (!ringLoading()) {
       fadeRing();
       return;
@@ -760,29 +778,48 @@
 
        - waiting/stalled fired and playing has not resumed (a real stall)
        - a seek whose target range is not in the buffer yet
-       - the video is paused on a spot that has no data in hand
+       - the video is paused on a spot the torrent still owes us
        - no decoded frame at the playhead (before the first frame)
 
      Smooth playback hides it at any torrent percent. Pausing is not a loading
-     state by itself: a paused playhead that already holds the next
-     RING_MIN_S seconds is ready to play, so the ring fades out and the next
-     poll finds nothing to bring back. */
+     state by itself: while paused only a torrent with bytes still outstanding
+     can make the ring appear. A stall is a different animal and always shows,
+     whatever the torrent says. */
   function ringLoading() {
     if (!video) return false;
     if (state.buffering) return true;
     if (video.ended) return false;
-    if (state.seeking && forwardBuffer() < RING_MIN_S) return true;
-    if (video.paused && pausedNeedsData()) return true;
+    if (state.seeking && seekingNeedsData()) return true;
+    if (video.paused) return pausedNeedsData();
     var rs = Number(video.readyState);
     if (!isFinite(rs) || rs < 2) return true;   // HAVE_METADATA: no frame yet
     return false;
   }
 
-  /* Paused: the ring is only honest where the playhead has nothing to show.
-     Both tests reuse the thresholds of the playing branch, so a pause and a
-     seek into the same spot agree. There is nothing left to download at the
-     end of the media, so a pause on the last half second stays silent. */
+  /* True while the torrent still has bytes to fetch. An unknown percent must
+     not silence the ring: the buffer test stands on its own then. */
+  function torrentPending() {
+    if (state.percent === null) return true;
+    return state.percent < RING_DONE;
+  }
+
+  /* A seek in flight needs the target range. While paused that only counts on
+     a torrent with bytes outstanding: a finished one serves the seek from
+     disk, and a ring stuck at 100% would be a lie. */
+  function seekingNeedsData() {
+    if (forwardBuffer() >= RING_MIN_S) return false;
+    if (video.paused && !torrentPending()) return false;
+    return true;
+  }
+
+  /* Paused: the ring answers one question only - would pressing play need a
+     load right here? So it needs a torrent that still has data to fetch AND a
+     playhead whose next RING_MIN_S seconds are missing. A finished torrent
+     never shows it, however the player reports its buffer; for a torrent
+     still running, a playhead with no decoded frame yet counts as missing
+     data too. */
   function pausedNeedsData() {
+    if (!torrentPending()) return false;
     var rs = Number(video.readyState);
     if (!isFinite(rs) || rs < 2) return true;   // no frame decoded yet
     if (atMediaEnd()) return false;
@@ -810,13 +847,19 @@
       center.classList.add('seek-ring-on');
       state.centerMarked = true;
     }
+    // No percentage yet (the torrent list has not answered or has nothing for
+    // this hash): draw the bare track and keep the number out of it instead
+    // of inventing a 0%.
+    var known = state.percent !== null;
+    ring.classList.toggle('is-unknown', !known);
     if (state.arc) {
-      state.arc.style.strokeDashoffset = String(RING_CIRC * (1 - state.percent));
+      state.arc.style.strokeDashoffset = known ?
+        String(RING_CIRC * (1 - state.percent)) : String(RING_CIRC);
     }
     if (state.ringLabel) {
-      var text = Math.round(state.percent * 100) + '%';
+      var text = known ? Math.round(state.percent * 100) + '%' : '';
       if (state.ringLabel.textContent !== text) state.ringLabel.textContent = text;
-      var title = text + ' baixado';
+      var title = known ? text + ' baixado' : 'carregando';
       if (state.ringLabel.title !== title) state.ringLabel.title = title;
     }
     ring.classList.toggle('is-slim', state.playing && !state.buffering);
@@ -1337,12 +1380,15 @@
     if (!state.open || !stage) return false;
     var m = state.markers;
     if (!m || !m.chapters || !m.chapters.length) return false;
+    // A re-open during the exit cancels the pending hide instead of stacking a
+    // second panel on top of the fading one.
+    cancelStripClose();
     if (state.strip) return true;
 
     if (state.countdownTimer) cancelCountdown();
     hidePreview();
 
-    var panel = el('div', 'seek-strip');
+    var panel = el('div', 'seek-strip is-pre');
     panel.id = 'seek-chapters';
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-label', 'Chapters');
@@ -1361,6 +1407,11 @@
       card.setAttribute('aria-selected', 'false');
       card.setAttribute('data-index', String(i));
       card.setAttribute('data-start', String(ch.start));
+      // Slight stagger, capped so a long chapter list never feels slow.
+      // The animation only decorates opacity/transform: the card is clickable
+      // from the first frame.
+      card.style.animationDelay =
+        (Math.min(i, STRIP_STAGGER_MAX) * STRIP_STAGGER_MS) + 'ms';
 
       var img = el('img');
       img.alt = '';
@@ -1391,6 +1442,13 @@
     }
 
     stage.appendChild(panel);
+
+    // Force one layout read so the inserted node is committed in its .is-pre
+    // state; dropping that class afterwards is what makes the entrance
+    // transition run instead of the panel popping in at rest.
+    readLayout(panel);
+    panel.classList.remove('is-pre');
+    panel.classList.add('is-in');
 
     state.strip = panel;
     state.stripRail = rail;
@@ -1513,8 +1571,10 @@
     flashPreview(t);   // feedback even if no 'seeking' fires (same time)
   }
 
-  function closeStrip(restoreFocus) {
+  function closeStrip(restoreFocus, instant) {
     var panel = state.strip;
+    // One exit at a time: a pending fade is finished before this one starts.
+    cancelStripClose();
     if (!panel && !state.stripCards) {
       if (restoreFocus) restoreStripFocus(null);
       return;
@@ -1533,17 +1593,71 @@
     state.stripOpener = null;
     state.stripClosedAt = Date.now();
 
-    if (cards) {
-      for (var i = 0; i < cards.length; i++) {
-        var img = cards[i].getElementsByTagName('img')[0];
-        if (!img) continue;
-        img.onload = null;
-        img.onerror = null;
-        img.removeAttribute('src');
-      }
+    // Teardown (player closed, file switched) must not leave a timer behind.
+    if (!panel || instant) {
+      releaseStripThumbs(cards);
+      removeNode(panel);
+      if (restoreFocus && hadFocus) restoreStripFocus(opener);
+      return;
     }
-    removeNode(panel);
+
+    // Focus leaves before the fade, not after: arrows and Escape belong to
+    // whatever sits behind the panel from this moment on, and the opener is
+    // back in charge even if the node is still on screen for 140 ms.
     if (restoreFocus && hadFocus) restoreStripFocus(opener);
+
+    // The node only decorates the exit: it stops taking taps immediately, so
+    // a press during the fade reaches the picture instead of dead land.
+    panel.classList.remove('is-in');
+    panel.classList.add('is-out');
+    panel.setAttribute('aria-hidden', 'true');
+    state.stripClosing = panel;
+    state.stripClosingCards = cards;
+    state.stripCloseTimer = window.setTimeout(function () {
+      finishStripClose(panel, cards);
+    }, STRIP_EXIT_MS);
+  }
+
+  /* Drop the exit node for good. Safe to call with a node a re-open already
+     detached: removeNode tolerates it and the thumbs are released twice at
+     most. */
+  function finishStripClose(node, cards) {
+    if (state.stripCloseTimer) {
+      window.clearTimeout(state.stripCloseTimer);
+      state.stripCloseTimer = null;
+    }
+    if (state.stripClosing === node) state.stripClosing = null;
+    state.stripClosingCards = null;
+    releaseStripThumbs(cards);
+    removeNode(node);
+  }
+
+  /* A re-open during the exit wins: the pending hide is cancelled and the
+     half-faded panel leaves at once, so the fresh one is the only rail. */
+  function cancelStripClose() {
+    var node = state.stripClosing;
+    var cards = state.stripClosingCards;
+    if (state.stripCloseTimer) {
+      window.clearTimeout(state.stripCloseTimer);
+      state.stripCloseTimer = null;
+    }
+    state.stripClosing = null;
+    state.stripClosingCards = null;
+    if (node) {
+      releaseStripThumbs(cards);
+      removeNode(node);
+    }
+  }
+
+  function releaseStripThumbs(cards) {
+    if (!cards) return;
+    for (var i = 0; i < cards.length; i++) {
+      var img = cards[i] && cards[i].getElementsByTagName('img')[0];
+      if (!img) continue;
+      img.onload = null;
+      img.onerror = null;
+      img.removeAttribute('src');
+    }
   }
 
   /* Only hand focus back to something that still exists; when the strip was

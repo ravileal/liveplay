@@ -157,7 +157,7 @@ video::-webkit-media-text-track-container {
   background: rgba(255, 255, 255, 0.1);
   color: #fff;
   cursor: pointer;
-  transition: background 140ms ease, transform 140ms ease, box-shadow 140ms ease;
+  transition: background 140ms ease, transform 140ms ease, filter 140ms ease;
 }
 
 .pl-icon svg {
@@ -170,12 +170,19 @@ video::-webkit-media-text-track-container {
   stroke-linejoin: round;
 }
 
+/* Selection is a background step and a small scale, never a ring: an outline
+   around a 56 px circle on a 1080p television reads as an error box, and the
+   user asked for it gone. A script .focus() (the D-pad path) does not always
+   match :focus-visible on the TV engine, so both states carry the treatment —
+   the background triples (.10 -> .3), the glyph brightens and the circle
+   grows 8 %: three cues a compressed stream cannot swallow. */
 .pl-icon:hover,
+.pl-icon:focus,
 .pl-icon:focus-visible {
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.3);
+  filter: brightness(1.2);
+  transform: scale(1.08);
   outline: none;
-  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.85);
-  transform: scale(1.04);
 }
 
 .pl-close svg { width: 22px; height: 22px; }
@@ -218,11 +225,12 @@ video::-webkit-media-text-track-container {
 .pl-big-play svg { width: 52px; height: 52px; }
 
 .pl-big-play:hover,
+.pl-big-play:focus,
 .pl-big-play:focus-visible {
-  background: rgba(30, 34, 40, 0.8);
+  background: rgba(46, 52, 60, 0.92);
+  filter: brightness(1.12);
+  transform: scale(1.04);
   outline: none;
-  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.85), 0 12px 40px rgba(0, 0, 0, 0.55);
-  transform: scale(1.05);
 }
 
 .pl.is-playing .pl-big-play { opacity: 0; pointer-events: none; }
@@ -253,6 +261,7 @@ video::-webkit-media-text-track-container {
 /* ---------------------------------------------------------------- seek slider */
 
 .pl-seek {
+  --pl-seek-h: 6px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -263,10 +272,10 @@ video::-webkit-media-text-track-container {
 
 .pl-seek-track {
   position: relative;
-  height: 6px;
+  height: var(--pl-seek-h);
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.24);
-  transition: height 140ms ease;
+  transition: height 140ms ease, filter 140ms ease;
 }
 
 .pl-seek-buffer,
@@ -297,13 +306,25 @@ video::-webkit-media-text-track-container {
 }
 
 .pl-seek:hover .pl-seek-track,
-.pl-seek:focus-visible .pl-seek-track { height: 10px; }
+.pl-seek:focus .pl-seek-track,
+.pl-seek:focus-visible .pl-seek-track { height: calc(var(--pl-seek-h) + 4px); }
 
 .pl-seek:hover .pl-seek-thumb,
+.pl-seek:focus .pl-seek-thumb,
 .pl-seek:focus-visible .pl-seek-thumb { transform: translateY(-50%) scale(1); }
 
-.pl-seek:focus-visible .pl-seek-track {
-  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.7);
+/* Keyboard / D-pad: the bar brightens instead of growing a ring. */
+.pl-seek:focus .pl-seek-track,
+.pl-seek:focus-visible .pl-seek-track { filter: brightness(1.3); }
+
+/* No real hover (touch, most TV browsers): a tap leaves a sticky :hover that
+   would keep the 10 px track and shift the whole bottom row, so the drawn bar
+   returns to its resting height. Kept here, before the phone layout, so a
+   narrower screen keeps its own --pl-seek-h. */
+@media (hover: none) {
+  .pl-seek:hover .pl-seek-track,
+  .pl-seek:focus .pl-seek-track { height: var(--pl-seek-h); }
+  .pl-seek:hover .pl-seek-thumb { transform: translateY(-50%) scale(0.85); }
 }
 
 .pl-times {
@@ -386,19 +407,6 @@ video::-webkit-media-text-track-container {
 .pl-subs.is-on .pl-ico-subs { opacity: 1; }
 
 .pl-subs.is-on .pl-subs-line { stroke: var(--accent, #4ea1ff); }
-
-/* The caption glyph is the letters CC: two thin arcs read as a screen icon at
-   22 px, which is exactly how the subtitle button got lost on a phone. */
-.pl-subs-cc {
-  fill: currentColor;
-  stroke: none;
-  font-family: inherit;
-  font-size: 8.6px;
-  font-weight: 700;
-  letter-spacing: 0.2px;
-}
-
-.pl-subs.is-on .pl-subs-cc { fill: var(--accent, #4ea1ff); }
 
 .pl-subs.is-open .pl-subs-btn {
   background: rgba(255, 255, 255, 0.22);
@@ -539,8 +547,10 @@ video::-webkit-media-text-track-container {
   .pl-stage.is-idle .pl-bottom { transform: none; }
 
   .pl-icon:hover,
+  .pl-icon:focus,
   .pl-icon:focus-visible,
   .pl-big-play:hover,
+  .pl-big-play:focus,
   .pl-big-play:focus-visible { transform: none; }
 }
 
@@ -586,14 +596,33 @@ video::-webkit-media-text-track-container {
   user-select: text;
 }
 
-/* No tap leaves a box behind: the UA paints its light-blue focus rectangle on
-   whatever a finger just activated, and :focus-visible is the only state that
-   keeps a ring (TV / D-pad, where it is the cursor). */
+/* Nothing inside the overlay draws a focus box. A tap leaves the UA's
+   light-blue rectangle (and Firefox its inner ring) on whatever the finger
+   activated, and the design answer to "where is the cursor?" is the background
+   step, the scale and the brightness defined for .pl-icon / .pl-big-play /
+   the menu rows above — never a ring. The rule is broad on purpose: it also
+   covers the ones that come from style.css (.btn:focus-visible would otherwise
+   put a 2 px accent outline on the retry button). */
+#player :focus,
+#player :focus-visible,
+#player *:focus,
+#player *:focus-visible {
+  outline: none;
+}
+
 #player button:focus:not(:focus-visible),
 #player a:focus:not(:focus-visible),
 #player [role="slider"]:focus:not(:focus-visible),
 #player .pl-menu-item,
 #player .pl-menu-item:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* The retry button is a .btn from style.css: with its ring gone it gets the
+   same translucent step as the transport buttons. */
+#player .btn:focus,
+#player .btn:focus-visible {
+  background: rgba(255, 255, 255, 0.24);
   outline: none;
 }
 
@@ -623,13 +652,18 @@ video::-webkit-media-text-track-container {
   touch-action: none;
 }
 
-/* Focus rings are keyboard / D-pad only; the tap-safe rules live in the
-   #player block above. The slider is the one control that still shows a ring
-   when reached with the keyboard, because its thumb is the whole affordance. */
+/* No ring on the slider either: the thumb grows a little and the track
+   brightens, the same language the buttons speak. */
+.pl-vol-slider:focus,
 .pl-vol-slider:focus-visible {
-  outline: 2px solid rgba(255, 255, 255, 0.85);
-  outline-offset: 3px;
+  outline: none;
 }
+
+.pl-vol-slider:focus::-webkit-slider-thumb,
+.pl-vol-slider:focus-visible::-webkit-slider-thumb { transform: scale(1.15); }
+
+.pl-vol-slider:focus::-moz-range-thumb,
+.pl-vol-slider:focus-visible::-moz-range-thumb { transform: scale(1.15); }
 
 /* --------------------------------------------------- volume + fullscreen */
 
@@ -648,10 +682,14 @@ video::-webkit-media-text-track-container {
 
 /* The bar floats over the row (absolute, above the group) instead of taking
    width from it: nothing in .pl-controls reflows when it opens or closes.
-   Three ways in, as the control needs them — pointer hover, keyboard/D-pad
-   focus, and the .is-visible class a phone tap sets for ~3 s because a touch
-   screen has no hover to lean on. Hidden means invisible AND untouchable, and
-   visibility is delayed out so the fade can finish first. */
+   Hidden means invisible AND untouchable, and visibility is delayed out so the
+   fade can finish first.
+
+   What may reveal it is deliberately narrow. Only the class the JS sets
+   (.is-visible, 3 s after a tap on the mute button) works everywhere; real
+   hover and focus-within are fenced inside a fine-pointer media query, so a
+   phone can never leave the sticky :hover / :focus-within a tap produces and
+   keep the bar on screen for the rest of the film. */
 .pl-vol-pop {
   position: absolute;
   left: 50%;
@@ -675,8 +713,7 @@ video::-webkit-media-text-track-container {
     visibility 0s linear 140ms;
 }
 
-.pl-vol:hover .pl-vol-pop,
-.pl-vol:focus-within .pl-vol-pop,
+/* The only path every device has: the class the JS sets for 3 s. */
 .pl-vol.is-visible .pl-vol-pop {
   opacity: 1;
   visibility: visible;
@@ -687,6 +724,27 @@ video::-webkit-media-text-track-container {
     transform 140ms ease,
     visibility 0s;
 }
+
+/* A real cursor only. `pointer: fine` also keeps a touchscreen laptop's sticky
+   tap-hover out when its primary pointer is still a mouse. */
+@media (hover: hover) and (pointer: fine) {
+  .pl-vol:hover .pl-vol-pop,
+  .pl-vol:focus-within .pl-vol-pop {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translate(-50%, 0);
+    transition:
+      opacity 140ms ease,
+      transform 140ms ease,
+      visibility 0s;
+  }
+}
+
+/* The TV has no pointer at all: the mute button is the volume control there,
+   and a magic remote's cursor can still fire :hover, so the popover is removed
+   outright once player-ui.js marks the root (search ?tv=1 or a webOS UA). */
+#player.is-tv .pl-vol-pop { display: none; }
 
 /* Inside the popover the track can afford to be longer than the 90 px a
    permanent row item could: there is nothing beside it to crowd. */
@@ -784,7 +842,7 @@ video::-webkit-media-text-track-container {
   background: rgba(255, 255, 255, 0.1);
   color: #fff;
   cursor: pointer;
-  transition: background 140ms ease, transform 140ms ease, box-shadow 140ms ease;
+  transition: background 140ms ease, transform 140ms ease, filter 140ms ease;
 }
 
 :where(.pl-full) svg {
@@ -797,12 +855,14 @@ video::-webkit-media-text-track-container {
   stroke-linejoin: round;
 }
 
+/* Same selection as every .pl-icon, minus the ring it used to draw here. */
 .pl-full:hover,
+.pl-full:focus,
 .pl-full:focus-visible {
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.3);
+  filter: brightness(1.2);
+  transform: scale(1.06);
   outline: none;
-  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.85);
-  transform: scale(1.04);
 }
 
 /* ------------------------------------------------------ touch subs menu */
@@ -882,11 +942,21 @@ video::-webkit-media-text-track-container {
   color: var(--accent, #4ea1ff);
 }
 
+/* Focus on a row is the plate, not a ring: the D-pad cursor reads at a glance
+   and nothing draws a border inside the panel. The ID keeps it above the
+   accent tint of the selected row, so the cursor is never lost on the track
+   that happens to be playing. :focus as well as :focus-visible, because the
+   TV engine (Chromium 79) has no :focus-visible. */
+#subs-menu .pl-menu-item:focus,
 #subs-menu .pl-menu-item:focus-visible,
+#subs-menu > button:focus,
 #subs-menu > button:focus-visible,
+#subs-menu > li > button:focus,
 #subs-menu > li > button:focus-visible,
 #subs-menu .is-focus {
-  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.78);
+  background: rgba(255, 255, 255, 0.92);
+  color: #101214;
+  outline: none;
 }
 
 /* ------------------------------------------------------------ phone layout */
@@ -947,28 +1017,54 @@ video::-webkit-media-text-track-container {
   }
 }
 
-/* <= 480 px: portrait phones (360-430 px). The row holds five 44 px targets —
-   back, play, forward, mute, CC (fullscreen lives in the top bar): 5 × 44 +
-   4 × 8 = 252 px inside 360 - 2 × 16 = 328 px of content, so it keeps one row
-   with 76 px of air, and the seek bar above it is a sibling that no wrap can
-   push around. */
+/* <= 480 px: portrait phones (360-430 px). The whole chrome steps down one
+   size — 38 px buttons, 6 px gaps, 5 px track — because at arm's length a 44 px
+   circle inside a 360 px screen is a third of the row. The row holds five
+   38 px targets: 5 × 38 + 4 × 6 = 214 px inside 360 - 2 × 12 = 336 px of
+   content, so it keeps one line with 122 px of air and cannot wrap. The icon
+   glyphs sit in a 30 px box inside the 38 px circle: the drawn paths only
+   cover ~60 % of the viewBox, so the visible mark stays ~18 px — bigger than
+   the 44 px design managed while the button itself shrinks. */
 @media (max-width: 480px) {
   .pl-top {
-    gap: 10px;
+    gap: 6px;
     padding-top: 10px;
     padding-top: max(10px, env(safe-area-inset-top));
+    padding-left: 12px;
+    padding-left: max(12px, env(safe-area-inset-left));
+    padding-right: 12px;
+    padding-right: max(12px, env(safe-area-inset-right));
   }
 
-  .pl-title { font-size: 15px; }
+  .pl-title { font-size: 13px; }
 
-  .pl-bottom { gap: 8px; }
+  .pl-icon { width: 38px; height: 38px; }
+  .pl-icon svg { width: 30px; height: 30px; }
 
-  .pl-controls { gap: 8px; }
+  .pl-close { width: 38px; height: 38px; }
+  .pl-close svg { width: 24px; height: 24px; }
 
-  .pl-times { font-size: 13px; }
+  .pl-bottom {
+    gap: 6px;
+    padding: 0 12px 10px;
+    padding:
+      0
+      max(12px, env(safe-area-inset-right))
+      calc(10px + env(safe-area-inset-bottom))
+      max(12px, env(safe-area-inset-left));
+  }
 
-  .pl-big-play { width: 76px; height: 76px; }
-  .pl-big-play svg { width: 34px; height: 34px; }
+  .pl-controls { gap: 6px; }
+
+  .pl-times { font-size: 11.5px; }
+
+  /* 5 px track inside a 25 px band: the finger still owns a target well past
+     the drawn line, and player-ui.js maps the pointer to the whole .pl-seek. */
+  .pl-seek { --pl-seek-h: 5px; padding: 10px 0; gap: 6px; }
+  .pl-seek-thumb { width: 12px; height: 12px; margin-left: -6px; }
+
+  .pl-big-play { width: 60px; height: 60px; }
+  .pl-big-play svg { width: 28px; height: 28px; }
 
   #subs-menu {
     min-width: 0;
@@ -985,43 +1081,59 @@ video::-webkit-media-text-track-container {
    button, so even a 360 px portrait screen keeps back, play, forward, mute and
    CC on one line with air to spare. */
 
-/* Short landscape (390-430 px tall): the top bar is the first thing to give.
-   The title keeps a single 15 px truncated line instead of disappearing, so
-   the file name is still there while nothing crowds the picture. */
+/* Short landscape (390-430 px tall): the same stepped-down chrome as a phone
+   in portrait. The top bar is the first thing to give: the title keeps a
+   single 13 px truncated line instead of disappearing, so the file name is
+   still there while nothing crowds the picture. */
 @media (max-height: 500px) and (max-width: 960px) {
   .pl-top {
+    gap: 6px;
     padding-top: 8px;
     padding-top: max(8px, env(safe-area-inset-top));
     padding-bottom: 8px;
+    padding-left: 12px;
+    padding-left: max(12px, env(safe-area-inset-left));
+    padding-right: 12px;
+    padding-right: max(12px, env(safe-area-inset-right));
   }
 
-  .pl-title { font-size: 15px; }
+  .pl-title { font-size: 13px; }
+
+  .pl-icon { width: 38px; height: 38px; }
+  .pl-icon svg { width: 30px; height: 30px; }
+
+  .pl-close { width: 38px; height: 38px; }
+  .pl-close svg { width: 24px; height: 24px; }
 
   .pl-bottom {
-    gap: 8px;
+    gap: 6px;
     padding-bottom: 10px;
     padding-bottom: calc(10px + env(safe-area-inset-bottom));
+    padding-left: 12px;
+    padding-left: max(12px, env(safe-area-inset-left));
+    padding-right: 12px;
+    padding-right: max(12px, env(safe-area-inset-right));
   }
 
-  .pl-seek { padding: 11px 0; }
+  .pl-controls { gap: 6px; }
 
-  .pl-times { font-size: 12px; }
+  .pl-seek { --pl-seek-h: 5px; padding: 10px 0; }
+
+  .pl-seek-thumb { width: 12px; height: 12px; margin-left: -6px; }
+
+  .pl-times { font-size: 11.5px; }
 
   .pl-vol-pop .pl-vol-slider { width: 104px; }
 
-  .pl-big-play { width: 64px; height: 64px; }
+  .pl-big-play { width: 60px; height: 60px; }
   .pl-big-play svg { width: 28px; height: 28px; }
 
   video::cue { font-size: 7vh; }
 }
 
-/* No real hover (touch, most TV browsers): the 10 px hover track would stick
-   after a tap and shift the whole bottom row, so the drawn bar stays 6 px and
-   only the thumb keeps its resting scale. */
-@media (hover: none) {
-  .pl-seek:hover .pl-seek-track { height: 6px; }
-  .pl-seek:hover .pl-seek-thumb { transform: translateY(-50%) scale(0.85); }
-}
+/* No real hover (touch, most TV browsers): the hover reveal above is what
+   these two fences keep out. The same reason applies to the seek bar, whose
+   sticky hover is reset in its own block. */
 
 @media (prefers-reduced-motion: reduce) {
   .pl-vol-slider::-webkit-slider-thumb,

@@ -6,6 +6,7 @@
   'use strict';
 
   var IDLE_MS = 1500;
+  var HUSH_MS = 400;             // activity() stays quiet after a hiding tap
   var SEEK_STEP = 10;
   var AUTH_KEY_TRIES = 12;       // window.LP.current() may lag the open event
   var AUTH_KEY_MS = 250;
@@ -38,6 +39,7 @@
 
   var idleTimer = null;
   var dragging = false;
+  var hushUntil = 0;             // ms until activity() may show the chrome again
 
   var TECHNICAL = /(2160p|1080p|720p|480p|hevc|h\.?26[45]|x26[45]|avc|aac|ac3|eac3|flac|opus|10bit|8bit|web-?dl|bluray|bdrip|remux|hdr|repack)/i;
 
@@ -342,12 +344,23 @@
   var tapChooseAt = 0;
   var swallowVideoTap = false;   // a tap that closed the menu must not pause
 
+  /* A finger, not a mouse. `pointer: coarse` is the direct answer and follows
+     hasTouch in Chromium's emulation; `hover: none` catches engines that only
+     report the hover side. The one exclusion is `pointer: none` — a browser
+     with no pointing device at all (headless, a kiosk) reports hover: none
+     without being a touch screen, and there a click is a mouse click.
+     Evaluated at call time, never cached: a hybrid flips when its keyboard is
+     detached. */
   function coarsePointer() {
     try {
-      return !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+      if (!window.matchMedia) return false;
+      var mm = window.matchMedia;
+      if (mm('(pointer: coarse)').matches) return true;
+      if (mm('(hover: none)').matches && !mm('(pointer: none)').matches) return true;
     } catch (e) {
       return false;
     }
+    return false;
   }
 
   function optionsKey() {
@@ -758,13 +771,16 @@
 
   function revealVolPop() {
     if (!volGroup || !volPop) return;
+    // The TV has no pointer: its mute button owns the level, and the slider is
+    // removed from the layout there (see the is-tv rule in player.css).
+    if (isTvBox()) return;
     clearVolPopTimer();          // a second tap restarts the window, never stacks
     volGroup.classList.add('is-visible');
     volPopTimer = window.setTimeout(function () {
       volPopTimer = null;
       if (volGroup) volGroup.classList.remove('is-visible');
-      // A tap also focuses the button, and :focus-within would pin the bar
-      // open for good: on a touch screen the timer is what ends the reveal.
+      // A tap also focuses the button, and a leftover focus is a second way to
+      // pin the bar open: on a touch screen the timer is what ends the reveal.
       if (coarsePointer() && btnMute && document.activeElement === btnMute) {
         try { btnMute.blur(); } catch (e) { /* noop */ }
       }
@@ -788,8 +804,12 @@
     btnMute.addEventListener('click', function (evt) {
       evt.stopPropagation();
       toggleMute();
-      // There is no hover to keep the slider up on a phone: the tap opens it.
-      if (coarsePointer()) revealVolPop();
+      /* A click is an explicit request for the level, and the class is the one
+         reveal path that needs no hover: a phone, a pen or a desktop engine
+         that reports no hover-capable pointer all get the 3 s popover. It is a
+         no-op where :hover already shows it, and isTvBox() keeps it off the
+         television. */
+      revealVolPop();
       activity();
     });
   }
@@ -1062,6 +1082,9 @@
     closeMenu(false);
     menuIndex = 0;
     swallowVideoTap = false;
+    tapWasHidden = false;
+    tapAt = 0;
+    hushUntil = 0;             // a fresh open owes the viewer its chrome
     hideVolPop();              // a fresh open never inherits a revealed slider
     restoreVolume();
     if (btnFull && !btnFull.hidden) syncFull(isFull());
@@ -1071,6 +1094,9 @@
     closeMenu(false);
     menuIndex = 0;
     swallowVideoTap = false;
+    tapWasHidden = false;
+    tapAt = 0;
+    hushUntil = 0;
     hideVolPop();
     if (videoFs) leaveVideoFull();               // iOS fullscreen covers the app
     if (fsRequested && fsElement()) leaveFull();
@@ -1125,13 +1151,51 @@
     if (video.paused || video.ended) return;      // paused: keep them up
     if (menuOpen || dragging) return;             // interaction in progress
     idleTimer = window.setTimeout(function () {
+      idleTimer = null;
       if (!isOpen() || dragging || menuOpen) return;
       if (video.paused || video.ended) return;
+      // A remote/D-pad user is working through the chrome: with the focus on a
+      // control the row must not vanish under them. A mouse click that leaves
+      // the focus behind is not that, so only keyboard input counts.
+      if (keyboardActive() && focusInsideChrome()) { showControls(); return; }
       stage.classList.add('is-idle');
     }, IDLE_MS);
   }
 
-  function activity() { showControls(); }
+  /* Was the last interaction a key press? Only then is a lingering focus a
+     deliberate D-pad position instead of a side effect of a click. */
+  var lastKeyAt = 0;
+  document.addEventListener('keydown', function () { lastKeyAt = Date.now(); }, true);
+  document.addEventListener('pointerdown', function () { lastKeyAt = 0; }, true);
+
+  function keyboardActive() {
+    return lastKeyAt > 0 && Date.now() - lastKeyAt < 15000;
+  }
+
+  function focusInsideChrome() {
+    var a = document.activeElement;
+    if (!a || a === document.body || a === stage || !root.contains(a)) return false;
+    return a.tagName === 'BUTTON' || a.tagName === 'INPUT' || a.tagName === 'SELECT' || a.tagName === 'TEXTAREA';
+  }
+
+  /* The clean picture, asked for explicitly by a tap. The idle timer is
+     dropped, and every activity() the rest of this same gesture fires
+     (pointerup, click, touchend, a stray mousemove) is ignored for a beat, or
+     the chrome would come straight back and the tap would look broken. */
+  function hideControls() {
+    if (idleTimer) {
+      window.clearTimeout(idleTimer);
+      idleTimer = null;
+    }
+    if (!isOpen() || menuOpen || dragging) return;
+    stage.classList.add('is-idle');
+    hushUntil = Date.now() + HUSH_MS;
+  }
+
+  function activity() {
+    if (Date.now() < hushUntil) return;           // that was the hiding tap
+    showControls();
+  }
 
   /* ------------------------------------------------------------------ events */
 
@@ -1156,16 +1220,81 @@
   });
   video.addEventListener('seeking', renderProgress);
 
-  // A click on the picture surface (never on the chrome) toggles playback.
-  video.addEventListener('click', function () {
-    if (swallowVideoTap) {       // the press that closed the subtitle menu
+  /* ------------------------------------------------------ touch tap behaviour
+
+     One finger, two very different jobs — decided by the pointer, not by the
+     element the tap landed on.
+
+     Mouse: the picture is the play/pause surface it has always been.
+     Touch: the tap is the chrome switch. A visible HUD goes away and leaves the
+     clean picture with playback untouched; a hidden HUD comes back and pauses
+     what was playing (nothing to pause: it just comes back). That is what every
+     phone player does, and it also removes the old behaviour where a tap meant
+     to dismiss the chrome paused the film by accident.
+
+     A tap that lands on a control keeps the control's own job: no tap handler
+     of ours ever sees it. */
+
+  var TAP_GUARD_MS = 500;    // one finger, one action: pointerup + click
+  var TAP_SLOP = 12;         // a wobble, not a drag
+
+  var tapWasHidden = false;  // HUD state when the finger went down
+  var tapDownX = 0;
+  var tapDownY = 0;
+  var tapAt = 0;
+
+  /* Anything with a job of its own. Matched by class on a div/svg target and
+     by tag for real controls; a click on a bar, a scrim or the picture matches
+     nothing and is therefore a tap on the chrome. */
+  var OWNS_TAP = /(^|\s)(pl-icon|pl-seek|pl-menu|pl-menu-item|pl-menu-wrap|pl-subs|pl-subs-btn|pl-vol|pl-vol-pop|pl-vol-slider|seek-pills|seek-strip|seek-strip-card|seek-strip-rail|seek-preview)(\s|$)/;
+
+  function ownsTap(node) {
+    var el = nodeOf(node);
+    while (el && el !== root && el !== document) {
+      var tag = el.tagName;
+      if (tag === 'BUTTON' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return true;
+      if (typeof el.className === 'string' && OWNS_TAP.test(el.className)) return true;
+      el = el.parentNode;
+    }
+    return false;
+  }
+
+  function stageTap(evt) {
+    if (!isOpen() || !evt) return;
+    if (evt.button && evt.button > 0) return;         // right / middle click
+    if (ownsTap(evt.target)) return;
+
+    // The press that just closed the subtitle menu already did its job.
+    if (swallowVideoTap) {
       swallowVideoTap = false;
+      tapAt = Date.now();
+      showControls();
+      return;
+    }
+
+    tapAt = Date.now();
+
+    if (!coarsePointer()) {
+      // The mouse keeps exactly the surface it had: the picture. A click on a
+      // bar background was inert on the desktop and stays inert.
+      if (evt.target !== video && evt.target !== stage) return;
+      toggle();                                       // desktop: play/pause
       activity();
       return;
     }
-    toggle();
-    activity();
-  });
+
+    // The finger's own pointerdown already called activity(), so the live class
+    // is no longer the state the user saw when they touched the screen.
+    var wasHidden = tapWasHidden;
+    tapWasHidden = false;
+
+    if (!wasHidden) {
+      hideControls();                                 // back to the clean picture
+      return;
+    }
+    showControls();
+    if (!video.paused && !video.ended) video.pause();
+  }
 
   function ratioFromEvent(evt) {
     var rect = seek.getBoundingClientRect();
@@ -1190,10 +1319,62 @@
     showControls();
   });
 
+  /* The HUD state the finger saw is captured here, before activity() runs:
+     pointerdown is what reveals the chrome, so by the time the tap is resolved
+     the class can no longer tell us what the user was looking at. */
+  stage.addEventListener('pointerdown', function (evt) {
+    if (coarsePointer() && evt) {
+      tapWasHidden = stage.classList.contains('is-idle');
+      tapDownX = evt.clientX;
+      tapDownY = evt.clientY;
+    }
+    activity();
+  });
+
   stage.addEventListener('pointermove', activity);
-  stage.addEventListener('pointerdown', activity);
   stage.addEventListener('mouseenter', activity);
-  stage.addEventListener('touchstart', activity, { passive: true });
+
+  stage.addEventListener('touchstart', function (evt) {
+    var t = evt.touches && evt.touches[0];
+    if (t) {
+      // pointerdown already ran (it precedes touchstart wherever PointerEvent
+      // exists) and its activity() call cleared is-idle: re-reading the class
+      // here would lose the state the finger actually saw.
+      if (!window.PointerEvent) tapWasHidden = stage.classList.contains('is-idle');
+      tapDownX = t.clientX;
+      tapDownY = t.clientY;
+    }
+    activity();
+  }, { passive: true });
+
+  /* Touch acts on the release: a webview that never synthesises a click still
+     answers, and the click that follows is swallowed by the guard. A press that
+     wandered more than a thumb wobble is a swipe, not a tap. */
+  stage.addEventListener('pointerup', function (evt) {
+    if (!evt || !coarsePointer()) return;
+    if (evt.pointerType && evt.pointerType !== 'touch' && evt.pointerType !== 'pen') return;
+    if (dragging) return;
+    if (Math.abs(evt.clientX - tapDownX) > TAP_SLOP || Math.abs(evt.clientY - tapDownY) > TAP_SLOP) return;
+    if (Date.now() - tapAt < TAP_GUARD_MS) return;
+    stageTap(evt);
+  });
+
+  if (!window.PointerEvent) {
+    stage.addEventListener('touchend', function (evt) {
+      var t = evt.changedTouches && evt.changedTouches[0];
+      if (!t || !coarsePointer()) return;
+      if (Math.abs(t.clientX - tapDownX) > TAP_SLOP || Math.abs(t.clientY - tapDownY) > TAP_SLOP) return;
+      if (Date.now() - tapAt < TAP_GUARD_MS) return;
+      stageTap({ target: evt.target });
+    }, false);
+  }
+
+  /* Mouse path (and any engine that fires it): the picture toggles playback.
+     The tap that already acted on pointerup is not counted twice. */
+  stage.addEventListener('click', function (evt) {
+    if (coarsePointer() && Date.now() - tapAt < TAP_GUARD_MS) return;
+    stageTap(evt);
+  });
 
   /* ------------------------------------------------- remote / keyboard mapping */
 
@@ -1377,6 +1558,9 @@
   syncPlayState();
   syncSubs();
   restoreVolume();     // first paint of the slider and the stored level
+  /* The TV has no pointer: the volume popover is taken out of the layout there
+     (one rule in player.css) and the mute button stays the whole control. */
+  if (isTvBox()) root.classList.add('is-tv');
   setupFullscreen();   // gone on the TV box and where the API is missing
   installShield();
   if (isOpen()) onPlayerOpen();   // the player may already be open right now

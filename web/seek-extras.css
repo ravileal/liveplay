@@ -81,6 +81,10 @@
   transition: opacity 200ms ease;
 }
 
+/* No percentage known yet: the track reads as "loading" without a number, so
+   the label stays out of the way instead of showing a made-up 0%. */
+.seek-ring.is-unknown .seek-ring-label { display: none; }
+
 /* Waiting on data while the picture is still moving (a seek into an
    undownloaded range): a lighter arc, but the number stays readable - the ring
    only exists as a loading indicator now, so it never plays hide-the-label. */
@@ -190,7 +194,13 @@
 /* ------------------------------------------------------- chapter strip */
 
 /* Slides up over the video, above the seek row. Height is capped so a 720p
-   stage never overflows vertically. */
+   stage never overflows vertically.
+
+   Translucent layer, not an opaque sheet: the alpha lets the picture read
+   through and the blurred backdrop keeps the card text legible over a bright
+   scene. The gradient is heavier at the bottom (where the meta lives) and
+   lighter at the top edge, so the rail melts into the video instead of
+   ending on a line. */
 .seek-strip {
   position: absolute;
   left: 0;
@@ -198,14 +208,40 @@
   bottom: 118px;
   padding: 16px 44px 18px;
   background: linear-gradient(to top,
-    rgba(6, 8, 11, 0.98) 0%,
-    rgba(6, 8, 11, 0.95) 62%,
-    rgba(6, 8, 11, 0.9) 100%);
+    rgba(10, 11, 13, 0.92) 0%,
+    rgba(10, 11, 13, 0.82) 62%,
+    rgba(10, 11, 13, 0.72) 100%);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
   border-top: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow: 0 -18px 44px rgba(0, 0, 0, 0.55);
   max-height: calc(100% - 168px);
   overflow: hidden;
   z-index: 12;
+  opacity: 1;
+  transform: translateY(0);
+  /* The entrance timing lives here; the exit class below swaps in the faster
+     ease-in pair, so one element can carry both without an animation. */
+  transition: opacity 200ms ease-out, transform 200ms ease-out;
+  will-change: opacity, transform;
+}
+
+/* The first frame after insertion: invisible and one step lower, with no
+   transition, so removing this class (after a forced reflow) is what starts
+   the entrance instead of the browser painting the end state directly. */
+.seek-strip.is-pre {
+  opacity: 0;
+  transform: translateY(14px);
+  transition: none;
+}
+
+/* No backdrop-filter (older Android WebView, Firefox without the flag): the
+   alpha alone would leave the text floating over a busy picture, so fall back
+   to a near-solid sheet. */
+@supports not (backdrop-filter: blur(1px)) {
+  .seek-strip {
+    background: linear-gradient(to top, #0a0b0d, #14161b);
+  }
 }
 
 .seek-strip-rail {
@@ -305,15 +341,16 @@
   text-overflow: ellipsis;
 }
 
-/* D-pad focus and the selected card are the same thing: a bright ring that
-   reads from a couch. */
+/* D-pad focus and the selected card are the same thing. No extra ring: the
+   selection reads through the lighter plate, the lift and the accent bar. */
 .seek-strip-card.is-selected,
 .seek-strip-card:focus-visible {
-  border-color: rgba(255, 255, 255, 0.92);
-  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.7);
+  background: rgba(255, 255, 255, 0.2);
   outline: none;
-  box-shadow: 0 0 0 3px var(--accent, #4ea1ff), 0 12px 30px rgba(0, 0, 0, 0.6);
-  transform: translateY(-3px);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.6);
+  transform: translateY(-3px) scale(1.02);
+  filter: brightness(1.08);
 }
 
 .seek-strip-card.is-selected .seek-strip-time,
@@ -360,10 +397,11 @@
 
 .seek-pill:hover,
 .seek-pill:focus-visible {
-  background: rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.3);
   outline: none;
-  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.85), 0 8px 24px rgba(0, 0, 0, 0.4);
-  transform: scale(1.03);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  transform: scale(1.04);
+  filter: brightness(1.1);
 }
 
 .seek-pill-accent {
@@ -375,7 +413,8 @@
 .seek-pill-accent:hover,
 .seek-pill-accent:focus-visible {
   background: #6fb4ff;
-  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.85), 0 8px 24px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  transform: scale(1.04);
 }
 
 /* ------------------------------------------------------------ small screens */
@@ -462,4 +501,68 @@
   bottom: 0;
   border-radius: 18px 18px 0 0;
   z-index: 20;
+}
+
+/* --------------------------------------------------- rail entrance/exit */
+
+/* Opening: the panel rises 14 px off the bottom edge and fades in over 200 ms
+   ease-out (the base transition above). seek-extras.js inserts it with
+   .is-pre, forces one reflow and removes that class, so the transition has a
+   real starting style to run from. Nothing here blocks a click: the panel and
+   its cards keep pointer-events and opacity only decorates them. */
+
+/* The cards trail the panel: 34 ms apart, stopped after seven steps so a long
+   chapter list never feels slow. backwards with no forwards fill: once a card
+   lands, its own .is-selected lift takes over again instead of being frozen by
+   the animation. Opacity/transform only, so a card is clickable from the
+   first frame (and from behind a still-invisible neighbour). */
+@keyframes seek-strip-card-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.seek-strip.is-in .seek-strip-card {
+  animation: seek-strip-card-in 180ms ease-out backwards;
+}
+
+/* Closing: the reverse, faster - 140 ms ease-in, matching STRIP_EXIT_MS in
+   seek-extras.js. pointer-events is off from the very first frame, so the
+   fading panel never intercepts a tap; the node is removed once the
+   transition is over. */
+.seek-strip.is-out {
+  animation: none;
+  opacity: 0;
+  transform: translateY(14px);
+  pointer-events: none;
+  transition: opacity 140ms ease-in, transform 140ms ease-in;
+}
+
+/* Cards caught mid-stagger when the rail closes: land them at once, the panel
+   opacity carries the exit. */
+.seek-strip.is-out .seek-strip-card {
+  animation: none;
+  opacity: 1;
+  transform: none;
+  transition: none;
+}
+
+/* Reduced motion: no slide and no stagger. The panel keeps an opacity-only
+   fade and the same 140 ms window, so the hide timing never changes. */
+@media (prefers-reduced-motion: reduce) {
+  .seek-strip {
+    transform: none;
+    transition: opacity 120ms linear;
+  }
+  .seek-strip.is-pre {
+    opacity: 0;
+    transform: none;
+    transition: none;
+  }
+  .seek-strip.is-in .seek-strip-card { animation: none; }
+  .seek-strip.is-out {
+    animation: none;
+    opacity: 0;
+    transform: none;
+    transition: opacity 120ms linear;
+  }
 }
