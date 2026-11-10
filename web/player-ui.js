@@ -343,7 +343,7 @@
   // same finger, and both would toggle/choose twice.
   var tapToggleAt = 0;
   var tapChooseAt = 0;
-  var swallowVideoTap = false;   // a tap that closed the menu must not pause
+  var swallowTap = false;        // the tap that closed the menu already did its job
 
   /* A finger, not a mouse. `pointer: coarse` is the direct answer and follows
      hasTouch in Chromium's emulation; `hover: none` catches engines that only
@@ -612,10 +612,11 @@
     var target = evt.target;
     if (subsWrap && subsWrap.contains(target)) return;
     closeMenu(false);
-    // That same tap must not also pause the film it landed on.
-    if (video && target === video) {
-      swallowVideoTap = true;
-      window.setTimeout(function () { swallowVideoTap = false; }, 450);
+    // That same tap already did its job: it must not toggle the film, seek or
+    // hide the chrome on the release that follows.
+    if (target && root.contains(target)) {
+      swallowTap = true;
+      window.setTimeout(function () { swallowTap = false; }, 450);
     }
   }
 
@@ -959,8 +960,12 @@
 
   // A file switch (window.LP.open without closing) swaps the source, not the
   // element: re-assert the level so the new stream never starts at full blast,
-  // and drop any bar a tap had left open on the previous episode.
+  // drop any bar a tap had left open on the previous episode, and cancel a tap
+  // that was still waiting for its partner so it cannot fire on the new file.
   video.addEventListener('loadedmetadata', function () {
+    cancelPendingTap();
+    lastTapAt = 0;
+    revealMuteUntil = 0;
     hideVolPop();
     writeVolume();
     renderVolume();
@@ -1042,8 +1047,9 @@
 
   /* A phone in real fullscreen gets one more size step down (is-fs-mobile in
      player.css). Only the combination matters: a coarse pointer inside real
-     fullscreen, never the television, and the skin fences the class by width so
-     a stray one on a 1080p screen could not change a single pixel there. */
+     fullscreen, never the television. The skin hangs on this class alone — a
+     width fence there would hand a 844-932 px landscape phone the 1080p sizes
+     — so the television is kept out by this predicate, and by is-tv. */
   function syncFsMobile() {
     if (!root) return;
     var on = isFull() && coarsePointer() && !isTvBox();
@@ -1182,11 +1188,7 @@
   function onPlayerOpen() {
     closeMenu(false);
     menuIndex = 0;
-    swallowVideoTap = false;
-    tapWasHidden = false;
-    tapAt = 0;
-    cancelPendingTap();        // a tap from the last session never lands here
-    lastTapAt = 0;
+    resetTapState();           // a tap from the last session never lands here
     hideSeekToast();
     hushUntil = 0;             // a fresh open owes the viewer its chrome
     hideVolPop();              // a fresh open never inherits a revealed slider
@@ -1198,11 +1200,7 @@
   function onPlayerClose() {
     closeMenu(false);
     menuIndex = 0;
-    swallowVideoTap = false;
-    tapWasHidden = false;
-    tapAt = 0;
-    cancelPendingTap();
-    lastTapAt = 0;
+    resetTapState();
     hideSeekToast();
     hushUntil = 0;
     hideVolPop();
@@ -1358,9 +1356,18 @@
   });
   if (btnClose) btnClose.addEventListener('click', function () { if (idleTimer) window.clearTimeout(idleTimer); });
 
-  video.addEventListener('play', function () { syncPlayState(); showControls(); });
-  video.addEventListener('pause', function () { syncPlayState(); showControls(); });
-  video.addEventListener('ended', function () { syncPlayState(); showControls(); });
+  /* Play/pause that came from a tap on the clean picture must not put the bars
+     back on screen: the viewer asked the film to start or stop, not for the
+     chrome. Windows opened by other sources (the controls, the keyboard, the
+     platform) reveal as always. */
+  function revealAfterMedia() {
+    if (Date.now() < revealMuteUntil) return;
+    showControls();
+  }
+
+  video.addEventListener('play', function () { syncPlayState(); revealAfterMedia(); });
+  video.addEventListener('pause', function () { syncPlayState(); revealAfterMedia(); });
+  video.addEventListener('ended', function () { syncPlayState(); revealAfterMedia(); });
   video.addEventListener('timeupdate', renderProgress);
   video.addEventListener('progress', renderProgress);
   video.addEventListener('loadedmetadata', function () {
@@ -1375,19 +1382,24 @@
 
   /* ------------------------------------------------------ touch tap behaviour
 
-     One finger, three very different jobs — decided by the pointer, not by the
-     element the tap landed on.
+     One finger, three jobs — decided by where the finger went DOWN, not by what
+     the release happens to land on: a press on the clean picture reveals
+     nothing, so the chrome is not there when the finger leaves.
 
-     Mouse: the picture is the play/pause surface it has always been.
-     Touch, single tap: the chrome switch. A visible HUD goes away and leaves the
-     clean picture with playback untouched; a hidden HUD comes back and pauses
-     what was playing (nothing to pause: it just comes back). That is what every
-     phone player does, and it also removes the old behaviour where a tap meant
-     to dismiss the chrome paused the film by accident.
-     Touch, double tap: -10 s in the left third of the picture, +10 s in the
-     right third, nothing in the middle. Because the same finger can start a
-     double tap, the single-tap job may not run on the release: it waits out the
-     double-tap window first (see coarseTap).
+     Chrome surface (the bar background of .pl-top / .pl-bottom, the strip of
+     picture they cover, the gaps between buttons): the tap dismisses the
+     chrome and does nothing else. Never a play/pause, never a seek. This is
+     the only way to hide the chrome by hand.
+     Picture: play/pause, whatever the chrome is doing — the middle of the
+     screen around the centre button included, which is why that button is a
+     real <button> and keeps its own click.
+     Double tap: the middle third only reveals the chrome and cancels the
+     pending play/pause; the side thirds seek -10/+10 s with the toast. A
+     double tap never hides anything.
+     Because the same finger can still start a double tap, the lone-tap job
+     waits out the double-tap window before it runs (see coarseTap). Desktop
+     keeps today's mapping: the picture is the play/pause surface and a click
+     on a bar background is inert.
 
      A tap that lands on a control keeps the control's own job: no tap handler
      of ours ever sees it. */
@@ -1396,19 +1408,27 @@
   var TAP_SLOP = 12;         // a wobble, not a drag
   var TAP_WAIT_MS = 300;     // a lone tap waits this long for a partner
   var DOUBLE_TAP_MS = 340;   // two releases inside this window are one gesture
+  var REVEAL_MUTE_MS = 700;  // the tap's own play/pause must not flash the chrome
 
-  var tapWasHidden = false;  // HUD state when the finger went down
+  var tapWasHidden = false;  // chrome state when the finger went down
+  var tapOnChrome = false;   // the press landed on the bar surface
   var tapDownX = 0;
   var tapDownY = 0;
+  var tapDownAt = 0;
   var tapAt = 0;
 
   var pendingTap = null;     // { timer, wasHidden }: a tap that may still pair
   var lastTapAt = 0;         // release time of the tap before the current one
+  var revealMuteUntil = 0;   // play/pause events of a tap stay off the chrome
 
   /* Anything with a job of its own. Matched by class on a div/svg target and
      by tag for real controls; a click on a bar, a scrim or the picture matches
      nothing and is therefore a tap on the chrome. */
   var OWNS_TAP = /(^|\s)(pl-icon|pl-seek|pl-menu|pl-menu-item|pl-menu-wrap|pl-subs|pl-subs-btn|pl-vol|pl-vol-pop|pl-vol-slider|seek-pills|seek-strip|seek-strip-card|seek-strip-rail|seek-preview)(\s|$)/;
+
+  /* The chrome's own surface: the two bars, plus every box they own that is
+     not a control (the title, the row containers, the empty spacer). */
+  var CHROME_SURFACE = /(^|\s)(pl-top|pl-bottom)(\s|$)/;
 
   function ownsTap(node) {
     var el = nodeOf(node);
@@ -1421,8 +1441,17 @@
     return false;
   }
 
+  function onChromeSurface(node) {
+    var el = nodeOf(node);
+    while (el && el !== root && el !== document) {
+      if (typeof el.className === 'string' && CHROME_SURFACE.test(el.className)) return true;
+      el = el.parentNode;
+    }
+    return false;
+  }
+
   /* Which third of the picture a tap landed in: -1 is the back step, +1 the
-     forward step, 0 the middle (a double tap there does nothing). */
+     forward step, 0 the middle (a double tap there only reveals the chrome). */
   function tapThird(x) {
     var rect = stage.getBoundingClientRect();
     if (!rect || !rect.width) return 0;
@@ -1438,20 +1467,42 @@
     pendingTap = null;
   }
 
-  /* The lone-tap job, unchanged by the wait: a visible HUD goes away, a hidden
-     one comes back and pauses what was playing. */
+  /* Every open, close and file switch starts from a clean slate: a tap from
+     the last session must never land on the next file. */
+  function resetTapState() {
+    swallowTap = false;
+    tapWasHidden = false;
+    tapOnChrome = false;
+    tapDownX = 0;
+    tapDownY = 0;
+    tapDownAt = 0;
+    tapAt = 0;
+    lastTapAt = 0;
+    revealMuteUntil = 0;
+    cancelPendingTap();
+  }
+
+  /* Which surface did the PRESS land on? The headless/atypical case with no
+     pointerdown at all (a scripted click) falls back to the release target. */
+  function pressWasOnChrome(evt) {
+    if (tapDownAt && Date.now() - tapDownAt <= 900) return tapOnChrome;
+    return onChromeSurface(evt && evt.target);
+  }
+
+  /* The lone-tap job: play/pause, whatever the chrome was doing. When the
+     chrome was already hidden the play/pause it triggers must not put the bars
+     back on screen — a second tap is what reveals them. */
   function singleTap(wasHidden) {
     if (!isOpen()) return;
-    if (!wasHidden) { hideControls(); return; }
-    showControls();
-    if (!video.paused && !video.ended) video.pause();
+    if (wasHidden) revealMuteUntil = Date.now() + REVEAL_MUTE_MS;
+    toggle();
   }
 
   /* Two taps are one gesture only if the second release lands inside
      DOUBLE_TAP_MS of the first, and the first never acts on its own: its timer
      is dropped here (or by the player closing) instead of firing. The second
-     tap's third picks the direction, so a double tap in the middle is a no-op
-     rather than an accidental seek. */
+     tap's third picks the job, so a double tap in the middle reveals the
+     chrome instead of pausing the film by accident. */
   function coarseTap(x) {
     var now = Date.now();
     var wasHidden = tapWasHidden;
@@ -1461,21 +1512,19 @@
       cancelPendingTap();
       lastTapAt = now;
       var dir = tapThird(x);
-      if (!dir) return;                       // middle third: no seek
+      showControls();                         // a double tap always reveals
+      if (!dir) return;                       // middle third: reveal only
       nudge(dir * SEEK_STEP);
       showSeekToast(dir * SEEK_STEP);
-      showControls();
       return;
     }
 
     cancelPendingTap();
     lastTapAt = now;
     pendingTap = {
-      wasHidden: wasHidden,
       timer: window.setTimeout(function () {
-        var p = pendingTap;
         pendingTap = null;
-        if (p) singleTap(p.wasHidden);
+        singleTap(wasHidden);
       }, TAP_WAIT_MS)
     };
   }
@@ -1486,8 +1535,8 @@
     if (ownsTap(evt.target)) return;
 
     // The press that just closed the subtitle menu already did its job.
-    if (swallowVideoTap) {
-      swallowVideoTap = false;
+    if (swallowTap) {
+      swallowTap = false;
       cancelPendingTap();
       tapAt = Date.now();
       showControls();
@@ -1502,6 +1551,15 @@
       if (evt.target !== video && evt.target !== stage) return;
       toggle();                                       // desktop: play/pause
       activity();
+      return;
+    }
+
+    /* The chrome surface dismisses the chrome: a finger that came down on the
+       bars hides them, and no seek or play/pause rides along. */
+    if (pressWasOnChrome(evt)) {
+      cancelPendingTap();                             // a pending toggle dies here
+      lastTapAt = tapAt;
+      hideControls();
       return;
     }
 
@@ -1531,14 +1589,20 @@
     showControls();
   });
 
-  /* The HUD state the finger saw is captured here, before activity() runs:
-     pointerdown is what reveals the chrome, so by the time the tap is resolved
-     the class can no longer tell us what the user was looking at. */
+  /* The press captures everything the tap is judged on, before anything else
+     in this gesture can change it: the chrome state and the surface under the
+     finger. A press on the clean picture does NOT reveal the chrome — that
+     tap's job is play/pause, and only a double tap (or a press on the bars,
+     which cannot happen while they are hidden) brings them back. */
   stage.addEventListener('pointerdown', function (evt) {
     if (coarsePointer() && evt) {
       tapWasHidden = stage.classList.contains('is-idle');
+      tapOnChrome = onChromeSurface(evt.target);
       tapDownX = evt.clientX;
       tapDownY = evt.clientY;
+      tapDownAt = Date.now();
+      if (!tapWasHidden) activity();      // touching a visible chrome keeps it up
+      return;
     }
     activity();
   });
@@ -1550,13 +1614,17 @@
     var t = evt.touches && evt.touches[0];
     if (t) {
       // pointerdown already ran (it precedes touchstart wherever PointerEvent
-      // exists) and its activity() call cleared is-idle: re-reading the class
-      // here would lose the state the finger actually saw.
-      if (!window.PointerEvent) tapWasHidden = stage.classList.contains('is-idle');
+      // exists) and captured the state the finger saw; an engine without it is
+      // the only one that reads here.
+      if (!window.PointerEvent) {
+        tapWasHidden = stage.classList.contains('is-idle');
+        tapOnChrome = onChromeSurface(evt.target);
+        tapDownAt = Date.now();
+      }
       tapDownX = t.clientX;
       tapDownY = t.clientY;
     }
-    activity();
+    if (!stage.classList.contains('is-idle')) activity();
   }, { passive: true });
 
   /* Touch acts on the release: a webview that never synthesises a click still

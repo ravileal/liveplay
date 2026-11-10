@@ -1,5 +1,5 @@
-/* Seek bar extras: chapter ticks, an image-only frame preview (hover, drag and
-   programmatic seeks), snap-to-chapter, skip-intro and next-episode pills, a
+/* Seek bar extras: chapter ticks, an image-only frame preview (hover and drag
+   only), snap-to-chapter, skip-intro and next-episode pills, a
    download-progress ring around the centre play button and a Plex-style
    chapter strip. Presentation only; stream loading stays in app.js.
 
@@ -14,7 +14,6 @@
   var TORRENTS_MS = 2000;        // /api/torrents poll
   var PREVIEW_DELAY_MS = 150;    // hover/drag thumbnail debounce
   var PREVIEW_HIDE_MS = 600;     // preview lingers after the pointer is released
-  var PREVIEW_FLASH_MS = 1200;   // preview shown for a seek nobody hovered
   var SNAP_RATIO = 0.025;        // snap window as a fraction of the duration...
   var SNAP_MIN_S = 5;            // ...clamped to this floor...
   var SNAP_MAX_S = 25;           // ...and this ceiling
@@ -129,13 +128,12 @@
     previewTime: null,
     previewTimer: null,
     previewReq: 0,
-    previewMode: '',          // '' | 'hover' | 'drag' | 'flash'
+    previewMode: '',          // '' | 'hover' | 'drag'
     thumbKey: null,
     hoverActive: false,
     dragActive: false,
     dragHideUntil: 0,
     dragHideTimer: null,
-    flashTimer: null,
     snapTo: null,             // target of a correction we just applied
     snapAt: 0,
     keySeekUntil: 0,          // a ±10 s step is in flight: snap only if very close
@@ -941,10 +939,26 @@
 
   /* ---------------------------------------------------------------- preview */
 
-  /* Three triggers share one card. Exactly one owns it at a time, newest wins:
-     drag > hover > flash. A drag suppresses the flash of the seek it produced
-     (and the release window keeps suppressing it for PREVIEW_HIDE_MS), so the
-     paths never fight and at most one /thumb request is in flight per move. */
+  /* Two triggers share one card: hover and drag, both driven by a real pointer.
+     There is no post-seek flash any more - a nudge, a keyboard/wheel seek, a
+     chapter pick from the rail and a skip-intro all happen without the card.
+     A drag suppresses the hover path of the same gesture (and the release
+     window keeps it suppressed for PREVIEW_HIDE_MS), so at most one /thumb
+     request is in flight per move. */
+
+  /* No hover, no drag preview and no flash on a finger: matchMedia is read at
+     call time because a phone can be handed a mouse and a desktop can be
+     emulated. A device that reports no pointer at all (a TV remote) keeps the
+     desktop path. */
+  function coarsePointer() {
+    if (typeof window.matchMedia !== 'function') return false;
+    try {
+      if (window.matchMedia('(pointer: none)').matches) return false;
+      if (window.matchMedia('(pointer: coarse)').matches) return true;
+      if (window.matchMedia('(hover: none)').matches) return true;
+    } catch (e) { /* noop */ }
+    return false;
+  }
 
   function bindSeek() {
     if (!seek || seek.__seekExtras) return;
@@ -980,6 +994,9 @@
       window.clearTimeout(state.dragHideTimer);
       state.dragHideTimer = null;
     }
+    // A finger keeps the drag (the snap on release needs it) but never gets
+    // the card.
+    if (coarsePointer()) { hidePreview(); return; }
     showAtClientX(evt ? evt.clientX : 0, 'drag');
   }
 
@@ -987,6 +1004,7 @@
     if (!state.open || !state.preview || !seek) return;
     if (state.dragActive) return;   // window handler drives the drag
     if (evt && evt.pointerType === 'touch') return;
+    if (coarsePointer()) return;
     if (Date.now() < state.dragHideUntil) return;
     showAtClientX(evt ? evt.clientX : 0, 'hover');
   }
@@ -1055,6 +1073,9 @@
     var card = state.preview;
     var label = state.previewTime;
     if (!state.open || !card || !label || !seek) return;
+    // The card is a mouse-only affordance: on a finger (or anything without a
+    // hover) no path may open it, whatever triggered the call.
+    if (coarsePointer()) return;
     var total = totalDuration();
     if (!total) return;
     if (!isFinite(t)) t = 0;
@@ -1064,7 +1085,6 @@
     var rect = seek.getBoundingClientRect();
     if (!rect.width) return;
 
-    if (mode !== 'flash') clearFlashTimer();
     state.previewMode = mode;
 
     var width = card.offsetWidth || 176;
@@ -1080,27 +1100,9 @@
     scheduleThumb(t);
   }
 
-  /* A seek the user did not drive with the pointer: keyboard arrows, the
-     on-screen -10/+10 buttons, skip-intro, chapter jumps, drag release. */
-  function flashPreview(t) {
-    var rect = seek ? seek.getBoundingClientRect() : null;
-    var total = totalDuration();
-    if (!rect || !rect.width || !total) return;
-    clearFlashTimer();
-    previewAt((Math.max(0, Math.min(total, t)) / total) * rect.width, t, 'flash');
-    state.flashTimer = window.setTimeout(function () {
-      state.flashTimer = null;
-      if (state.previewMode !== 'flash') return;
-      hidePreview();
-    }, PREVIEW_FLASH_MS);
-  }
-
-  function clearFlashTimer() {
-    if (state.flashTimer) {
-      window.clearTimeout(state.flashTimer);
-      state.flashTimer = null;
-    }
-  }
+  /* A seek the user did not drive with the pointer (keyboard arrows, the
+     on-screen -10/+10 buttons, skip-intro, a chapter picked from the rail)
+     never opens the preview card: the card is a hover/drag affordance only. */
 
   function scheduleThumb(t) {
     if (state.previewTimer) window.clearTimeout(state.previewTimer);
@@ -1145,7 +1147,6 @@
       window.clearTimeout(state.dragHideTimer);
       state.dragHideTimer = null;
     }
-    clearFlashTimer();
     state.previewReq++;
     state.previewMode = '';
     state.thumbKey = null;
@@ -1223,14 +1224,15 @@
     var t = Number(video.currentTime);
     if (!isFinite(t)) return;
 
-    var snapped = state.dragActive ? null : maybeSnap(t);
-    if (snapped !== null) t = snapped;
+    // The drag path snaps on release instead (mid-drag corrections would
+    // fight the pointer).
+    if (!state.dragActive) maybeSnap(t);
 
-    // The drag path owns the card while the pointer is down and for the
-    // release window, so its own seek never flashes over the drag preview.
-    if (state.dragActive) return;
-    if (Date.now() < state.dragHideUntil) return;
-    flashPreview(t);
+    // No card here on purpose. A seek that the pointer did not drive (the
+    // -10/+10 buttons, the arrow keys, a chapter jump, skip-intro, a wheel
+    // scrub) used to flash the preview for 1.2 s; the card is now hover/drag
+    // only, so nothing is painted - and a finger never shows it at all. The
+    // snap above still runs, and so does the ring.
   }
 
   /* ------------------------------------------------------- skip / next pills */
@@ -1568,7 +1570,8 @@
     try {
       video.currentTime = t;
     } catch (e) { return; }
-    flashPreview(t);   // feedback even if no 'seeking' fires (same time)
+    // No preview card: the rail just closed and the playhead jumped. The
+    // 'seeking' event above no longer flashes it either.
   }
 
   function closeStrip(restoreFocus, instant) {

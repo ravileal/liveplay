@@ -106,28 +106,46 @@
 
 /* ------------------------------------------------------- chapter marks */
 
-/* Full-height 3px bars over the buffered/played fill. top/bottom -2px add a
-   2px overhang on each side, so the mark is 10px tall on the resting 6px
-   track and 14px on the hovered/focused 10px track. Solid white reads over
-   both the blue played fill and the translucent buffered fill; the 1px dark
-   ring keeps it separated when the bar is thin. */
+/* The track is its own paint layer. player.css already makes it
+   position:relative; giving it a z-index turns it into a stacking context, so
+   the marks and the thumb are drawn *inside* the slider and can never climb
+   above anything that sits later in the chrome: the buttons, the volume
+   popover (z-index 3), the subtitle menu (z-index 2) or the pills (z-index 6).
+   Without it the tick's own z-index competed directly with #subs-menu (2) and
+   the white bars were painted on top of the open list. */
+.pl-seek-track { z-index: 0; }
+
+/* Every mark lives inside the track's own box: top/bottom 0, no negative
+   overhang, so a tick can never paint on the row above or below the slider.
+   It fills the track height (5-6 px at rest, up to 10 px while the track grows
+   under the pointer), stays 3 px wide and plain white with a 1 px dark ring
+   drawn *inside* the box, so it still reads over the blue played fill without
+   spilling a glow onto the chrome. */
 .seek-chapter-tick {
   position: absolute;
-  top: -2px;
-  bottom: -2px;
+  top: 0;
+  bottom: 0;
   width: 3px;
   margin-left: -1.5px;
   border-radius: 1px;
   background: #ffffff;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.65), 0 0 4px rgba(0, 0, 0, 0.5);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.55);
   pointer-events: none;
-  z-index: 3;
+  z-index: 0;
 }
 
-/* Ticks sit above the fill layers and below the thumb. */
+/* Ticks sit above the fill layers (same level, later in the tree) and below
+   the thumb. */
 .pl-seek .pl-seek-thumb {
   z-index: 4;
 }
+
+/* The subtitle list overlaps the slider (it opens upward from the bottom
+   row): while it is open no mark may show through the panel or poke out at
+   its edge, so the ticks leave the picture entirely. The class is mirrored on
+   the stage by seek-extras.js (watchSubsMenu) from #subs-menu[hidden] and
+   .pl-menu-wrap.is-open, both owned by player-ui.js. */
+.pl-stage.is-menu-open .seek-chapter-tick { display: none; }
 
 /* ------------------------------------------------------------ preview card */
 

@@ -133,7 +133,7 @@ de progresso com trecho já baixado, tempos e botões redondos de −10 s / play
   entre eles (retroceder, play, avançar, volume, legenda, tela cheia, fechar), **↑** solta o foco e volta a
   buscar, Enter/Espaço alternam, **voltar do webOS (461)** e **Esc** fecham. No slider de volume as setas
   laterais mudam 5 % e as verticais saem do controle, então o D-pad nunca fica preso nele.
-- **Volume**: o botão de volume fica na linha e o slider abre num popover — escondido por padrão, aparece
+- **Volume**: o ícone de mudo é um alto-falante com **X**; o botão de volume fica na linha e o slider abre num popover — escondido por padrão, aparece
   só ao clicar no botão por 3 s (e no hover onde existe ponteiro de verdade), com um balão mostrando a
   porcentagem escolhida. O botão **zera** o nível (slider em 0 e som mudo) e o próximo clique restaura o
   nível anterior; se não houver anterior, entra em 20 %. No controle remoto o próprio botão é o ajuste: ←/→ mudam 5 %, OK silencia, ↑/↓ saem do
@@ -145,9 +145,10 @@ de progresso com trecho já baixado, tempos e botões redondos de −10 s / play
   `video.webkitEnterFullscreen()` no iPhone/iPad (onde a API de elemento não existe); o ícone segue os
   eventos do navegador, inclusive quando o iOS sai da tela cheia pelos próprios controles.
 - **Mobile**: HUD compacta (botões de 38 px, título 13 px, slider de 5 px com faixa de toque de 25 px),
-  toque na imagem com a HUD visível esconde a HUD sem pausar; com a HUD oculta mostra de volta e pausa se
-  estava tocando, **duplo toque nas laterais retrocede/avança 10 s** com um aviso curto dos segundos,
-  em tela cheia a HUD encolhe mais um passo (botões de 34 px), safe-area de notch/home indicator,
+  toque na imagem dá play/pause (a HUD continua como está) e toque na superfície da HUD a esconde sem dar
+  play; **duplo toque no meio mostra a HUD**, **duplo toque nas laterais retrocede/avança 10 s** com um
+  aviso curto dos segundos; em tela cheia — paisagem inclusive — a HUD encolhe para botões de 34 px
+  (25% da altura da tela), safe-area de notch/home indicator,
   slider de volume vira só o botão de mudo abaixo de 420 px, menu de legenda com 44 px por item e scroll,
   arrastar o dedo **para cima** abre a faixa de capítulos e **para baixo** fecha (gesto por Pointer Events,
   com o palco dono do eixo vertical, para o navegador não cancelar o arrasto), mesmo gesto que o scroll do

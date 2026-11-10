@@ -52,8 +52,16 @@
     retryTimer: null,
     resumeAt: 0,      // position to resume after a fatal retry
     piecesTimer: null,     // piece map polling, one timer for the whole list
-    subsChoice: null,      // track picked by hand; survives SUBTITLE_TRACKS_UPDATED
-    subsChoiceKey: null,   // name/lang of that pickup, so it follows the list
+    subsChoice: null,      // track id picked by hand; survives a relisted menu
+    subsChoiceKey: null,   // label+lang of that pickup, so it follows the list
+    subsTracks: [],        // last /subtitles list for the open file
+    subsCache: {},         // track id -> parsed cues, one document per track
+    subsDoc: null,         // {id, cues} currently painted from video.currentTime
+    subsTimer: null,       // 250 ms paint clock while the video is playing
+    subsGen: 0,            // invalidates in-flight list/VTT fetches
+    subsAbort: null,       // AbortController of the current VTT fetch
+    subsRetry: null,       // pending 503 retry timer
+    subsRetryCount: 0,
     hint: '',
     notice: ''
   };
@@ -798,6 +806,8 @@
     document.body.classList.remove('pl-open');
     dom.playerTitle.textContent = '—';
     resetSubtitleSelect();
+    state.subsTracks = [];
+    state.subsCache = {};
 
     // Back on the list: the piece maps resume for whatever is still missing.
     syncPieces();
@@ -811,115 +821,70 @@
     dom.subsSelect.hidden = true;
   }
 
+  /* As faixas vêm prontas do servidor (/subtitles): id estável, rótulo em
+     PT-BR e a marca de tradução. A escolha manual guarda o id e também
+     rótulo+idioma, para sobreviver a uma lista reordenada. */
+
+  function subsBase() {
+    if (!state.open) return '';
+    return '/api/torrents/' + hashUrl(state.open.hash) + '/' +
+      state.open.index + '/subtitles';
+  }
+
+  function subsKey(track) {
+    if (!track) return '';
+    return String(track.label || '') + '\u0001' + String(track.lang || '');
+  }
+
+  function findTrackById(id) {
+    var tracks = state.subsTracks || [];
+    for (var i = 0; i < tracks.length; i++) {
+      if (String(tracks[i] && tracks[i].id) === String(id)) return tracks[i];
+    }
+    return null;
+  }
+
+  /* Preferência: a tradução automática em PT-BR, depois uma faixa em
+     português, depois a primeira da lista. */
   function pickDefaultSubtitle(tracks) {
     var i;
     for (i = 0; i < tracks.length; i++) {
+      if (tracks[i] && tracks[i].translated) return String(tracks[i].id);
+    }
+    for (i = 0; i < tracks.length; i++) {
       var lang = String(tracks[i] && tracks[i].lang || '').toLowerCase();
-      var name = String(tracks[i] && tracks[i].name || '').toLowerCase();
-      if (lang.indexOf('pt') === 0 || name.indexOf('portug') >= 0) return i;
-    }
-    return 0;
-  }
-
-  /* --------------------------------------------------------- legendas */
-
-  function trackName(track) {
-    return String(track && track.name || '').trim();
-  }
-
-  function trackLang(track) {
-    return String(track && track.lang || '').trim();
-  }
-
-  /* "Nome (lang)" when both exist and differ, else the name, else the lang
-     code, else the position. */
-  function trackLabel(track, index) {
-    var name = trackName(track);
-    var lang = trackLang(track);
-    if (name && lang && name.toLowerCase() !== lang.toLowerCase()) {
-      if (name.toLowerCase().indexOf('(' + lang.toLowerCase() + ')') < 0) {
-        return name + ' (' + lang + ')';
+      if (lang.indexOf('pt') === 0 || lang.indexOf('por') === 0) {
+        return String(tracks[i].id);
       }
-      return name;
     }
-    if (name) return name;
-    if (lang) return lang;
-    return 'Faixa ' + (index + 1);
+    return tracks.length ? String(tracks[0].id) : '-1';
   }
 
-  /* Stable identity of a rendition across SUBTITLE_TRACKS_UPDATED. A track
-     without name and language is identified by position, so two anonymous
-     renditions do not collapse into one. */
-  function trackKey(track, index) {
-    var name = trackName(track);
-    var lang = trackLang(track);
-    if (!name && !lang) return '#' + index;
-    return name.toLowerCase() + '\u0001' + lang.toLowerCase();
-  }
-
-  /* hls.js may report the same rendition more than once (same NAME and
-     LANGUAGE). Every distinct rendition is listed once, in hls.js order, and
-     each entry keeps the index hls.js knows so selecting it still works. */
-  function subtitleEntries(tracks) {
-    var out = [];
-    var seen = {};
-    for (var i = 0; i < tracks.length; i++) {
-      var track = tracks[i] || {};
-      var key = trackKey(track, i);
-      if (Object.prototype.hasOwnProperty.call(seen, key)) continue;
-      seen[key] = true;
-      out.push({ index: i, key: key, label: trackLabel(track, i) });
-    }
-    return out;
-  }
-
-  function subtitleTracksOf(hls, fallback) {
-    var tracks = hls && Array.isArray(hls.subtitleTracks) ? hls.subtitleTracks : [];
-    if (!tracks.length && Array.isArray(fallback)) tracks = fallback;
-    return tracks;
-  }
-
-  function trackKeyAt(hls, index) {
-    if (index < 0) return '-1';
-    var tracks = hls && Array.isArray(hls.subtitleTracks) ? hls.subtitleTracks : [];
-    return tracks[index] ? trackKey(tracks[index], index) : '';
-  }
-
-  /* The manual pick wins over the default. It is followed by name/lang first,
-     so a list that grew or was reordered still lands on the same rendition. */
-  function resolveSubsChoice(tracks, entries) {
-    var want = (typeof state.subsChoice === 'number' && isFinite(state.subsChoice))
-      ? state.subsChoice
-      : null;
+  /* A escolha manual manda; o id exato vence, o par rótulo+idioma é o
+     plano B quando a lista mudou de posições. */
+  function resolveSubsChoice(tracks) {
+    var want = state.subsChoice;
     var i;
-
-    if (want === -1) return -1;   // "Desligada" is a real choice, keep it off
-
-    if (want !== null && want >= 0) {
-      if (state.subsChoiceKey && state.subsChoiceKey !== '-1') {
-        for (i = 0; i < entries.length; i++) {
-          if (entries[i].key === state.subsChoiceKey) return entries[i].index;
+    if (want === '-1') return '-1';   // "Desligada" é uma escolha de verdade
+    if (want !== null && want !== undefined && want !== '') {
+      for (i = 0; i < tracks.length; i++) {
+        if (String(tracks[i].id) === String(want)) return String(tracks[i].id);
+      }
+      if (state.subsChoiceKey) {
+        for (i = 0; i < tracks.length; i++) {
+          if (subsKey(tracks[i]) === state.subsChoiceKey) return String(tracks[i].id);
         }
       }
-      for (i = 0; i < entries.length; i++) {
-        if (entries[i].index === want) return entries[i].index;
-      }
     }
-
-    var def = pickDefaultSubtitle(tracks);
-    for (i = 0; i < entries.length; i++) {
-      if (entries[i].index === def) return entries[i].index;
-    }
-    return entries.length ? entries[0].index : -1;
+    return pickDefaultSubtitle(tracks);
   }
 
-  function renderSubtitleTracks(hls, token, fallback) {
-    if (!hls || token !== state.token || !dom.subsSelect) return;
-    var tracks = subtitleTracksOf(hls, fallback);
-    var entries = subtitleEntries(tracks);
+  function renderSubtitleTracks(token) {
+    if (token !== state.token || !dom.subsSelect) return;
+    var tracks = state.subsTracks || [];
 
     dom.subsSelect.textContent = '';
-    if (!entries.length) {
+    if (!tracks.length) {
       dom.subsSelect.hidden = true;
       stopCaptions();
       return;
@@ -930,83 +895,46 @@
     off.textContent = 'Desligada';
     dom.subsSelect.appendChild(off);
 
-    for (var i = 0; i < entries.length; i++) {
+    for (var i = 0; i < tracks.length; i++) {
       var opt = document.createElement('option');
-      opt.value = String(entries[i].index);
-      opt.textContent = entries[i].label;
+      opt.value = String(tracks[i].id);
+      opt.textContent = String(tracks[i].label || ('Faixa ' + (i + 1)));
       dom.subsSelect.appendChild(opt);
     }
 
-    var chosen = resolveSubsChoice(tracks, entries);
-    hls.subtitleTrack = chosen;
-    hls.subtitleDisplay = chosen >= 0;
-    dom.subsSelect.value = String(chosen);
+    var chosen = resolveSubsChoice(tracks);
+    dom.subsSelect.value = chosen;
     dom.subsSelect.hidden = false;
     placeCaptions();
-    followCaptionTrack(hls, chosen, 0);
+    applySubtitleChoice(chosen, token);
   }
 
-  function nativeSubtitleTracks() {
-    var all = dom.video.textTracks || [];
-    var usable = [];
-    for (var i = 0; i < all.length; i++) {
-      var t = all[i];
-      if (t && (t.kind === 'subtitles' || t.kind === 'captions')) usable.push(t);
-    }
-    return usable;
-  }
-
-  function applyNativeSubtitleTrack(n) {
-    var usable = nativeSubtitleTracks();
-    for (var i = 0; i < usable.length; i++) {
-      // O desenho é nosso também aqui: a faixa escolhida vai para 'hidden'
-      // (o cuechange continua chegando) e as outras são desligadas.
-      usable[i].mode = (i === n) ? 'hidden' : 'disabled';
-    }
-    if (n >= 0 && usable[n]) bindCueTrack(usable[n]);
-    else stopCaptions();
-  }
-
-  function renderNativeSubtitleTracks() {
-    if (!dom.subsSelect) return;
-    var usable = nativeSubtitleTracks();
-    var meta = [];
-    var i;
-    for (i = 0; i < usable.length; i++) {
-      meta.push({ lang: usable[i].language, name: usable[i].label });
-    }
-    var entries = subtitleEntries(meta);
-
-    dom.subsSelect.textContent = '';
-    if (!entries.length) {
-      dom.subsSelect.hidden = true;
-      return;
-    }
-
-    var off = document.createElement('option');
-    off.value = '-1';
-    off.textContent = 'Desligada';
-    dom.subsSelect.appendChild(off);
-
-    for (i = 0; i < entries.length; i++) {
-      var opt = document.createElement('option');
-      opt.value = String(entries[i].index);
-      opt.textContent = entries[i].label;
-      dom.subsSelect.appendChild(opt);
-    }
-
-    var chosen = resolveSubsChoice(meta, entries);
-    applyNativeSubtitleTrack(chosen);
-    dom.subsSelect.value = String(chosen);
-    dom.subsSelect.hidden = false;
-  }
-
-  function subsKeyFor(n) {
-    if (n < 0) return '-1';
-    if (state.hls) return trackKeyAt(state.hls, n);
-    var usable = nativeSubtitleTracks();
-    if (!usable[n]) return '';
-    return trackKey({ lang: usable[n].language, name: usable[n].label }, n);
+  /* Busca a lista uma vez por abertura. O servidor devolve [] quando o probe
+     falha, então uma falha aqui nunca esconde o vídeo. */
+  function loadSubtitleTracks(token) {
+    if (!state.open) return;
+    var url = subsBase();
+    fetch(url, {
+      cache: 'no-store',
+      headers: { Accept: 'application/json' }
+    })
+      .then(function (res) {
+        if (!res.ok) throw new Error('status ' + res.status);
+        return res.json();
+      })
+      .then(function (data) {
+        if (token !== state.token || !state.open) return;
+        var tracks = data && data.tracks;
+        state.subsTracks = (tracks && tracks.length) ? tracks : [];
+        state.subsCache = {};
+        renderSubtitleTracks(token);
+      })
+      .catch(function () {
+        if (token !== state.token || !state.open) return;
+        state.subsTracks = [];
+        state.subsCache = {};
+        renderSubtitleTracks(token);
+      });
   }
 
   /* -------------------------------------------------- legenda na tela */
@@ -1020,10 +948,7 @@
 
   var captionEl = null;      // layer único, criado na primeira abertura
   var captionKey = '';       // texto já pintado, para pular quadros iguais
-  var cueTrack = null;       // TextTrack de onde os cues são lidos
-  var cueHandler = null;     // handler preso nessa faixa
-  var cueViaProp = false;    // navegador que só expõe track.oncuechange
-  var cueTimer = null;       // espera o hls.js criar o TextTrack do vídeo
+  var SUBS_TICK_MS = 250;    // relógio da legenda enquanto o vídeo toca
 
   var CUE_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 
@@ -1090,11 +1015,44 @@
     try { bar = dom.player.querySelector('.pl-bottom'); } catch (e) { bar = null; }
     var h = bar && bar.offsetHeight ? bar.offsetHeight : 0;
 
+    var bottom = h + 14 < 70 ? 70 : h + 14;
+
+    // As pills (pular abertura / próximo episódio) ficam acima da barra e no
+    // canto direito: a legenda sobe até passar por cima delas, senão o texto
+    // some atrás do botão.
+    try {
+      var pills = dom.player.querySelectorAll('.seek-pill');
+      var top = 0;
+      for (var i = 0; i < pills.length; i++) {
+        var r = pills[i].getBoundingClientRect();
+        if (r.height > 0 && (top === 0 || r.top < top)) top = r.top;
+      }
+      if (top > 0) {
+        var above = window.innerHeight - top + 10;
+        if (above > bottom) bottom = above;
+      }
+    } catch (e) { /* noop */ }
+
     if (h > 0) {
       // A altura medida já inclui o padding com safe-area: nada de somar duas.
-      layer.style.bottom = (h + 14 < 70 ? 70 : h + 14) + 'px';
+      layer.style.bottom = bottom + 'px';
     } else {
       layer.style.bottom = 'calc(env(safe-area-inset-bottom, 0px) + 96px)';
+    }
+  }
+
+  /* O hls.js marca a rendition padrão como 'showing' e o navegador desenha a
+     legenda nativa dele — que na TV do celular cai no rodapé e duplica o texto
+     que já pintamos. Enquanto a nossa camada é a dona da legenda, todo
+     TextTrack fica 'disabled'. */
+  function silenceNativeCues() {
+    var video = dom.video;
+    if (!video) return;
+    var tracks = video.textTracks || [];
+    for (var i = 0; i < tracks.length; i++) {
+      if (tracks[i] && tracks[i].mode !== 'disabled') {
+        try { tracks[i].mode = 'disabled'; } catch (e) { /* noop */ }
+      }
     }
   }
 
@@ -1143,21 +1101,12 @@
     return out.join('\n');
   }
 
-  /* Uma <p> por cue ativa; sem cue, o layer sai da tela. O texto pintado fica
-     em captionKey para o timeupdate não reconstruir o DOM à toa. */
-  function paintCues(cues) {
+  /* Uma <p> por bloco ativo; sem texto, o layer sai da tela. O texto pintado
+     fica em captionKey para o relógio não reconstruir o DOM à toa. */
+  function paintCaptionTexts(texts) {
     var layer = ensureCaptions();
     if (!layer) return;
-
-    var texts = [];
-    if (cues && cues.length) {
-      for (var i = 0; i < cues.length; i++) {
-        var text = cleanCueText(cues[i] && cues[i].text);
-        if (text) texts.push(text);
-      }
-    }
-
-    if (!texts.length) { clearCaptions(); return; }
+    if (!texts || !texts.length) { clearCaptions(); return; }
 
     var key = texts.join('\u0001');
     if (key === captionKey && !layer.hidden) return;
@@ -1166,6 +1115,7 @@
     // chega, ex.: rotação, barra do navegador): reposiciona a cada troca de
     // cue, antes de escrever no DOM.
     placeCaptions();
+    silenceNativeCues();
 
     while (layer.firstChild) layer.removeChild(layer.firstChild);
     for (var j = 0; j < texts.length; j++) {
@@ -1182,132 +1132,218 @@
     layer.style.display = 'block';
   }
 
-  function paintFromCues() {
-    if (!cueTrack) return;
-    var cues = null;
-    try { cues = cueTrack.activeCues; } catch (e) { cues = null; }
-    try { paintCues(cues); } catch (e2) { clearCaptions(); }
+  /* ------------------------------------------------ WebVTT sem TextTrack */
+
+  /* "HH:MM:SS.mmm", "MM:SS.mmm" e a variante com vírgula (SRT). ffmpeg
+     escreve o documento inteiro com tempos absolutos, então cada cue é
+     comparado direto com video.currentTime. */
+  function parseTimestamp(raw) {
+    var s = String(raw == null ? '' : raw).trim().replace(',', '.');
+    var m = /^(?:(\d{1,3}):)?(\d{1,2}):(\d{1,2}(?:\.\d{1,3})?)$/.exec(s);
+    if (!m) return NaN;
+    var h = m[1] ? parseInt(m[1], 10) : 0;
+    var min = parseInt(m[2], 10);
+    var sec = parseFloat(m[3]);
+    if (!isFinite(h) || !isFinite(min) || !isFinite(sec)) return NaN;
+    return h * 3600 + min * 60 + sec;
   }
 
-  /* 'hidden' mantém os cues sendo calculados e o desenho fora do vídeo — é o
-     que impede a caixa nativa de aparecer junto com a nossa. O hls.js pode
-     religar 'showing' ao trocar de faixa, então o modo é reafirmado aqui. */
-  function onCueChange(track) {
-    if (track !== cueTrack) return;
-    if (track.mode === 'showing') {
-      try { track.mode = 'hidden'; } catch (e) { /* noop */ }
-    }
-    paintFromCues();
+  function parseCueTiming(line) {
+    var at = String(line || '').indexOf('-->');
+    if (at < 0) return null;
+    var start = parseTimestamp(String(line).slice(0, at));
+    var rest = String(line).slice(at + 3).replace(/^\s+/, '').split(/\s+/)[0] || '';
+    var end = parseTimestamp(rest);
+    if (!isFinite(start) || !isFinite(end) || end <= start) return null;
+    return [start, end];
   }
 
-  function bindCueTrack(track) {
-    if (!track) { releaseCueTrack(); return; }
-    if (track !== cueTrack) {
-      releaseCueTrack();
-      cueTrack = track;
-      cueHandler = function () { onCueChange(track); };
-      cueViaProp = typeof track.addEventListener !== 'function';
-      try {
-        if (cueViaProp) track.oncuechange = cueHandler;
-        else track.addEventListener('cuechange', cueHandler);
-      } catch (e) { cueViaProp = true; }
+  /* Um parser WebVTT pequeno e determinístico: cabeçalho WEBVTT, blocos
+     NOTE/STYLE/REGION ignorados, id de cue opcional, timing com settings
+     opcionais e payload de várias linhas. O texto passa pelo mesmo limpador
+     de antes (tags e entidades). */
+  function parseVttDocument(text) {
+    var cues = [];
+    var lines = String(text == null ? '' : text)
+      .replace(/^\uFEFF/, '')
+      .replace(/\r\n?/g, '\n')
+      .split('\n');
+    var i = 0;
+    var blank = function (line) { return !String(line || '').replace(/\s/g, ''); };
+
+    while (i < lines.length) {
+      while (i < lines.length && blank(lines[i])) i++;
+      if (i >= lines.length) break;
+
+      var head = String(lines[i]).replace(/^\s+|\s+$/g, '');
+      var upper = head.toUpperCase();
+      if (upper.indexOf('WEBVTT') === 0 || upper.indexOf('NOTE') === 0 ||
+          upper.indexOf('STYLE') === 0 || upper.indexOf('REGION') === 0) {
+        while (i < lines.length && !blank(lines[i])) i++;
+        continue;
+      }
+
+      var block = [];
+      while (i < lines.length && !blank(lines[i])) {
+        block.push(lines[i]);
+        i++;
+      }
+      if (!block.length) continue;
+
+      var ti = -1;
+      for (var k = 0; k < block.length && k < 2; k++) {
+        if (String(block[k]).indexOf('-->') >= 0) { ti = k; break; }
+      }
+      if (ti < 0) continue;
+      var times = parseCueTiming(block[ti]);
+      if (!times) continue;
+
+      var payload = cleanCueText(block.slice(ti + 1).join('\n'));
+      if (payload) cues.push({ start: times[0], end: times[1], text: payload });
     }
-    try { if (track.mode !== 'hidden') track.mode = 'hidden'; } catch (e2) { /* noop */ }
-    paintFromCues();   // já pode haver cue ativo (busca, retomada, troca)
+
+    cues.sort(function (a, b) {
+      return (a.start - b.start) || (a.end - b.end);
+    });
+    return cues;
   }
 
-  function releaseCueTrack() {
-    if (cueTimer) { window.clearTimeout(cueTimer); cueTimer = null; }
-    if (cueTrack && cueHandler) {
-      try {
-        if (cueViaProp) cueTrack.oncuechange = null;
-        else cueTrack.removeEventListener('cuechange', cueHandler);
-      } catch (e) { /* noop */ }
+  /* Pinta a partir do relógio do vídeo: sem TextTrack, sem cuechange, sem
+     activeCues. Roda no timeupdate, num intervalo de 250 ms enquanto toca e
+     na hora de cada busca. */
+  function paintAtTime() {
+    if (!state.open) return;
+    var doc = state.subsDoc;
+    if (!doc) return;                 // nenhuma faixa escolhida: layer já limpo
+    if (!doc.cues || !doc.cues.length) { clearCaptions(); return; }
+
+    var t = 0;
+    try { t = Number(dom.video.currentTime) || 0; } catch (e) { t = 0; }
+
+    var cues = doc.cues;
+    var texts = [];
+    for (var i = 0; i < cues.length; i++) {
+      var cue = cues[i];
+      if (cue.start > t) break;          // lista ordenada por início
+      if (t >= cue.start && t < cue.end && cue.text) texts.push(cue.text);
     }
-    cueTrack = null;
-    cueHandler = null;
-    cueViaProp = false;
+    paintCaptionTexts(texts);
+  }
+
+  function startSubsClock() {
+    if (state.subsTimer) return;
+    var paused = true;
+    try { paused = dom.video.paused; } catch (e) { paused = true; }
+    if (paused) return;                  // pausado: só o seek/timeupdate pinta
+    state.subsTimer = window.setInterval(paintAtTime, SUBS_TICK_MS);
+  }
+
+  function stopSubsClock() {
+    if (state.subsTimer) window.clearInterval(state.subsTimer);
+    state.subsTimer = null;
+  }
+
+  function releaseSubsDoc() {
+    state.subsGen++;
+    stopSubsClock();
+    if (state.subsRetry) { window.clearTimeout(state.subsRetry); state.subsRetry = null; }
+    state.subsRetryCount = 0;
+    if (state.subsAbort) {
+      try { state.subsAbort.abort(); } catch (e) { /* noop */ }
+      state.subsAbort = null;
+    }
+    state.subsDoc = null;
   }
 
   function stopCaptions() {
-    releaseCueTrack();
+    releaseSubsDoc();
     clearCaptions();
   }
 
-  /* Faixa do vídeo que corresponde à rendition escolhida. O hls.js cria o
-     TextTrack quando carrega a playlist daquela faixa, então o casamento é por
-     língua/nome e, entre iguais, pela que está mesmo ativa. */
-  function pickCueTrack(hls, choice) {
-    var tracks = nativeSubtitleTracks();
-    if (!tracks.length) return null;
-
-    var meta = hls && Array.isArray(hls.subtitleTracks) ? hls.subtitleTracks[choice] : null;
-    var lang = String(meta && meta.lang || '').trim().toLowerCase();
-    var name = String(meta && meta.name || '').trim().toLowerCase();
-    var i;
-
-    for (i = 0; i < tracks.length; i++) {
-      if (tracks[i].mode !== 'showing' && tracks[i].mode !== 'hidden') continue;
-      if (lang && String(tracks[i].language || '').trim().toLowerCase() !== lang) continue;
-      if (name && String(tracks[i].label || '').trim().toLowerCase() !== name) continue;
-      return tracks[i];
-    }
-    for (i = 0; i < tracks.length; i++) {
-      if (tracks[i].mode !== 'showing' && tracks[i].mode !== 'hidden') continue;
-      if (lang && String(tracks[i].language || '').trim().toLowerCase() !== lang) continue;
-      return tracks[i];
-    }
-    for (i = 0; i < tracks.length; i++) {
-      if (tracks[i].mode === 'showing' || tracks[i].mode === 'hidden') return tracks[i];
-    }
-    for (i = 0; i < tracks.length; i++) {
-      if (lang && String(tracks[i].language || '').trim().toLowerCase() === lang) return tracks[i];
-    }
-    return tracks[choice] || tracks[0];
+  /* Troca de faixa: os cues antigos saem da tela imediatamente, o fetch e o
+     relógio antigos morrem, e só então a nova faixa é buscada. */
+  function applySubtitleChoice(id, token) {
+    if (token !== state.token || !state.open) return;
+    id = String(id);
+    var track = findTrackById(id);
+    state.subsChoice = id;
+    state.subsChoiceKey = track ? subsKey(track) : (id === '-1' ? '-1' : null);
+    clearCaptions();
+    releaseSubsDoc();
+    if (id === '-1' || !track) return;
+    loadSubtitleDoc(id, token, false);
   }
 
-  /* A escolha manda, não o hls.subtitleDisplay: assim que a faixa vai para
-     'hidden' o hls.js passa a reportar display falso (ele lê o modo do
-     TextTrack), e mesmo assim continua carregando os cues. */
-  function followCaptionTrack(hls, choice, attempt) {
-    if (!hls || hls !== state.hls) { stopCaptions(); return; }
-    var n = typeof choice === 'number' && isFinite(choice) ? choice : hls.subtitleTrack;
-    if (typeof n !== 'number' || n < 0) { stopCaptions(); return; }
+  function scheduleSubsRetry(id, token, gen, delay) {
+    if (token !== state.token || !state.open) return;
+    state.subsRetryCount = (state.subsRetryCount || 0) + 1;
+    // ~80 s de tentativas: o ffmpeg extrai a faixa enquanto o vídeo já toca.
+    if (state.subsRetryCount > 40) { state.subsDoc = null; clearCaptions(); return; }
+    var wait = isFinite(delay) && delay > 0 ? delay : 2000;
+    state.subsRetry = window.setTimeout(function () {
+      state.subsRetry = null;
+      if (token !== state.token || gen !== state.subsGen || !state.open) return;
+      loadSubtitleDoc(id, token, true);
+    }, wait);
+  }
 
-    var track = pickCueTrack(hls, n);
-    if (!track) {
-      if (attempt < 20) {
-        if (cueTimer) window.clearTimeout(cueTimer);
-        cueTimer = window.setTimeout(function () {
-          cueTimer = null;
-          followCaptionTrack(hls, n, attempt + 1);
-        }, 250);
-      }
+  /* O documento é buscado uma vez por faixa e fica em subsCache até o
+     arquivo mudar. Qualquer fetch que chegue atrasado é descartado pelo par
+     token/geração — nunca pinta num player fechado. */
+  function loadSubtitleDoc(id, token, isRetry) {
+    if (!state.open || token !== state.token) return;
+    var gen = ++state.subsGen;
+    stopSubsClock();
+    if (state.subsAbort) {
+      try { state.subsAbort.abort(); } catch (e) { /* noop */ }
+      state.subsAbort = null;
+    }
+    if (!isRetry) state.subsRetryCount = 0;
+
+    var cached = state.subsCache[id];
+    if (cached) {
+      state.subsDoc = { id: id, cues: cached };
+      paintAtTime();
+      startSubsClock();
       return;
     }
-    bindCueTrack(track);
-  }
 
-  function trackStillAttached() {
-    if (!cueTrack || !dom.video) return false;
-    var all = dom.video.textTracks || [];
-    for (var i = 0; i < all.length; i++) if (all[i] === cueTrack) return true;
-    return false;
-  }
+    state.subsDoc = null;
+    var ac = null;
+    try {
+      if (typeof window.AbortController === 'function') ac = new window.AbortController();
+    } catch (e) { ac = null; }
+    state.subsAbort = ac;
 
-  /* Retrato do estado atual: busca, pausa e o timeupdate passam por aqui, o
-     que também recupera a legenda se o hls.js trocar o TextTrack por baixo. */
-  function repaintCaptions() {
-    if (!state.open) return;
-    if (!cueTrack) return;
-    if (!trackStillAttached()) {
-      stopCaptions();
-      if (state.hls && state.hls.subtitleTrack >= 0) {
-        followCaptionTrack(state.hls, state.hls.subtitleTrack, 0);
-      }
-      return;
-    }
-    paintFromCues();
+    var opts = { cache: 'no-store' };
+    if (ac) opts.signal = ac.signal;
+
+    fetch(subsBase() + '.vtt?id=' + encodeURIComponent(id), opts)
+      .then(function (res) {
+        if (res.status === 503) {
+          var ra = parseInt(res.headers.get('Retry-After'), 10);
+          throw { retryAfter: isFinite(ra) && ra > 0 ? ra * 1000 : 2000 };
+        }
+        if (!res.ok) throw new Error('status ' + res.status);
+        return res.text();
+      })
+      .then(function (text) {
+        if (token !== state.token || gen !== state.subsGen || !state.open) return;
+        var cues = parseVttDocument(text);
+        state.subsCache[id] = cues;
+        state.subsDoc = { id: id, cues: cues };
+        paintAtTime();
+        startSubsClock();
+      })
+      .catch(function (err) {
+        if (token !== state.token || gen !== state.subsGen || !state.open) return;
+        if (err && err.retryAfter) {
+          scheduleSubsRetry(id, token, gen, err.retryAfter);
+          return;
+        }
+        state.subsDoc = null;
+        clearCaptions();
+      });
   }
 
   function loadPlayer() {
@@ -1318,16 +1354,22 @@
     clearRetryTimer();
     clearHint();
     destroyHls();
-    stopCaptions();       // a faixa antiga morre junto com o hls.js
+    stopCaptions();       // a faixa antiga morre junto com a abertura anterior
     state.retries = 0;
     state.resumeAt = 0;
     state.subsChoice = null;
     state.subsChoiceKey = null;
+    state.subsTracks = [];
+    state.subsCache = {};
     state.fallback = false;
 
     try { dom.video.pause(); } catch (e) { /* noop */ }
     dom.video.removeAttribute('src');
     try { dom.video.load(); } catch (e) { /* noop */ }
+
+    // A lista de legendas não depende do hls.js: o endpoint lê o container
+    // inteiro, então o menu já pode ser montado antes do primeiro fragmento.
+    loadSubtitleTracks(token);
 
     // HLS is the only playback mode; startHls degrades to the direct stream
     // by itself when the browser cannot play HLS at all.
@@ -1347,6 +1389,9 @@
     var hls = new Hls({
       enableWorker: true,
       lowLatencyMode: false,
+      // A legenda é desenhada por nós a partir de video.currentTime: o hls.js
+      // não deve pedir nem mostrar a rendition nativa por conta própria.
+      subtitleDisplay: false,
       // Always start at the beginning of the file: the playlist is a growing
       // EVENT list, so hls.js would otherwise start at the live edge. A retry
       // after a fatal error resumes where the viewer was instead of rewinding.
@@ -1367,39 +1412,11 @@
       scheduleRetry(token);
     });
 
-    hls.on(Hls.Events.MANIFEST_PARSED, function (_evt, data) {
+    hls.on(Hls.Events.MANIFEST_PARSED, function (_evt, _data) {
       if (token !== state.token) return;
-      renderSubtitleTracks(hls, token, data && data.subtitleTracks);
       clearHint();
       tryPlay();
     });
-
-    // Fires whenever hls.js learns (or relearns) the subtitle renditions: the
-    // menu is rebuilt from the full list every time, so a late rendition still
-    // shows up and a manual pick survives the rebuild.
-    hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, function (_evt, data) {
-      if (token !== state.token) return;
-      renderSubtitleTracks(hls, token, data && data.subtitleTracks);
-    });
-
-    // hls.js escreve 'showing' de volta no TextTrack ao trocar de faixa; a
-    // legenda é nossa, então o modo volta para 'hidden' e o texto é repintado.
-    if (Hls.Events.SUBTITLE_TRACK_SWITCH) {
-      hls.on(Hls.Events.SUBTITLE_TRACK_SWITCH, function (_evt, data) {
-        if (token !== state.token || hls !== state.hls) return;
-        var id = data && typeof data.id === 'number' ? data.id : hls.subtitleTrack;
-        followCaptionTrack(hls, id, 0);
-      });
-    }
-
-    // A playlist da faixa pode chegar depois (o torrent ainda está enchendo):
-    // o TextTrack só aparece aí, e com ele os primeiros cues.
-    if (Hls.Events.SUBTITLE_TRACK_LOADED) {
-      hls.on(Hls.Events.SUBTITLE_TRACK_LOADED, function () {
-        if (token !== state.token || hls !== state.hls) return;
-        if (hls.subtitleTrack >= 0) followCaptionTrack(hls, hls.subtitleTrack, 0);
-      });
-    }
 
     hls.on(Hls.Events.FRAG_LOADED, function () {
       if (token !== state.token) return;
@@ -1446,13 +1463,10 @@
   function startDirect(token) {
     if (token !== state.token || !state.open) return;
     state.fallback = true;
-    resetSubtitleSelect();
     dom.video.src = '/stream/' + hashUrl(state.open.hash) + '/' + state.open.index;
     try { dom.video.load(); } catch (e) { /* noop */ }
-    dom.video.addEventListener('loadedmetadata', function () {
-      if (token !== state.token) return;
-      try { renderNativeSubtitleTracks(); } catch (e) { /* noop */ }
-    }, { once: true });
+    // A lista já veio do /subtitles: nada de TextTrack nativo nem de hls.js
+    // neste caminho, a legenda continua sendo desenhada pelo relógio.
     tryPlay();
   }
 
@@ -1620,26 +1634,21 @@
     dom.playerClose.addEventListener('click', closePlayer);
 
     dom.subsSelect.addEventListener('change', function () {
-      var n = parseInt(dom.subsSelect.value, 10);
-      if (isNaN(n)) return;
-      state.subsChoice = n;
-      state.subsChoiceKey = subsKeyFor(n);
-      if (state.hls) {
-        state.hls.subtitleTrack = n;
-        state.hls.subtitleDisplay = n >= 0;
-        followCaptionTrack(state.hls, n, 0);
-        return;
-      }
-      if (state.fallback) {
-        try { applyNativeSubtitleTrack(n); } catch (e) { /* noop */ }
-      }
+      var id = String(dom.subsSelect.value || '');
+      if (!id) return;
+      applySubtitleChoice(id, state.token);
     });
 
-    // A legenda é desenhada por nós: busca, retomada e o relógio do vídeo
-    // passam pelo mesmo repaint, então um cue nunca fica preso na tela.
-    dom.video.addEventListener('seeking', repaintCaptions);
-    dom.video.addEventListener('seeked', repaintCaptions);
-    dom.video.addEventListener('timeupdate', repaintCaptions);
+    // A legenda é desenhada por nós a partir de video.currentTime: busca,
+    // retomada e o relógio do vídeo passam pelo mesmo repaint, então um cue
+    // nunca fica preso na tela.
+    dom.video.addEventListener('seeking', paintAtTime);
+    dom.video.addEventListener('seeked', paintAtTime);
+    dom.video.addEventListener('timeupdate', paintAtTime);
+    dom.video.addEventListener('play', startSubsClock);
+    dom.video.addEventListener('playing', startSubsClock);
+    dom.video.addEventListener('pause', stopSubsClock);
+    dom.video.addEventListener('ended', stopSubsClock);
 
     // A barra de baixo muda de altura com a orientação e com a largura.
     window.addEventListener('resize', placeCaptions);

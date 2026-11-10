@@ -79,6 +79,18 @@ SUBTITLE_SEGMENT_LIST = "index_vtt.csv"
 SUBTITLE_SEGMENT_PATTERN = "vtt%05d.vtt"
 SUBTITLE_LOG = "subtitles.log"
 SUBTITLE_SEGMENT_TIME = 4
+# Per-track full-document extraction (one ffmpeg per (torrent, file, track),
+# output is a single complete WebVTT file). Kept in a subdirectory of the HLS
+# tree so the segmenter's clean-up (which removes every ``*.vtt`` directly
+# under the session directory) never deletes a finished document.
+SUBTITLE_FULL_DIR = "subs"
+SUBTITLE_FULL_NAME = "track%02d.vtt"
+SUBTITLE_FULL_TRANSLATED_NAME = "track%02d.pt.vtt"
+# A request waits this long for a document that is still being extracted and
+# then answers 503 + Retry-After, exactly like a fragment that is not on disk
+# yet. Extraction is done by a background ffmpeg so no HTTP thread is pinned.
+SUBTITLE_FULL_WAIT = float(os.environ.get("SUBTITLE_FULL_WAIT", "8"))
+SUBTITLE_FULL_RETRY_AFTER = os.environ.get("SUBTITLE_FULL_RETRY_AFTER", "2")
 # Served while ffmpeg has not written its first subtitle segment yet: legal,
 # empty, and live, so hls.js keeps reloading instead of failing the rendition.
 EMPTY_SUBTITLE_PLAYLIST = (
@@ -89,8 +101,89 @@ EMPTY_SUBTITLE_PLAYLIST = (
 SUB_LANG_NAMES = {
     "en": "Inglês", "eng": "Inglês", "es": "Espanhol", "spa": "Espanhol",
     "ja": "Japonês", "jpn": "Japonês", "fr": "Francês", "fre": "Francês",
-    "de": "Alemão", "ger": "Alemão", "it": "Italiano", "ita": "Italiano",
+    "fra": "Francês", "de": "Alemão", "ger": "Alemão", "deu": "Alemão",
+    "it": "Italiano", "ita": "Italiano", "pt": "Português", "por": "Português",
+    "pb": "Português", "pt-br": "Português",
+    "ind": "Indonésio", "may": "Malaio", "msa": "Malaio", "tha": "Tailandês",
+    "vie": "Vietnamita", "chi": "Chinês", "zho": "Chinês", "kor": "Coreano",
+    "ara": "Árabe", "hrv": "Croata", "cze": "Tcheco", "ces": "Tcheco",
+    "dan": "Dinamarquês", "dut": "Holandês", "nld": "Holandês",
+    "fil": "Filipino", "fin": "Finlandês", "gre": "Grego", "ell": "Grego",
+    "heb": "Hebraico", "hin": "Hindi", "hun": "Húngaro", "nob": "Norueguês",
+    "nor": "Norueguês", "pol": "Polonês", "rum": "Romeno", "ron": "Romeno",
+    "rus": "Russo", "swe": "Sueco", "tam": "Tâmil", "tel": "Telugu",
+    "tur": "Turco", "ukr": "Ucraniano", "bul": "Búlgaro", "srp": "Sérvio",
 }
+# A track title often repeats the language in English ("English [SDH]",
+# "Chinese (Simplified)"). The word is mapped to PT-BR so the menu reads
+# "Inglês [SDH]" instead of a half-translated mixture.
+SUB_TITLE_WORDS = {
+    "english": "Inglês", "portuguese": "Português", "spanish": "Espanhol",
+    "japanese": "Japonês", "french": "Francês", "german": "Alemão",
+    "italian": "Italiano", "chinese": "Chinês", "korean": "Coreano",
+    "russian": "Russo", "arabic": "Árabe", "dutch": "Holandês",
+    "polish": "Polonês", "turkish": "Turco", "indonesian": "Indonésio",
+    "malay": "Malaio", "thai": "Tailandês", "vietnamese": "Vietnamita",
+    "hindi": "Hindi", "hebrew": "Hebraico", "greek": "Grego",
+    "swedish": "Sueco", "danish": "Dinamarquês", "finnish": "Finlandês",
+    "norwegian": "Norueguês", "czech": "Tcheco", "croatian": "Croata",
+    "hungarian": "Húngaro", "romanian": "Romeno", "ukrainian": "Ucraniano",
+    "tamil": "Tâmil", "telugu": "Telugu", "filipino": "Filipino",
+}
+SUB_TITLE_WORDS_LOWER = {key.lower() for key in SUB_TITLE_WORDS.values()}
+
+
+class SubtitleTrackNotFound(FileNotFoundError):
+    """The requested subtitle id does not exist for this file (404)."""
+
+
+class SubtitleNotReady(Exception):
+    """The document is still being extracted (503 + Retry-After)."""
+
+    def __init__(self, message: str = "subtitle not ready", retry_after: int | str = 2):
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+def normalize_vtt_document(body: str) -> str:
+    """Return one well-formed WebVTT document built from *body*.
+
+    ffmpeg writes a complete document in one pass, so this mostly guards the
+    edges: a UTF-8 BOM, CRLF line endings, a torn last line, or two documents
+    concatenated by mistake must never reach the browser as two ``WEBVTT``
+    headers. Cue payloads are kept byte-for-byte: no tag stripping and no
+    entity decoding happens server side (the player does that), so an
+    ``&amp;`` inside a line stays exactly as the source wrote it.
+    """
+    text = str(body or "")
+    if text.startswith("\ufeff"):
+        text = text[1:]
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+
+    blocks: list[list[str]] = []
+    current: list[str] = []
+    for line in text.split("\n"):
+        if line.strip() == "":
+            if current:
+                blocks.append(current)
+                current = []
+            continue
+        current.append(line)
+    if current:
+        blocks.append(current)
+
+    out: list[list[str]] = []
+    header_done = False
+    for block in blocks:
+        head = block[0].strip()
+        if head == "WEBVTT" or head.startswith("WEBVTT "):
+            if header_done:
+                continue        # a second document's header: drop it
+            header_done = True
+        out.append(block)
+    if not header_done:
+        out.insert(0, ["WEBVTT"])
+    return "\n\n".join("\n".join(block) for block in out) + "\n"
 
 
 # How long a blocking read waits for pieces before giving up.
@@ -248,6 +341,14 @@ class StreamEngine:
         self._plans: dict[tuple[str, int], str] = {}
         self._subs: dict[tuple[str, int], dict] = {}
         self._translated: dict[tuple, bytes] = {}
+        # Raw ffprobe result (every text stream) for the per-track endpoint;
+        # a successful probe, including "no subtitles", is cached.
+        self._sub_probe: dict[tuple[str, int], tuple[list[dict], float]] = {}
+        # One background extraction per (hash, index, track id), plus the
+        # timestamp of the last failure so a broken track is retried with a
+        # backoff instead of spawning ffmpeg on every request.
+        self._sub_full: dict[tuple, dict] = {}
+        self._sub_full_err: dict[tuple, float] = {}
         self._markers: dict[str, dict] = {}
         self._thumbs: dict[tuple, bytes] = {}
         self._thumb_locks: dict[tuple, threading.Lock] = {}
@@ -1030,15 +1131,18 @@ class StreamEngine:
         self._plans[key] = plan
         return plan
 
-    def _sub_plan(self, hash_str: str, file_index: int) -> dict | None:
-        """Return the embedded text subtitle track to convert, or ``None``.
+    def _probe_subtitle_streams(self, hash_str: str, file_index: int):
+        """Return ``(candidates, duration)`` for the file's text subtitle streams.
 
-        Probes the local partial file once per (hash, index) and caches only
-        positive results, so a transient failure retries on the next spawn.
+        Probes the local partial file once per (hash, index) and caches only a
+        successful probe (``None`` means the probe failed and is retried). A
+        successful probe with no text streams is cached as an empty list: the
+        stream layout of a Matroska header does not change, and re-running
+        ffprobe on every menu request would hammer the disk for nothing.
         Any failure returns ``None``: a probe must never break playback.
         """
         key = (str(hash_str).lower(), int(file_index))
-        cached = self._subs.get(key)
+        cached = self._sub_probe.get(key)
         if cached is not None:
             return cached
         try:
@@ -1088,6 +1192,25 @@ class StreamEngine:
                 "lang": str(tags.get("language") or ""),
                 "title": str(tags.get("title") or ""),
             })
+        result = (candidates, duration)
+        self._sub_probe[key] = result
+        return result
+
+    def _sub_plan(self, hash_str: str, file_index: int) -> dict | None:
+        """Return the embedded text subtitle track to convert, or ``None``.
+
+        Probes the local partial file once per (hash, index) and caches only
+        positive results, so a transient failure retries on the next spawn.
+        Any failure returns ``None``: a probe must never break playback.
+        """
+        key = (str(hash_str).lower(), int(file_index))
+        cached = self._subs.get(key)
+        if cached is not None:
+            return cached
+        probed = self._probe_subtitle_streams(hash_str, file_index)
+        if probed is None:
+            return None
+        candidates, duration = probed
         if not candidates:
             return None
 
@@ -1109,7 +1232,8 @@ class StreamEngine:
                     chosen = cand
                     break
         translate = False
-        if chosen is None and self._translator is not None:
+        if chosen is None and self._translator is not None \
+                and self._translator.available():
             # (2) English track, translated to pt-BR while it is served
             for cand in candidates:
                 if cand["lang"].lower().startswith("en") \
@@ -1165,6 +1289,306 @@ class StreamEngine:
         title = str(cand.get("title") or "").lower()
         return any(tag in lang for tag in SUB_LANG_PREFERENCE) \
             or "portug" in title or "brazil" in title
+
+    # ----------------------------------------- per-track subtitle list / VTT
+    @staticmethod
+    def _localize_subtitle_title(title: str | None) -> str:
+        """Map the language word of a stream title to PT-BR ("English" -> "Inglês")."""
+        return re.sub(
+            r"[^\W\d_]+",
+            lambda match: SUB_TITLE_WORDS.get(match.group(0).lower(), match.group(0)),
+            str(title or ""),
+        )
+
+    @classmethod
+    def _subtitle_label(cls, lang: str | None, title: str | None, ordinal: int) -> str:
+        """Readable PT-BR label for one embedded track.
+
+        The stream title wins when it carries a qualifier ("SDH", "Forced",
+        "Dubtitle"); otherwise the language tag is named in PT-BR. A title that
+        repeats the language is localized instead of being prefixed twice, so
+        "English [SDH]" becomes "Inglês [SDH]" and a bare "SDH" becomes
+        "Inglês (SDH)".
+        """
+        raw = re.sub(r"\s+", " ", str(title or "")).strip()
+        local = cls._localize_subtitle_title(raw)
+        code = str(lang or "").strip()
+        lang_name = SUB_LANG_NAMES.get(code.lower(), "")
+        if not local:
+            if lang_name:
+                return lang_name
+            return code.upper() if code else "Legenda %d" % (ordinal + 1)
+        head = re.split(r"[\(\[\{]", local, maxsplit=1)[0].strip().lower()
+        if any(head == word or head.startswith(word + " ")
+               for word in SUB_TITLE_WORDS_LOWER):
+            return local
+        if lang_name:
+            return "%s (%s)" % (lang_name, local)
+        return local
+
+    def subtitle_tracks(self, hash_str: str, file_index: int) -> list[dict]:
+        """Every embedded text subtitle stream, as the player menu consumes it.
+
+        ``id`` is the 0-based ordinal in ffprobe order (the absolute stream
+        index stays server-side, used for ``-map``). When the default track is
+        English and the translator is up, one extra entry with
+        ``translated: true`` follows the real streams; its id is the next
+        ordinal. A probe failure returns an empty list: the menu disappears,
+        playback never does.
+        """
+        probed = self._probe_subtitle_streams(hash_str, file_index)
+        if probed is None:
+            return []
+        candidates, _duration = probed
+
+        tracks = []
+        for ordinal, cand in enumerate(candidates):
+            tracks.append({
+                "id": str(ordinal),
+                "label": self._subtitle_label(cand.get("lang"), cand.get("title"), ordinal),
+                "lang": str(cand.get("lang") or ""),
+                "translated": False,
+            })
+        plan = self._sub_plan(hash_str, file_index)
+        if plan is not None and plan.get("translate"):
+            tracks.append({
+                "id": str(len(candidates)),
+                "label": "Português (auto)",
+                "lang": "pt-BR",
+                "translated": True,
+            })
+        return tracks
+
+    def _resolve_subtitle_track(self, hash_str: str, file_index: int,
+                                track_id) -> dict:
+        """Map a public track id to its stream and extraction identity."""
+        raw = str(track_id if track_id is not None else "").strip()
+        probed = self._probe_subtitle_streams(hash_str, file_index)
+        if probed is None:
+            # The probe failing is transient (metadata still arriving): 503,
+            # not a permanent 404, so the player retries instead of falling
+            # back to "this file has no subtitles".
+            raise SubtitleNotReady("subtitle probe failed", SUBTITLE_FULL_RETRY_AFTER)
+        candidates, _duration = probed
+        plan = self._sub_plan(hash_str, file_index)
+        if plan is not None and plan.get("translate") and raw == str(len(candidates)):
+            source_ordinal = None
+            for ordinal, cand in enumerate(candidates):
+                if cand.get("index") == plan.get("index"):
+                    source_ordinal = ordinal
+                    break
+            if source_ordinal is not None:
+                return {
+                    "ordinal": len(candidates),
+                    "translated": True,
+                    "index": plan["index"],
+                    "source_ordinal": source_ordinal,
+                    "lang": "pt-BR",
+                }
+        if raw.isdigit():
+            ordinal = int(raw)
+            if 0 <= ordinal < len(candidates):
+                cand = candidates[ordinal]
+                return {
+                    "ordinal": ordinal,
+                    "translated": False,
+                    "index": cand["index"],
+                    "source_ordinal": ordinal,
+                    "lang": cand.get("lang") or "",
+                }
+        raise SubtitleTrackNotFound(str(track_id))
+
+    def _full_subtitle_path(self, hash_str: str, file_index: int, resolved: dict) -> str:
+        name = (SUBTITLE_FULL_TRANSLATED_NAME if resolved.get("translated")
+                else SUBTITLE_FULL_NAME) % int(resolved["ordinal"])
+        return os.path.join(self._hls_out_dir(hash_str, file_index),
+                            SUBTITLE_FULL_DIR, name)
+
+    def subtitle_vtt_document(self, hash_str: str, file_index: int,
+                              track_id) -> bytes:
+        """One complete WebVTT document for *track_id*, extracted on demand.
+
+        The extraction runs in a background ffmpeg; the request waits for it
+        (bounded) and raises ``SubtitleNotReady`` so the HTTP layer answers
+        503 + Retry-After while the document is still being written. The
+        finished file is the cache: a second request — and every request for
+        the translated id — reads it instead of starting ffmpeg again.
+        """
+        resolved = self._resolve_subtitle_track(hash_str, file_index, track_id)
+        key = (str(hash_str).lower(), int(file_index),
+               int(resolved["ordinal"]), bool(resolved.get("translated")))
+        path = self._full_subtitle_path(hash_str, file_index, resolved)
+        if _file_ready(path):
+            return self._read_subtitle_document(path)
+
+        self._ensure_full_subtitle_worker(hash_str, file_index, resolved)
+        deadline = time.monotonic() + max(0.0, SUBTITLE_FULL_WAIT)
+        self._coalesce(
+            ("subs-full",) + key,
+            lambda: _file_ready(path) or key in self._sub_full_err,
+            max(0.0, deadline - time.monotonic()),
+            abort=lambda: key in self._sub_full_err,
+        )
+        if _file_ready(path):
+            return self._read_subtitle_document(path)
+        raise SubtitleNotReady("subtitle still being extracted",
+                               SUBTITLE_FULL_RETRY_AFTER)
+
+    @staticmethod
+    def _read_subtitle_document(path: str) -> bytes:
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            body = fh.read()
+        return normalize_vtt_document(body).encode("utf-8")
+
+    def _ensure_full_subtitle_worker(self, hash_str: str, file_index: int,
+                                     resolved: dict) -> None:
+        """Start the extraction thread unless one is alive for this track."""
+        key = (str(hash_str).lower(), int(file_index),
+               int(resolved["ordinal"]), bool(resolved.get("translated")))
+        with self._lock:
+            entry = self._sub_full.get(key)
+            if entry is not None:
+                thread = entry.get("thread")
+                if thread is not None and thread.is_alive():
+                    return
+            now = time.monotonic()
+            failed = self._sub_full_err.get(key)
+            if failed is not None and now - failed < HLS_RESTART_BACKOFF[-1]:
+                return
+            self._sub_full_err.pop(key, None)
+            entry = {
+                "thread": None,
+                "proc": None,
+                "path": self._full_subtitle_path(hash_str, file_index, resolved),
+                "started": now,
+                "last_access": now,
+            }
+            thread = threading.Thread(
+                target=self._run_full_subtitle,
+                args=(key, hash_str, int(file_index), dict(resolved), entry),
+                name="subtitle-full-%s" % (key,),
+                daemon=True,
+            )
+            entry["thread"] = thread
+            self._sub_full[key] = entry
+            thread.start()
+
+    def _run_full_subtitle(self, key: tuple, hash_str: str, file_index: int,
+                           resolved: dict, entry: dict) -> None:
+        raw_path = entry["path"] + ".part"
+        try:
+            os.makedirs(os.path.dirname(entry["path"]), exist_ok=True)
+            if resolved.get("translated"):
+                body = self._translated_source_document(hash_str, file_index, resolved)
+            else:
+                proc = self._extract_full_vtt(hash_str, file_index, resolved["index"],
+                                              raw_path)
+                with self._lock:
+                    entry["proc"] = proc
+                returncode = proc.wait()
+                with self._lock:
+                    entry["proc"] = None
+                    entry["last_access"] = time.monotonic()
+                if returncode != 0:
+                    raise RuntimeError("ffmpeg exited with %s" % returncode)
+                if not _file_ready(raw_path):
+                    raise RuntimeError("ffmpeg produced an empty document")
+                with open(raw_path, "r", encoding="utf-8", errors="replace") as fh:
+                    body = fh.read()
+
+            translator = self._translator
+            if resolved.get("translated") and translator is None:
+                raise RuntimeError("translator unavailable")
+            document = normalize_vtt_document(
+                translator.translate_vtt(body) if translator is not None
+                and resolved.get("translated") else body)
+            with open(raw_path, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(document)
+            os.replace(raw_path, entry["path"])
+            with self._lock:
+                self._sub_full_err.pop(key, None)
+                entry["last_access"] = time.monotonic()
+            log.info("subtitle document ready for %s/%s track %s%s",
+                     hash_str, file_index, resolved.get("ordinal"),
+                     " (pt-BR)" if resolved.get("translated") else "")
+        except Exception as exc:  # noqa: BLE001 - a track failure must not break playback
+            try:
+                os.remove(raw_path)
+            except OSError:
+                pass
+            with self._lock:
+                self._sub_full_err[key] = time.monotonic()
+                entry["proc"] = None
+                entry["last_access"] = time.monotonic()
+            log.warning("subtitle document failed for %s/%s track %s: %s",
+                        hash_str, file_index, resolved.get("ordinal"), exc)
+
+    def _translated_source_document(self, hash_str: str, file_index: int,
+                                    resolved: dict) -> str:
+        """Full document of the default track, extracting it first if needed."""
+        if self._translator is None or not self._translator.available():
+            raise RuntimeError("translator unavailable")
+        source_ordinal = resolved.get("source_ordinal")
+        if source_ordinal is None:
+            raise RuntimeError("translation source track unknown")
+        source = {
+            "ordinal": int(source_ordinal),
+            "translated": False,
+            "index": resolved["index"],
+            "source_ordinal": int(source_ordinal),
+        }
+        path = self._full_subtitle_path(hash_str, file_index, source)
+        if not _file_ready(path):
+            self._ensure_full_subtitle_worker(hash_str, file_index, source)
+            deadline = time.monotonic() + max(60.0, float(self.stream_timeout))
+            source_err = (str(hash_str).lower(), int(file_index), int(source_ordinal), False)
+            while not _file_ready(path):
+                if source_err in self._sub_full_err:
+                    raise RuntimeError("source document failed")
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("timed out waiting for the source document")
+                time.sleep(0.5)
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            return fh.read()
+
+    def _extract_full_vtt(self, hash_str: str, file_index: int,
+                          stream_index: int, path: str) -> "subprocess.Popen":
+        """Extract one whole subtitle stream into a WebVTT file (background)."""
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        cmd = [
+            "ffmpeg",
+            "-hide_banner",
+            "-loglevel", "error",
+            "-nostdin",
+            "-y",
+            "-i", f"{self.self_url}/stream/{hash_str}/{file_index}",
+            "-map", "0:%d" % int(stream_index),
+            "-c:s", "webvtt",
+            "-f", "webvtt",
+            path,
+        ]
+        log_path = os.path.join(os.path.dirname(path), "extract.log")
+        log_fh = open(log_path, "ab", buffering=0)
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                stdin=subprocess.DEVNULL,
+                stdout=log_fh,
+                stderr=log_fh,
+                cwd=os.path.dirname(path),
+                start_new_session=True,
+                close_fds=True,
+            )
+        finally:
+            log_fh.close()
+        log.debug("extracting subtitle stream %s of %s/%s (pid %s)",
+                  stream_index, hash_str, file_index, proc.pid)
+        return proc
+
 
     def master_playlist(self, hash_str: str, file_index: int) -> str:
         """Synthetic HLS master playlist declaring the subtitle track.

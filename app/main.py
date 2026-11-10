@@ -19,7 +19,8 @@ import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from stream import SEGMENT_RETRY_AFTER, StreamEngine
+from stream import (SEGMENT_RETRY_AFTER, SUBTITLE_FULL_RETRY_AFTER, StreamEngine,
+                    SubtitleNotReady, SubtitleTrackNotFound)
 from transmission import Transmission, TransmissionError
 
 WEB_DIR = os.environ.get("WEB_DIR", "/app/web")
@@ -199,6 +200,13 @@ class Handler(BaseHTTPRequestHandler):
             m = re.fullmatch(r"/thumb/(%s)/(\d+)" % HASH_RE, path)
             if m:
                 return self._thumb(m.group(1), int(m.group(2)))
+
+            m = re.fullmatch(r"/api/torrents/(%s)/(\d+)/subtitles" % HASH_RE, path)
+            if m:
+                return self._subtitles(m.group(1), int(m.group(2)))
+            m = re.fullmatch(r"/api/torrents/(%s)/(\d+)/subtitles\.vtt" % HASH_RE, path)
+            if m:
+                return self._subtitles_vtt(m.group(1), int(m.group(2)))
 
             m = re.fullmatch(r"/hls/(%s)/(\d+)/(.+)" % HASH_RE, path)
             if m:
@@ -500,6 +508,57 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self._json(400, {"error": "invalid t"})
         self._send_bytes(body, "image/jpeg", cache="public, max-age=86400")
+
+    # ------------------------------------------------------------ subtitles
+    def _subtitles(self, hash_str: str, index: int):
+        """Every embedded text subtitle track of the file, for the player menu.
+
+        A probe failure is not an error for the player: an empty list simply
+        hides the subtitle menu, exactly like a file without subtitles.
+        """
+        assert ENGINE is not None
+        try:
+            self._file_meta(hash_str, index)
+        except KeyError:
+            return self._json(404, {"error": "file not found"})
+        try:
+            tracks = ENGINE.subtitle_tracks(hash_str, index)
+        except Exception as exc:  # noqa: BLE001 - a probe must not break playback
+            sys.stderr.write("subtitle list failed for %s/%d: %s: %s\n"
+                             % (hash_str, index, type(exc).__name__, exc))
+            sys.stderr.flush()
+            tracks = []
+        if not isinstance(tracks, list):
+            tracks = []
+        self._json(200, {"tracks": tracks})
+
+    def _subtitles_vtt(self, hash_str: str, index: int):
+        """One complete WebVTT document for a track id (?id=), absolute cues."""
+        assert ENGINE is not None
+        query = parse_qs(urlsplit(self.path).query)
+        track_id = (query.get("id") or [""])[0].strip()
+        try:
+            self._file_meta(hash_str, index)
+        except KeyError:
+            return self._json(404, {"error": "file not found"})
+        if not track_id:
+            return self._json(404, {"error": "subtitle not found"})
+        try:
+            body = ENGINE.subtitle_vtt_document(hash_str, index, track_id)
+        except SubtitleTrackNotFound:
+            return self._json(404, {"error": "subtitle not found"})
+        except SubtitleNotReady as exc:
+            retry_after = getattr(exc, "retry_after", None) or SUBTITLE_FULL_RETRY_AFTER
+            try:
+                retry_after = int(retry_after)
+            except (TypeError, ValueError):
+                retry_after = 2
+            self._json(503, {"error": "subtitle not ready", "retryAfter": retry_after},
+                       extra_headers={"Retry-After": str(retry_after)})
+            return
+        except (KeyError, IndexError):
+            return self._json(404, {"error": "file not found"})
+        self._send_bytes(body, "text/vtt; charset=utf-8", cache="no-store")
 
     # ------------------------------------------------------------------ hls
     def _segment_not_ready(self):

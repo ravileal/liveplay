@@ -1223,80 +1223,117 @@ video::-webkit-media-text-track-container {
 /* ==========================================================================
    Phone fullscreen: one more size step down
    Real fullscreen on a phone hands the picture the space the browser chrome
-   was holding, so the overlay can spend it on the film instead of on bars.
+   was holding, so the overlay spends it on the film instead of on bars.
    player-ui.js sets is-fs-mobile only for a coarse pointer inside real
-   fullscreen (document, -webkit or the iOS video events); the width fence is
-   a second lock on the door, so the 1280 px television layout can never see
-   any of this even if the class leaked there.
+   fullscreen (document, -webkit or the iOS video events). The CLASS alone is
+   the trigger and no width fence guards it: a landscape phone is 844-932 CSS
+   px wide, so a max-width lock kept the 1080p sizes on exactly the screen with
+   the least height to spare. The television and the desktop never carry the
+   class (no coarse pointer, no fullscreen), so their layout never sees any of
+   this; the measurement in the commit message proves it at 1920x1080.
    ========================================================================== */
 
-@media (max-width: 900px) {
-  .pl.is-fs-mobile .pl-top {
-    gap: 4px;
-    padding-top: 6px;
-    padding-top: max(6px, env(safe-area-inset-top));
-    padding-bottom: 6px;
-    padding-left: 10px;
-    padding-left: max(10px, env(safe-area-inset-left));
-    padding-right: 10px;
-    padding-right: max(10px, env(safe-area-inset-right));
-  }
-
-  .pl.is-fs-mobile .pl-title {
-    font-size: 12px;
-    line-height: 1.2;
-  }
-
-  /* 34 px is the floor: the drawn glyph inside is 22 px, and the circle keeps
-     a comfortable finger target without eating the row. */
-  .pl.is-fs-mobile .pl-icon,
-  .pl.is-fs-mobile .pl-close {
-    width: 34px;
-    height: 34px;
-  }
-
-  .pl.is-fs-mobile .pl-icon svg { width: 22px; height: 22px; }
-
-  .pl.is-fs-mobile .pl-close svg { width: 18px; height: 18px; }
-
-  .pl.is-fs-mobile .pl-bottom {
-    gap: 4px;
-    padding: 0 10px 5px;
-    padding:
-      0
-      max(10px, env(safe-area-inset-right))
-      calc(5px + env(safe-area-inset-bottom))
-      max(10px, env(safe-area-inset-left));
-  }
-
-  .pl.is-fs-mobile .pl-controls { gap: 5px; }
-
-  .pl.is-fs-mobile .pl-times { font-size: 11px; }
-
-  /* 4 px track + 2 × 9 px of padding: a 22 px grab band, the smallest the
-     thumb can take at arm's length, while the drawn line stays light. */
-  .pl.is-fs-mobile .pl-seek {
-    --pl-seek-h: 4px;
-    padding: 9px 0;
-    gap: 4px;
-  }
-
-  .pl.is-fs-mobile .pl-seek-thumb {
-    width: 12px;
-    height: 12px;
-    margin-left: -6px;
-  }
-
-  .pl.is-fs-mobile .pl-big-play {
-    width: 52px;
-    height: 52px;
-  }
-
-  .pl.is-fs-mobile .pl-big-play svg { width: 24px; height: 24px; }
-
-  .pl.is-fs-mobile .pl-vol-pop { padding: 8px 12px; }
-  .pl.is-fs-mobile .pl-vol-pop .pl-vol-slider { width: 104px; }
-
-  .pl.is-fs-mobile .pl-toast { font-size: 15px; padding: 7px 13px; }
-  .pl.is-fs-mobile .pl-vol-tip { font-size: 11px; }
+.pl.is-fs-mobile .pl-top {
+  gap: 4px;
+  padding-top: 3px;
+  padding-top: max(3px, env(safe-area-inset-top));
+  padding-bottom: 3px;
+  padding-left: 10px;
+  padding-left: max(10px, env(safe-area-inset-left));
+  padding-right: 10px;
+  padding-right: max(10px, env(safe-area-inset-right));
 }
+
+/* A single 12 px line, truncated by the shared ellipsis: the file name stays
+   readable while the bar costs 42 px of height instead of 112. */
+.pl.is-fs-mobile .pl-title {
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+/* 34 px is the floor: the drawn glyph inside is 22 px, and the circle keeps
+   a comfortable finger target without eating the row. */
+.pl.is-fs-mobile .pl-icon,
+.pl.is-fs-mobile .pl-close {
+  width: 34px;
+  height: 34px;
+}
+
+.pl.is-fs-mobile .pl-icon svg { width: 22px; height: 22px; }
+
+.pl.is-fs-mobile .pl-close svg { width: 18px; height: 18px; }
+
+/* No gap of its own: the seek band above carries its own padding, and the
+   empty .pl-actions row must not add a second gap below the buttons. */
+.pl.is-fs-mobile .pl-bottom {
+  gap: 0;
+  padding: 0 10px 3px;
+  padding:
+    0
+    max(10px, env(safe-area-inset-right))
+    calc(3px + env(safe-area-inset-bottom))
+    max(10px, env(safe-area-inset-left));
+}
+
+/* The bar as ONE 22 px line: 4 px track in the middle, the two times riding
+   the same band. Two stacked rows cost 43 px for a line and a label; on a
+   390 px-tall landscape screen that difference is the picture. The seek box
+   still spans the full width, which is the box player-ui.js and
+   seek-extras.js map the pointer against, so the mapping is unchanged. */
+.pl.is-fs-mobile .pl-seek {
+  --pl-seek-h: 4px;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+}
+
+/* The wrapper stops being a box: its two spans become flex items of the seek
+   row and keep inheriting their type from it. */
+.pl.is-fs-mobile .pl-times { display: contents; }
+
+.pl.is-fs-mobile #pl-time-now,
+.pl.is-fs-mobile #pl-time-total {
+  font-size: 11px;
+  line-height: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pl.is-fs-mobile #pl-time-now { order: -1; }
+.pl.is-fs-mobile #pl-time-total { order: 1; }
+
+.pl.is-fs-mobile .pl-seek-track {
+  order: 0;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.pl.is-fs-mobile .pl-seek-thumb {
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+}
+
+.pl.is-fs-mobile .pl-controls { gap: 5px; }
+
+.pl.is-fs-mobile .pl-big-play {
+  width: 52px;
+  height: 52px;
+}
+
+.pl.is-fs-mobile .pl-big-play svg { width: 24px; height: 24px; }
+
+.pl.is-fs-mobile .pl-vol-pop { padding: 8px 12px; }
+.pl.is-fs-mobile .pl-vol-pop .pl-vol-slider { width: 104px; }
+
+.pl.is-fs-mobile .pl-toast { font-size: 15px; padding: 7px 13px; }
+.pl.is-fs-mobile .pl-vol-tip { font-size: 11px; }
+
+/* The gap went to zero above; the error line and the retry button bring their
+   own breathing room for the rare open where they exist. The margin lives on
+   the button, never on the empty wrapper: a margin on .pl-actions would cost
+   its 6 px on every open, including the ones with nothing to show. */
+.pl.is-fs-mobile .pl-hint,
+.pl.is-fs-mobile .pl-actions .btn { margin-top: 6px; }
+
