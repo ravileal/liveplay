@@ -1010,6 +1010,15 @@
      faixa vertical com a legenda: a legenda não sobe por cima dela (isso a
      jogava no meio da imagem), ela fica logo acima da barra e estreita para
      passar ao lado. */
+  function stageProbeH() {
+    try {
+      var el = dom.video && dom.video.parentNode;
+      var r = el && el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+      if (r && r.height > 0) return r.height;
+    } catch (e) { /* noop */ }
+    return window.innerHeight || 0;
+  }
+
   function placeCaptions() {
     if (!state.open) return;
     var layer = ensureCaptions();
@@ -1020,8 +1029,11 @@
     var h = bar && bar.offsetHeight ? bar.offsetHeight : 0;
 
     // Folga até a barra: pequena de propósito — a legenda deve ficar colada
-    // embaixo, na faixa onde os olhos já estão lendo o filme.
-    var bottom = h + 8 < 60 ? 60 : h + 8;
+    // embaixo, na faixa onde os olhos já estão lendo o filme. A referência é a
+    // borda VISÍVEL da barra, não o offsetHeight: a caixa dela inclui um
+    // respiro que a tela não mostra e a legenda subia por causa dele.
+    var gap = (stageProbeH() < 480) ? 2 : 4;
+    var bottom = h + gap < 60 ? 60 : h + gap;
 
     // Uma passada pelas pills serve aos dois ajustes: quanto subir e quanto
     // estreitar. Sem pill na tela (ou sem DOM), nada muda.
@@ -1052,6 +1064,13 @@
     } catch (e) { /* noop */ }
     if (!stageH) stageH = window.innerHeight || 0;
     if (!stageW) stageW = window.innerWidth || 0;
+
+    // Mede a partir do topo real da barra dentro do palco.
+    if (bar && bar.getBoundingClientRect && sr) {
+      var br = bar.getBoundingClientRect();
+      var visible = Math.round(sr.bottom - br.top);
+      if (visible > 0 && visible < stageH) bottom = Math.max(visible + gap, 60);
+    }
 
     var maxWidth = '88%';
 

@@ -1257,21 +1257,21 @@ video::-webkit-media-text-track-container {
 /* A single 12 px line, truncated by the shared ellipsis: the file name stays
    readable while the bar costs 42 px of height instead of 112. */
 .pl.is-fs-mobile .pl-title {
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.2;
 }
 
-/* 34 px is the floor: the drawn glyph inside is 22 px, and the circle keeps
-   a comfortable finger target without eating the row. */
+/* 38 px with a 25 px glyph: still a compact row on a 390 px-high screen, but
+   the circles read as controls again from arm's length. */
 .pl.is-fs-mobile .pl-icon,
 .pl.is-fs-mobile .pl-close {
-  width: 34px;
-  height: 34px;
+  width: 38px;
+  height: 38px;
 }
 
-.pl.is-fs-mobile .pl-icon svg { width: 22px; height: 22px; }
+.pl.is-fs-mobile .pl-icon svg { width: 25px; height: 25px; }
 
-.pl.is-fs-mobile .pl-close svg { width: 18px; height: 18px; }
+.pl.is-fs-mobile .pl-close svg { width: 20px; height: 20px; }
 
 /* No gap of its own: the seek band above carries its own padding, and the
    empty .pl-actions row must not add a second gap below the buttons. */
@@ -1291,11 +1291,11 @@ video::-webkit-media-text-track-container {
    still spans the full width, which is the box player-ui.js and
    seek-extras.js map the pointer against, so the mapping is unchanged. */
 .pl.is-fs-mobile .pl-seek {
-  --pl-seek-h: 4px;
+  --pl-seek-h: 5px;
   flex-direction: row;
   align-items: center;
   gap: 8px;
-  padding: 5px 0;
+  padding: 7px 0;
 }
 
 /* The wrapper stops being a box: its two spans become flex items of the seek
@@ -1304,8 +1304,8 @@ video::-webkit-media-text-track-container {
 
 .pl.is-fs-mobile #pl-time-now,
 .pl.is-fs-mobile #pl-time-total {
-  font-size: 11px;
-  line-height: 12px;
+  font-size: 12px;
+  line-height: 13px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -1320,24 +1320,24 @@ video::-webkit-media-text-track-container {
 }
 
 .pl.is-fs-mobile .pl-seek-thumb {
-  width: 12px;
-  height: 12px;
-  margin-left: -6px;
+  width: 13px;
+  height: 13px;
+  margin-left: -6.5px;
 }
 
-.pl.is-fs-mobile .pl-controls { gap: 5px; }
+.pl.is-fs-mobile .pl-controls { gap: 6px; }
 
 .pl.is-fs-mobile .pl-big-play {
-  width: 52px;
-  height: 52px;
+  width: 58px;
+  height: 58px;
 }
 
-.pl.is-fs-mobile .pl-big-play svg { width: 24px; height: 24px; }
+.pl.is-fs-mobile .pl-big-play svg { width: 27px; height: 27px; }
 
 .pl.is-fs-mobile .pl-vol-pop { padding: 8px 12px; }
 .pl.is-fs-mobile .pl-vol-pop .pl-vol-slider { width: 104px; }
 
-.pl.is-fs-mobile .pl-toast { font-size: 15px; padding: 7px 13px; }
+.pl.is-fs-mobile .pl-toast { font-size: 16px; padding: 8px 14px; }
 .pl.is-fs-mobile .pl-vol-tip { font-size: 11px; }
 
 /* The gap went to zero above; the error line and the retry button bring their

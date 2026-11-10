@@ -1425,7 +1425,7 @@
   var TAP_WAIT_MS = 300;     // a lone tap waits this long for a partner
   var DOUBLE_TAP_MS = 340;   // two releases inside this window are one gesture
   var REVEAL_MUTE_MS = 700;  // the tap's own play/pause must not flash the chrome
-  var REVEAL_TAP_MS = 800;   // a second tap this soon after a hidden-chrome tap
+  var REVEAL_TAP_MS = 1300;   // a second tap this soon after a hidden-chrome tap
                              // brings the chrome back (it also covers the lone
                              // tap that already fired at TAP_WAIT_MS)
   var BOTTOM_BAND = 0.2;     // lowest 20 % of the stage: reveal, never play/pause
