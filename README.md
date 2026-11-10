@@ -145,9 +145,13 @@ de progresso com trecho já baixado, tempos e botões redondos de −10 s / play
   `video.webkitEnterFullscreen()` no iPhone/iPad (onde a API de elemento não existe); o ícone segue os
   eventos do navegador, inclusive quando o iOS sai da tela cheia pelos próprios controles.
 - **Mobile**: HUD compacta (botões de 38 px, título 13 px, slider de 5 px com faixa de toque de 25 px),
-  toque na imagem dá play/pause (a HUD continua como está) e toque na superfície da HUD a esconde sem dar
-  play; **duplo toque no meio mostra a HUD**, **duplo toque nas laterais retrocede/avança 10 s** com um
-  aviso curto dos segundos; em tela cheia — paisagem inclusive — a HUD encolhe para botões de 34 px
+  toque na imagem dá play/pause com a HUD **oculta** (o play/pause não pode trazer a barra de volta), toque
+  na superfície da HUD a esconde sem dar play, toque nos **20% de baixo** da tela com a HUD oculta mostra a
+  HUD, um **segundo toque em pouco tempo** também mostra a HUD (sem dar play de novo),
+  **duplo toque no meio mostra a HUD**, **duplo toque nas laterais retrocede/avança 10 s** com um
+  aviso curto dos segundos, e o **swipe para cima com a HUD oculta só traz a HUD** — a faixa de secções
+  abre no swipe seguinte, com a HUD já visível; em tela cheia — paisagem inclusive — a HUD encolhe para
+  botões de 34 px
   (25% da altura da tela), safe-area de notch/home indicator,
   slider de volume vira só o botão de mudo abaixo de 420 px, menu de legenda com 44 px por item e scroll,
   arrastar o dedo **para cima** abre a faixa de capítulos e **para baixo** fecha (gesto por Pointer Events,

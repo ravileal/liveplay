@@ -1005,7 +1005,11 @@
 
   /* A barra de baixo cresce no celular (safe area, alvos maiores): o pé da
      legenda é medido nela em vez de ser um número fixo, com 14 px de sobra
-     entre o texto e os controles. */
+     entre o texto e os controles.
+     Em tela baixa (paisagem de celular) a pill de pular abertura divide a
+     faixa vertical com a legenda: a legenda não sobe por cima dela (isso a
+     jogava no meio da imagem), ela fica logo acima da barra e estreita para
+     passar ao lado. */
   function placeCaptions() {
     if (!state.open) return;
     var layer = ensureCaptions();
@@ -1017,21 +1021,56 @@
 
     var bottom = h + 14 < 70 ? 70 : h + 14;
 
-    // As pills (pular abertura / próximo episódio) ficam acima da barra e no
-    // canto direito: a legenda sobe até passar por cima delas, senão o texto
-    // some atrás do botão.
+    // Uma passada pelas pills serve aos dois ajustes: quanto subir e quanto
+    // estreitar. Sem pill na tela (ou sem DOM), nada muda.
+    var pillTop = 0;
+    var pillLeft = 0;
     try {
       var pills = dom.player.querySelectorAll('.seek-pill');
-      var top = 0;
       for (var i = 0; i < pills.length; i++) {
         var r = pills[i].getBoundingClientRect();
-        if (r.height > 0 && (top === 0 || r.top < top)) top = r.top;
-      }
-      if (top > 0) {
-        var above = window.innerHeight - top + 10;
-        if (above > bottom) bottom = above;
+        if (!r || !(r.height > 0)) continue;
+        if (pillTop === 0 || r.top < pillTop) pillTop = r.top;
+        if (r.left > 0 && (pillLeft === 0 || r.left < pillLeft)) pillLeft = r.left;
       }
     } catch (e) { /* noop */ }
+
+    // O palco é a referência (não a janela): a legenda mora dentro dele.
+    var stageH = 0;
+    var stageLeft = 0;
+    var stageW = 0;
+    try {
+      var stageEl = dom.video && dom.video.parentNode;
+      var sr = stageEl && stageEl.getBoundingClientRect ? stageEl.getBoundingClientRect() : null;
+      if (sr && sr.height > 0) {
+        stageH = sr.height;
+        stageLeft = sr.left;
+        stageW = sr.width;
+      }
+    } catch (e) { /* noop */ }
+    if (!stageH) stageH = window.innerHeight || 0;
+    if (!stageW) stageW = window.innerWidth || 0;
+
+    if (pillTop > 0 && stageH > 0) {
+      var above = stageH - pillTop + 10;
+      // Teto da subida: no máximo ~32% da altura do palco. Em retrato a pill
+      // fica baixa e o teto não morde; em paisagem segura a legenda em cima
+      // da barra em vez de levá-la para o meio do quadro.
+      var cap = Math.round(stageH * 0.32);
+      if (cap < bottom) cap = bottom;
+      if (above > bottom) bottom = above > cap ? cap : above;
+    }
+
+    // Tela baixa: estreita para a legenda passar ao lado da pill, usando a
+    // borda esquerda real dela. 88% quando há espaço ou nenhuma pill.
+    var maxWidth = '88%';
+    if (stageH > 0 && stageH < 480 && pillLeft > 0 && stageW > 0) {
+      var half = 2 * (pillLeft - 10 - (stageLeft + stageW / 2));
+      var pct = Math.round((half / stageW) * 100);
+      if (pct < 50) pct = 50;
+      if (pct > 88) pct = 88;
+      maxWidth = pct + '%';
+    }
 
     if (h > 0) {
       // A altura medida já inclui o padding com safe-area: nada de somar duas.
@@ -1039,6 +1078,7 @@
     } else {
       layer.style.bottom = 'calc(env(safe-area-inset-bottom, 0px) + 96px)';
     }
+    layer.style.maxWidth = maxWidth;
   }
 
   /* O hls.js marca a rendition padrão como 'showing' e o navegador desenha a

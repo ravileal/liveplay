@@ -150,6 +150,7 @@
     stripCloseTimer: null,
     swipeId: null,            // identifier of the finger we are tracking
     swipeArmed: false,        // this touch started somewhere we may use
+    swipeIdle: false,         // the chrome was hidden when the touch started
     swipeLive: false,         // recognised: a swipe, not a tap or a drag
     swipeX: 0,
     swipeY: 0,
@@ -365,6 +366,40 @@
     var next = state.nextFile;
     if (!next || !lp || typeof lp.open !== 'function') return;
     try { lp.open(next.hash, next.index, next.name); } catch (e) { /* noop */ }
+  }
+
+  /* ------------------------------------------------------------ chrome bridge */
+
+  /* The chrome belongs to player-ui.js: it owns .is-idle and the 1.5 s timer
+     that puts it back. There is no imperative hook on the window for it (only
+     window.LPTime, the shared duration), so the reveal here is the player's
+     own channel: the pointermove its stage listener feeds into activity().
+     That removes .is-idle and restarts the auto-hide, exactly like a finger
+     moving over the picture - nothing about the HUD is rebuilt or duplicated.
+     The synthetic event carries no coordinates and no buttons: it cannot seek,
+     focus, tap or reach the stage tap logic. */
+  function chromeHidden() {
+    if (!stage || !stage.classList) return false;
+    try {
+      if (!stage.classList.contains('is-idle')) return false;
+      // The rail forces the bars back on while it is open: a rail-open stage
+      // is a visible chrome even with .is-idle left on it.
+      return !stage.classList.contains('is-strip-open');
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function revealChrome() {
+    if (!stage) return false;
+    if (!chromeHidden()) return true;      // already up: nothing to wake
+    try {
+      // player-ui owns the HUD: ask it through its own entry point.
+      if (window.LPChrome && typeof window.LPChrome.show === 'function') {
+        return window.LPChrome.show() !== false;
+      }
+    } catch (e) { /* noop */ }
+    return false;
   }
 
   /* ------------------------------------------------------------- open/close */
@@ -1771,6 +1806,12 @@
     }
     if (!state.open) return;
     if (evt.key !== 'ArrowDown') return;
+    // ArrowDown on a hidden chrome only brings it back: player-ui.js keeps its
+    // own ArrowDown (show the bars, focus play), so this key is not swallowed.
+    if (chromeHidden()) {
+      revealChrome();
+      return;
+    }
     if (!canOpenStrip(false)) return;
     if (!openStrip()) return;
     // Capture phase: player-ui.js must never see the ArrowDown that opened it
@@ -1870,6 +1911,13 @@
         return;
       }
       if (evt.deltaY <= 0) return;
+      // Hidden chrome: the wheel wakes the HUD and stops there, same rule as
+      // the swipe and the ArrowDown key.
+      if (chromeHidden()) {
+        revealChrome();
+        if (evt.preventDefault) evt.preventDefault();
+        return;
+      }
       if (Date.now() - state.stripClosedAt < STRIP_REOPEN_MS) return;
       if (!canOpenStrip(true)) return;
       if (!openStrip()) return;
@@ -1937,6 +1985,7 @@
   function resetSwipe() {
     state.swipeId = null;
     state.swipeArmed = false;
+    state.swipeIdle = false;
     state.swipeLive = false;
     state.swipeX = 0;
     state.swipeY = 0;
@@ -1973,6 +2022,11 @@
   function armSwipe(id, x, y) {
     state.swipeId = id;
     state.swipeArmed = true;
+    // Captured at the press, never at the release: player-ui.js reveals the
+    // chrome on the first pointermove of the very gesture, so by pointerup the
+    // stage may already be out of .is-idle. The gesture is judged on what the
+    // finger found, which is the state the user saw.
+    state.swipeIdle = chromeHidden();
     state.swipeX = Number(x) || 0;
     state.swipeY = Number(y) || 0;
   }
@@ -2058,6 +2112,7 @@
     var ax = Math.abs(d.dx);
     var ay = Math.abs(d.dy);
     var armed = state.swipeArmed;
+    var startedIdle = state.swipeIdle;
     resetSwipe();
 
     if (!armed) return;
@@ -2066,7 +2121,7 @@
     if (Date.now() < state.swipeCooldownUntil) return;
 
     state.swipeCooldownUntil = Date.now() + SWIPE_COOLDOWN_MS;
-    if (swipeRail(d.dy < 0 ? -1 : 1)) {
+    if (swipeRail(d.dy < 0 ? -1 : 1, startedIdle)) {
       state.swipeTapUntil = Date.now() + SWIPE_TAP_GUARD_MS;
     }
   }
@@ -2106,11 +2161,20 @@
   }
 
   /* One swipe, one action: an open rail ignores swipe-up (it is already there)
-     and a closed one ignores swipe-down. Returns true when it did something. */
-  function swipeRail(dir) {
+     and a closed one ignores swipe-down. Returns true when it did something.
+
+     The chrome comes first. A swipe-up that starts with the HUD hidden spends
+     itself on bringing the HUD back and never opens the rail: the rail is a
+     layer on top of the chrome, so it only answers a gesture the user began
+     with the chrome already on screen. */
+  function swipeRail(dir, startedIdle) {
     if (!state.open) return false;
     if (dir < 0) {
       if (state.strip) return false;
+      if (startedIdle) {
+        revealChrome();
+        return true;      // it still acted: the tap behind it must be swallowed
+      }
       if (Date.now() - state.stripClosedAt < STRIP_REOPEN_MS) return false;
       if (!canOpenStrip(true)) return false;
       return openStrip();

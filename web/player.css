@@ -120,6 +120,12 @@ video::-webkit-media-text-track-container {
   top: 0;
   left: 0;
   right: 0;
+  /* The chrome is its own level above the picture: the caption layer app.js
+     puts in the stage is z-index 1, so a bar left at auto (the same level as
+     the video, painted by DOM order) ended up under the subtitles. 3 keeps the
+     bars over that layer and still under the chapter rail (20) and the
+     skip/next pills (6), which are meant to cover them. */
+  z-index: 3;
   display: flex;
   align-items: center;
   gap: 16px;
@@ -283,6 +289,10 @@ video::-webkit-media-text-track-container {
   left: 0;
   right: 0;
   bottom: 0;
+  /* Same level as .pl-top: the seek row, the buttons and the pills paint over
+     the caption layer (z-index 1) instead of under it. Menus and the volume
+     popover are children of this bar and keep their own order inside it. */
+  z-index: 3;
   padding: 0 44px 30px;
   display: flex;
   flex-direction: column;

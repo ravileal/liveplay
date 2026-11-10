@@ -965,6 +965,7 @@
   video.addEventListener('loadedmetadata', function () {
     cancelPendingTap();
     lastTapAt = 0;
+    lastTapWasHidden = false;
     revealMuteUntil = 0;
     hideVolPop();
     writeVolume();
@@ -1285,6 +1286,12 @@
     return a.tagName === 'BUTTON' || a.tagName === 'INPUT' || a.tagName === 'SELECT' || a.tagName === 'TEXTAREA';
   }
 
+  /* True when the chrome is down for real: the chapter rail forces the bars
+     visible with .is-strip-open, so that state is not hidden. */
+  function chromeHidden() {
+    return stage.classList.contains('is-idle') && !stage.classList.contains('is-strip-open');
+  }
+
   /* The clean picture, asked for explicitly by a tap. The idle timer is
      dropped, and every activity() the rest of this same gesture fires
      (pointerup, click, touchend, a stray mousemove) is ignored for a beat, or
@@ -1301,6 +1308,7 @@
 
   function activity() {
     if (Date.now() < hushUntil) return;           // that was the hiding tap
+    if (Date.now() < revealMuteUntil) return;     // that gesture asked for picture only
     showControls();
   }
 
@@ -1393,9 +1401,17 @@
      Picture: play/pause, whatever the chrome is doing — the middle of the
      screen around the centre button included, which is why that button is a
      real <button> and keeps its own click.
-     Double tap: the middle third only reveals the chrome and cancels the
-     pending play/pause; the side thirds seek -10/+10 s with the toast. A
-     double tap never hides anything.
+     Picture, lowest fifth of the stage: reveal the chrome and nothing else —
+     that band is where the bars come from when they are hidden, so a thumb
+     there is asking for them. It never plays, pauses or seeks, and with the
+     chrome already up the surface rule above owns that band instead.
+     Double tap: the second release of the same gesture brings the chrome back
+     unconditionally, even when the first tap has already played or paused the
+     film (it fires at TAP_WAIT_MS, so on a hidden chrome the pair usually
+     arrives after it). The second tap itself never toggles playback. In the
+     middle third it only reveals; on the side thirds, when the pair is tight
+     enough that the first tap has not acted yet, it also seeks -10/+10 s with
+     the toast. A double tap never hides anything.
      Because the same finger can still start a double tap, the lone-tap job
      waits out the double-tap window before it runs (see coarseTap). Desktop
      keeps today's mapping: the picture is the play/pause surface and a click
@@ -1409,6 +1425,10 @@
   var TAP_WAIT_MS = 300;     // a lone tap waits this long for a partner
   var DOUBLE_TAP_MS = 340;   // two releases inside this window are one gesture
   var REVEAL_MUTE_MS = 700;  // the tap's own play/pause must not flash the chrome
+  var REVEAL_TAP_MS = 800;   // a second tap this soon after a hidden-chrome tap
+                             // brings the chrome back (it also covers the lone
+                             // tap that already fired at TAP_WAIT_MS)
+  var BOTTOM_BAND = 0.2;     // lowest 20 % of the stage: reveal, never play/pause
 
   var tapWasHidden = false;  // chrome state when the finger went down
   var tapOnChrome = false;   // the press landed on the bar surface
@@ -1419,6 +1439,7 @@
 
   var pendingTap = null;     // { timer, wasHidden }: a tap that may still pair
   var lastTapAt = 0;         // release time of the tap before the current one
+  var lastTapWasHidden = false;  // ... and whether it came off a hidden chrome
   var revealMuteUntil = 0;   // play/pause events of a tap stay off the chrome
 
   /* Anything with a job of its own. Matched by class on a div/svg target and
@@ -1461,6 +1482,43 @@
     return 0;
   }
 
+  /* Is the chrome actually off the screen? The chapter rail forces the bars
+     back on while it is open, so a rail-open stage is a visible chrome even
+     with .is-idle still on it. */
+  function chromeHidden() {
+    if (!stage.classList.contains('is-idle')) return false;
+    return !stage.classList.contains('is-strip-open');
+  }
+
+  /* The lowest fifth of the stage, where the seek row and the bottom bar live.
+     With the chrome hidden that band is bare picture, so a finger landing there
+     is asking for the chrome back, not for a play/pause. */
+  function inBottomBand(y) {
+    var rect = stage.getBoundingClientRect();
+    if (!rect || !rect.height) return false;
+    var rel = (Number(y) || 0) - rect.top;
+    return rel >= rect.height * (1 - BOTTOM_BAND);
+  }
+
+  /* The press coordinates are what the tap is judged on; a scripted click has
+     no press of its own and falls back to the release. */
+  function pressY(evt) {
+    if (tapDownAt && Date.now() - tapDownAt <= 900) return tapDownY;
+    return Number(evt && evt.clientY) || 0;
+  }
+
+  /* The one path that puts the chrome back from a tap. It is unconditional:
+     the mute window of the tap before it must not swallow it, which is exactly
+     what kept the HUD away when the second tap of a pair followed a play/pause
+     it had just caused. */
+  function revealChrome() {
+    revealMuteUntil = 0;
+    // ...and the hush window left by a tap that just hid it: a gesture that
+    // starts right after that tap still means "bring the chrome back".
+    hushUntil = 0;
+    showControls();
+  }
+
   function cancelPendingTap() {
     if (!pendingTap) return;
     if (pendingTap.timer) window.clearTimeout(pendingTap.timer);
@@ -1478,6 +1536,7 @@
     tapDownAt = 0;
     tapAt = 0;
     lastTapAt = 0;
+    lastTapWasHidden = false;
     revealMuteUntil = 0;
     cancelPendingTap();
   }
@@ -1507,20 +1566,53 @@
     var now = Date.now();
     var wasHidden = tapWasHidden;
     tapWasHidden = false;
+    var gap = lastTapAt > 0 ? now - lastTapAt : -1;
 
-    if (pendingTap && now - lastTapAt <= DOUBLE_TAP_MS) {
-      cancelPendingTap();
+    /* Two releases inside DOUBLE_TAP_MS are one gesture whose partner is still
+       waiting (pendingTap alive): the pair seeks on the sides, and the middle
+       only reveals. */
+    var pair = !!pendingTap && gap >= 0 && gap <= DOUBLE_TAP_MS;
+
+    /* The gesture the viewer actually makes on a hidden chrome: tap, see the
+       film stop or start, tap again because the HUD never came back. The lone
+       tap has already run by then (it fires at TAP_WAIT_MS, before this
+       window closes), so a pending-tap test alone would read this as a brand
+       new tap and toggle playback a second time instead of revealing. The
+       second tap of such a pair only ever reveals — never plays, never
+       pauses, whatever the first one did. */
+    var reveal = wasHidden && lastTapWasHidden && gap >= 0 && gap <= REVEAL_TAP_MS;
+
+    if (reveal) {
+      cancelPendingTap();                     // ... and no second toggle
       lastTapAt = now;
+      lastTapWasHidden = false;
+      revealChrome();
+      // The side seek belongs to the tight pair, where the first tap never
+      // acted; after that the lone tap already played or paused the film and
+      // jumping it as well would be two jobs from one finger.
+      if (!pair) return;
       var dir = tapThird(x);
-      showControls();                         // a double tap always reveals
       if (!dir) return;                       // middle third: reveal only
       nudge(dir * SEEK_STEP);
       showSeekToast(dir * SEEK_STEP);
       return;
     }
 
+    if (pair) {
+      cancelPendingTap();
+      lastTapAt = now;
+      lastTapWasHidden = false;
+      showControls();                         // a double tap always reveals
+      var third = tapThird(x);
+      if (!third) return;                     // middle third: reveal only
+      nudge(third * SEEK_STEP);
+      showSeekToast(third * SEEK_STEP);
+      return;
+    }
+
     cancelPendingTap();
     lastTapAt = now;
+    lastTapWasHidden = wasHidden;
     pendingTap = {
       timer: window.setTimeout(function () {
         pendingTap = null;
@@ -1539,6 +1631,7 @@
       swallowTap = false;
       cancelPendingTap();
       tapAt = Date.now();
+      lastTapWasHidden = false;
       showControls();
       return;
     }
@@ -1559,7 +1652,21 @@
     if (pressWasOnChrome(evt)) {
       cancelPendingTap();                             // a pending toggle dies here
       lastTapAt = tapAt;
+      lastTapWasHidden = false;
       hideControls();
+      return;
+    }
+
+    /* With the chrome hidden, the lowest fifth of the picture is a reveal
+       strip, not a play/pause button: that is where the seek row and the
+       bottom bar come from, so the finger there is asking for the chrome. It
+       only applies while the chrome is hidden — with the bars on screen the
+       surface rule above already owns that band. */
+    if (tapWasHidden && inBottomBand(pressY(evt))) {
+      cancelPendingTap();                             // a pending toggle dies here
+      lastTapAt = tapAt;
+      lastTapWasHidden = false;
+      revealChrome();
       return;
     }
 
@@ -1596,18 +1703,32 @@
      which cannot happen while they are hidden) brings them back. */
   stage.addEventListener('pointerdown', function (evt) {
     if (coarsePointer() && evt) {
-      tapWasHidden = stage.classList.contains('is-idle');
+      tapWasHidden = chromeHidden();
       tapOnChrome = onChromeSurface(evt.target);
       tapDownX = evt.clientX;
       tapDownY = evt.clientY;
       tapDownAt = Date.now();
-      if (!tapWasHidden) activity();      // touching a visible chrome keeps it up
+      if (!tapWasHidden) {
+        activity();                       // touching a visible chrome keeps it up
+      } else {
+        // Held down on a clean picture: this gesture is play/pause, and the
+        // pointermove/touchend/click that follow it are the same gesture — a
+        // trailing synthetic move must not be what puts the bars back.
+        revealMuteUntil = Date.now() + REVEAL_MUTE_MS;
+      }
       return;
     }
     activity();
   });
 
-  stage.addEventListener('pointermove', activity);
+  /* A thumb never lands dead still: the jitter is a pointermove, and on a
+     hidden chrome it must not be what brings the bars back. Only a real move
+     over a visible chrome wakes it. */
+  stage.addEventListener('pointermove', function (evt) {
+    if (evt && evt.pointerType === 'touch' && (tapWasHidden || Date.now() < revealMuteUntil)) return;
+    activity();
+  });
+
   stage.addEventListener('mouseenter', activity);
 
   stage.addEventListener('touchstart', function (evt) {
@@ -1617,7 +1738,7 @@
       // exists) and captured the state the finger saw; an engine without it is
       // the only one that reads here.
       if (!window.PointerEvent) {
-        tapWasHidden = stage.classList.contains('is-idle');
+        tapWasHidden = chromeHidden();
         tapOnChrome = onChromeSurface(evt.target);
         tapDownAt = Date.now();
       }
@@ -1845,6 +1966,16 @@
   setupFullscreen();   // gone on the TV box and where the API is missing
   syncFsMobile();      // the page may already be fullscreen when this runs
   installShield();
+  /* Chrome control for the siblings: seek-extras needs to bring the HUD back
+     when a gesture starts with it hidden. A real entry point, not a synthetic
+     event — poking pointermove to trigger activity() made the reveal depend on
+     that listener surviving. */
+  window.LPChrome = {
+    show: function () { revealChrome(); return true; },
+    hide: function () { if (!isOpen()) return false; hideControls(); return true; },
+    hidden: function () { return isOpen() && chromeHidden(); }
+  };
+
   if (isOpen()) onPlayerOpen();   // the player may already be open right now
   resolveAuth(0);     // the player may already be open when this script runs
   renderProgress();
