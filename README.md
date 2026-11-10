@@ -135,10 +135,12 @@ de progresso com trecho já baixado, tempos e botões redondos de −10 s / play
   mesmo fora da barra) e também depois de qualquer salto por teclado ou pelos botões ±10 s. O card é só
   a imagem; o tempo selecionado fica numa etiqueta **abaixo** da barra.
 - **Capítulos**: marcas brancas de 3 px no slider, vindas dos capítulos do próprio arquivo (`/markers`).
-- **Snap para capítulo**: um salto que caia a até 2,5 % da duração (mínimo 5 s, máximo 25 s) de uma marca
-  vai exatamente para ela, para frente ou para trás.
-- **Faixa de capítulos (estilo Plex)**: seta ↓ com o player em foco, ou scroll para baixo, abre uma faixa
-  horizontal com miniatura + tempo + nome de cada seção; escolher pula para ela. ↑/Esc fecham.
+- **Snap para capítulo**: um arrasto que termine a até 2,5 % da duração (mínimo 5 s, máximo 25 s) de uma
+  marca vai exatamente para ela. Os passos discretos de ±10 s (setas e botões) só são capturados se a
+  marca estiver a menos de 2,5 s, e nunca voltam para a marca em que o playhead já está.
+- **Faixa de capítulos (estilo Plex)**: seta ↓ com o foco na linha de baixo, ou scroll para baixo, abre uma
+  faixa acima da barra de controles (a HUD continua visível) com miniatura + tempo + nome de cada seção;
+  escolher pula para ela. Fecha com ↑, Esc, scroll para cima ou clique no vídeo.
 - **Pular abertura / Próximo episódio**: derivados dos capítulos nomeados — a abertura (`Opening`, `OP1`)
   gera o botão de pular e o bloco final (`Ending`, `Credits`, `ED`) gera o de próximo episódio com
   contagem de 10 s; interagir cancela. Capítulo sem nome não inventa marcador.

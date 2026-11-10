@@ -20,6 +20,8 @@
   var SNAP_MAX_S = 25;           // ...and this ceiling
   var SNAP_LOCK_MS = 1500;       // a corrected seek must not be corrected again
   var SNAP_TOLERANCE_S = 0.3;
+  var SNAP_KEY_S = 2.5;          // ±10 s steps only snap when the mark is right there
+  var SNAP_KEY_MS = 450;         // how long after a key/button press a seek counts as one
   var STRIP_REOPEN_MS = 400;     // wheel momentum must not reopen the strip
   var STRIP_THUMB_BATCH = 2;     // thumbnails started per tick
   var STRIP_THUMB_GAP_MS = 90;
@@ -115,6 +117,8 @@
     flashTimer: null,
     snapTo: null,             // target of a correction we just applied
     snapAt: 0,
+    keySeekUntil: 0,          // a ±10 s step is in flight: snap only if very close
+    lastTime: 0,              // playhead before the current seek (snap origin)
     strip: null,
     stripRail: null,
     stripCards: null,
@@ -264,12 +268,26 @@
   function positionPills() {
     if (!state.pills || !stage || !controls) return;
     var sr = stage.getBoundingClientRect();
+    var anchor = q('.pl-seek') || controls;
+    var ar = anchor.getBoundingClientRect();
     var cr = controls.getBoundingClientRect();
-    if (!sr.height || !cr.height) return;
-    var bottom = Math.max(12, sr.bottom - cr.top + 12);
+    if (!sr.height || !ar.height) return;
+    // Above the slider, not above the buttons: the progress bar and the pill
+    // never share the same band.
+    var bottom = Math.max(12, sr.bottom - ar.top + 12);
     var right = Math.max(0, sr.right - cr.right);
     state.pills.style.bottom = bottom + 'px';
     state.pills.style.right = right + 'px';
+  }
+
+  /* The chapter strip sits on top of the bottom bar, never over the slider:
+     the HUD stays readable while the rail is open. */
+  function positionStrip() {
+    var panel = state.strip;
+    if (!panel) return;
+    var bar = q('.pl-bottom');
+    var h = bar ? bar.getBoundingClientRect().height : 0;
+    panel.style.bottom = Math.round((h > 0 ? h : 161) + 8) + 'px';
   }
 
   /* --------------------------------------------------------------- LP bridge */
@@ -402,6 +420,7 @@
     state.nextShownKey = '';
     state.suppressUntil = 0;
     state.snapTo = null;
+    state.lastTime = 0;
     if (state.suppressTimer) {
       window.clearTimeout(state.suppressTimer);
       state.suppressTimer = null;
@@ -909,7 +928,7 @@
   /* Threshold: 2.5% of the duration clamped to 5–25 s. Skipped when there are
      no chapters, when the duration is unknown and when the playhead already
      sits in a chapter's first second (otherwise it would re-snap forever). */
-  function snapTarget(t, total) {
+  function snapTarget(t, total, origin) {
     var m = state.markers;
     if (!m || !m.chapters || !m.chapters.length) return null;
     if (!(total > 0) || !isFinite(t) || t <= 0) return null;
@@ -917,6 +936,12 @@
     var window_s = total * SNAP_RATIO;
     if (window_s < SNAP_MIN_S) window_s = SNAP_MIN_S;
     if (window_s > SNAP_MAX_S) window_s = SNAP_MAX_S;
+    // Discrete ±10 s steps keep their exact length: only a mark that is almost
+    // under the playhead may capture them.
+    if (Date.now() < state.keySeekUntil && window_s > SNAP_KEY_S) window_s = SNAP_KEY_S;
+
+    var known = isFinite(origin) && origin > 0;
+    var forward = known ? t > origin : true;
 
     var best = null;
     var bestDist = Infinity;
@@ -924,6 +949,12 @@
       var start = m.chapters[i].start;
       if (!isFinite(start) || start <= 0.5 || start >= total) continue;
       if (t >= start && t < start + 1) continue;   // already at its head
+      // Never drag the playhead back to the chapter it is sitting on: that
+      // makes +10/-10 impossible right after a snap.
+      if (known && Math.abs(origin - start) < 1) continue;
+      // Only marks ahead of (or behind) the current position count.
+      if (known && forward && start <= origin + 0.75) continue;
+      if (known && !forward && start >= origin - 0.75) continue;
       var dist = Math.abs(t - start);
       if (dist > window_s || dist >= bestDist) continue;
       bestDist = dist;
@@ -943,7 +974,7 @@
       if (fresh && near) return t;   // this is our own corrected seek
     }
     var total = totalDuration();
-    var target = snapTarget(t, total);
+    var target = snapTarget(t, total, state.lastTime);
     if (target === null) return null;
 
     state.snapTo = target;
@@ -1179,6 +1210,8 @@
     state.stripCards = cards;
     state.stripOpener = document.activeElement;
     state.stripIndex = -1;
+    if (stage) stage.classList.add('is-strip-open');
+    positionStrip();
 
     var start = chapterIndexAt(video ? (video.currentTime || 0) : 0);
     selectStrip(start, true);
@@ -1305,6 +1338,7 @@
     var opener = state.stripOpener;
 
     clearStripThumbTimer();
+    if (stage) stage.classList.remove('is-strip-open');
     state.strip = null;
     state.stripRail = null;
     state.stripCards = null;
@@ -1339,7 +1373,7 @@
     return !!q('.pl-menu-wrap.is-open');
   }
 
-  function canOpenStrip() {
+  function canOpenStrip(anywhere) {
     if (!state.open || !stage) return false;
     var m = state.markers;
     if (!m || !m.chapters || !m.chapters.length) return false;
@@ -1350,10 +1384,12 @@
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return false;
     if (isInsidePills(active)) return false;   // ArrowDown there returns to play
 
-    if (!active || active === document.body || active === document.documentElement) {
-      return true;
-    }
-    if (active === stage) return true;
+    if (anywhere) return true;                 // wheel: the whole stage counts
+
+    // Keys: only from the bottom row, so ArrowDown from the video still walks
+    // into the chrome (player-ui.js focuses the play button).
+    if (!active || active === document.body || active === document.documentElement) return false;
+    if (active === stage) return false;
     if (stage.contains && stage.contains(active)) {
       if (controls && controls.contains(active)) return true;
       if (seek && seek.contains(active)) return true;
@@ -1402,7 +1438,7 @@
     }
     if (!state.open) return;
     if (evt.key !== 'ArrowDown') return;
-    if (!canOpenStrip()) return;
+    if (!canOpenStrip(false)) return;
     if (!openStrip()) return;
     // Capture phase: player-ui.js must never see the ArrowDown that opened it
     // (it would move focus to #pl-play behind the strip).
@@ -1452,12 +1488,18 @@
     if (!state.open) return;
     updateSkipIntro();
     updateNext();
+    if (video) state.lastTime = video.currentTime || 0;
   }
 
   function bindStage() {
     if (!stage || stage.__seekExtras) return;
     stage.__seekExtras = true;
     stage.addEventListener('pointerdown', function (evt) {
+      // Clicking the picture (or anywhere outside the panel) dismisses the
+      // chapter strip, exactly like a click on a native overlay.
+      if (state.strip && state.strip.contains && !state.strip.contains(evt.target)) {
+        closeStrip(false);
+      }
       if (!state.open || !state.countdownTimer) return;
       if (isInsidePills(evt.target)) return;
       cancelCountdown();
@@ -1472,6 +1514,12 @@
     var fn = function (evt) {
       if (!state.open) return;
       if (state.strip) {
+        // Wheel up closes the strip; wheel down scrolls the rail.
+        if (evt.deltaY < 0 && Math.abs(evt.deltaY) >= Math.abs(evt.deltaX)) {
+          if (evt.preventDefault) evt.preventDefault();
+          closeStrip(true);
+          return;
+        }
         if (state.stripRail && Math.abs(evt.deltaY) >= Math.abs(evt.deltaX)) {
           state.stripRail.scrollLeft += evt.deltaY;
           if (evt.preventDefault) evt.preventDefault();
@@ -1480,7 +1528,7 @@
       }
       if (evt.deltaY <= 0) return;
       if (Date.now() - state.stripClosedAt < STRIP_REOPEN_MS) return;
-      if (!canOpenStrip()) return;
+      if (!canOpenStrip(true)) return;
       if (!openStrip()) return;
       if (evt.preventDefault) evt.preventDefault();
     };
@@ -1498,6 +1546,16 @@
   function bindKeys() {
     window.addEventListener('keydown', onKeyCapture, true);
 
+    // The on-screen −10/+10 buttons are discrete steps too: give them the same
+    // tight snap window as the arrow keys.
+    document.addEventListener('click', function (evt) {
+      var node = evt && evt.target;
+      if (!node || !node.closest) return;
+      if (node.closest('#pl-back') || node.closest('#pl-fwd')) {
+        state.keySeekUntil = Date.now() + SNAP_KEY_MS;
+      }
+    }, true);
+
     document.addEventListener('keydown', function (evt) {
       if (!state.open || state.strip) return;
       var key = evt.key;
@@ -1511,6 +1569,8 @@
       var active = document.activeElement;
       var tag = (active && active.tagName) || '';
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+
+      if (key === 'ArrowLeft' || key === 'ArrowRight') state.keySeekUntil = Date.now() + SNAP_KEY_MS;
 
       if (key === 'ArrowUp' && !isInsidePills(active)) {
         var pill = visiblePill();
@@ -1538,6 +1598,7 @@
     pollForLp();
     window.addEventListener('resize', function () {
       positionPills();
+      positionStrip();
       hidePreview();
     });
   }
