@@ -131,14 +131,20 @@ de progresso com trecho já baixado, tempos e botões redondos de −10 s / play
   apenas como fallback interno, sem botão, para quando `window.Hls` não estiver disponível.
 - **Anel de download**: no lugar do mapa de peças pontilhado, um anel em volta do botão central mostra o
   percentual que o torrent já entregou (some quando está 100% e tocando bem).
-- **Prévia no slider**: passar o mouse mostra quadro + tempo + capítulo do ponto (`/thumb`), com debounce
-  e tolerância a trecho ainda não baixado.
-- **Capítulos**: marcas finas no slider, vindas dos capítulos do próprio arquivo (`/markers`).
+- **Prévia no slider**: a miniatura aparece no hover, enquanto o arrasto acontece (segue o dedo/mouse
+  mesmo fora da barra) e também depois de qualquer salto por teclado ou pelos botões ±10 s. O card é só
+  a imagem; o tempo selecionado fica numa etiqueta **abaixo** da barra.
+- **Capítulos**: marcas brancas de 3 px no slider, vindas dos capítulos do próprio arquivo (`/markers`).
+- **Snap para capítulo**: um salto que caia a até 2,5 % da duração (mínimo 5 s, máximo 25 s) de uma marca
+  vai exatamente para ela, para frente ou para trás.
+- **Faixa de capítulos (estilo Plex)**: seta ↓ com o player em foco, ou scroll para baixo, abre uma faixa
+  horizontal com miniatura + tempo + nome de cada seção; escolher pula para ela. ↑/Esc fecham.
 - **Pular abertura / Próximo episódio**: derivados dos capítulos nomeados — a abertura (`Opening`, `OP1`)
   gera o botão de pular e o bloco final (`Ending`, `Credits`, `ED`) gera o de próximo episódio com
   contagem de 10 s; interagir cancela. Capítulo sem nome não inventa marcador.
-- **Legenda**: `video::cue` branco, sem caixa de fundo, com sombra preta em camadas; o seletor é um
-  dropdown escuro próprio que espelha a escolha no `<select>` nativo escondido.
+- **Legenda**: `video::cue` branco, sem caixa de fundo, com sombra preta em camadas e bloco subido ~9 %
+  da altura do vídeo (longe da barra); o seletor é um botão redondo só com ícone CC que abre um dropdown
+  escuro próprio e espelha a escolha no `<select>` nativo escondido.
 - **hls.js 1.7.4 é servido pelo próprio app** (`web/hls.min.js`), não por CDN: a TV não tem rota para o
   jsdelivr.
 

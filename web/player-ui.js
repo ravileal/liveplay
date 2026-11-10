@@ -202,6 +202,8 @@
       items[0].classList.add('is-selected');
       items[0].setAttribute('aria-selected', 'true');
     }
+    // '-1' is app.js' "Desligada" option: the icon goes muted for it.
+    if (subsWrap) subsWrap.classList.toggle('is-on', found && value !== '-1');
     if (subsCurrent) subsCurrent.textContent = label || 'Legendas';
     if (subsBtn) subsBtn.title = label || '';
   }

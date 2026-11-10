@@ -81,6 +81,15 @@ video::-webkit-media-text-track-display {
   background-color: transparent !important;
 }
 
+/* Cue placement: WebVTT line settings come from the stream, but the box that
+   holds the cue lines is ours to move. Chromium parks it ~6% above the bottom
+   edge, right on top of our control bar, so lift the whole track container by
+   9% of the video height. A percentage resolves against the video box (not
+   the text box), so it scales with the picture at any resolution. */
+video::-webkit-media-text-track-container {
+  transform: translateY(-9%);
+}
+
 /* ------------------------------------------------------------------ scrims */
 
 .pl-scrim {
@@ -203,7 +212,10 @@ video::-webkit-media-text-track-display {
   transition: transform 160ms ease, background 160ms ease, opacity 200ms ease;
 }
 
-.pl-big-play svg { width: 52px; height: 52px; margin-left: 6px; }
+/* No offset margin here: the svg box is already centred by flex, and the play
+   path is drawn the way Material does it (mass centroid on the box centre),
+   so an extra margin is what used to shove the glyph to the right. */
+.pl-big-play svg { width: 52px; height: 52px; }
 
 .pl-big-play:hover,
 .pl-big-play:focus-visible {
@@ -313,17 +325,28 @@ video::-webkit-media-text-track-display {
 
 .pl-spacer { flex: 1 1 auto; }
 
+/* Hidden must win over the flex rule below: the control only exists while the
+   stream actually carries subtitle tracks. */
+.pl-subs[hidden] { display: none; }
+
 .pl-subs {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.pl-label {
-  font-size: 13px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.6);
+/* Visually hidden, still announced: the selected track name lives here. */
+.pl-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* -------------------------------------------------- custom subtitle dropdown */
@@ -349,54 +372,23 @@ video::-webkit-media-text-track-display {
   position: relative;
 }
 
-.pl-menu-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  max-width: 260px;
-  padding: 8px 12px 8px 16px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
-  color: #fff;
-  font: inherit;
-  font-size: 15px;
-  line-height: 1.2;
-  cursor: pointer;
-  transition: background 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+/* The control is an icon button shaped like the transport buttons (.pl-icon
+   supplies size, circle and hover); only the on/off state lives here. */
+.pl-subs-btn { position: relative; }
+
+/* Legendas desligadas: the glyph sits back at half strength. A selected track
+   brings it to full white and lights the caption lines in the accent colour. */
+.pl-ico-subs {
+  opacity: 0.5;
+  transition: opacity 140ms ease;
 }
 
-.pl-menu-btn-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+.pl-subs.is-on .pl-ico-subs { opacity: 1; }
 
-.pl-chevron {
-  flex: 0 0 auto;
-  width: 16px;
-  height: 16px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  transition: transform 160ms ease;
-}
+.pl-subs.is-on .pl-subs-line { stroke: var(--accent, #4ea1ff); }
 
-.pl-subs.is-open .pl-menu-btn {
-  background: rgba(255, 255, 255, 0.16);
-  border-color: rgba(255, 255, 255, 0.3);
-}
-
-.pl-subs.is-open .pl-chevron { transform: rotate(180deg); }
-
-.pl-menu-btn:hover,
-.pl-menu-btn:focus-visible {
-  background: rgba(255, 255, 255, 0.18);
-  outline: none;
-  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.7);
+.pl-subs.is-open .pl-subs-btn {
+  background: rgba(255, 255, 255, 0.22);
 }
 
 .pl-menu {
@@ -490,8 +482,6 @@ video::-webkit-media-text-track-display {
   .pl-icon svg { width: 22px; height: 22px; }
   .pl-big-play { width: 84px; height: 84px; }
   .pl-big-play svg { width: 38px; height: 38px; }
-  .pl-label { display: none; }
-  .pl-menu-btn { max-width: 150px; font-size: 13px; padding: 6px 10px 6px 12px; }
   .pl-menu { min-width: 180px; }
   video::cue { font-size: 6vh; }
 }
@@ -506,8 +496,7 @@ video::-webkit-media-text-track-display {
   .pl-big-play,
   .pl-seek-track,
   .pl-seek-thumb,
-  .pl-menu-btn,
-  .pl-chevron,
+  .pl-ico-subs,
   .pl-menu {
     transition: none !important;
     animation: none !important;

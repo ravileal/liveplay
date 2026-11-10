@@ -58,7 +58,7 @@
 
       <div id="pl-center" class="pl-center">
         <button id="pl-big-play" class="pl-big-play" type="button" aria-label="Reproduzir">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z" fill="currentColor" stroke="none"/></svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.33 5l11 7-11 7z" fill="currentColor" stroke="none"/></svg>
         </button>
       </div>
 
@@ -82,7 +82,7 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 6L5 12l6 6M19 6l-6 6 6 6"/></svg>
           </button>
           <button id="pl-play" class="pl-icon pl-play" type="button" aria-label="Reproduzir ou pausar">
-            <svg class="pl-ico-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z" fill="currentColor" stroke="none"/></svg>
+            <svg class="pl-ico-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.33 5l11 7-11 7z" fill="currentColor" stroke="none"/></svg>
             <svg class="pl-ico-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5v14M15 5v14"/></svg>
           </button>
           <button id="pl-fwd" class="pl-icon" type="button" aria-label="Avançar 10 segundos">
@@ -92,13 +92,15 @@
           <span class="pl-spacer"></span>
 
           <div id="pl-subs" class="pl-subs" hidden>
-            <span class="pl-label">Legenda</span>
             <select id="subs-select" class="subs-select" tabindex="-1" aria-hidden="true" hidden></select>
             <div class="pl-menu-wrap">
-              <button id="subs-toggle" class="pl-menu-btn" type="button"
-                      aria-haspopup="listbox" aria-expanded="false" aria-controls="subs-menu">
-                <span id="subs-current" class="pl-menu-btn-text">Legendas</span>
-                <svg class="pl-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+              <button id="subs-toggle" class="pl-icon pl-subs-btn" type="button"
+                      aria-label="Legenda" aria-haspopup="listbox" aria-expanded="false" aria-controls="subs-menu">
+                <svg class="pl-ico-subs" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect class="pl-subs-frame" x="3.5" y="5" width="17" height="14" rx="3"/>
+                  <path class="pl-subs-line" d="M7.5 14.5h3.5M13 14.5h3.5"/>
+                </svg>
+                <span id="subs-current" class="pl-sr-only">Legendas</span>
               </button>
               <ul id="subs-menu" class="pl-menu" role="listbox" aria-label="Faixas de legenda" hidden></ul>
             </div>

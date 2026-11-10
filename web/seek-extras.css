@@ -2,9 +2,10 @@
    accent #4ea1ff, pill radii 999px to match the existing round buttons.
    Owns only the nodes injected by seek-extras.js. */
 
-/* .pl-seek is position:static in player.css; this anchor lets the hover card
-   sit above the bar. The pill stack lives on #pl-stage (it must stay visible
-   while the chrome is idle) and is positioned by seek-extras.js. */
+/* .pl-seek is position:static in player.css; this anchor lets the preview
+   card, its timecode and the chapter ticks sit properly. The pill stack lives
+   on #pl-stage (it must stay visible while the chrome is idle) and is
+   positioned by seek-extras.js. */
 .pl-seek { position: relative; }
 
 /* ------------------------------------------------------- download ring */
@@ -94,34 +95,47 @@
   50% { opacity: 0.45; }
 }
 
-/* ------------------------------------------------------- chapter ticks */
+/* ------------------------------------------------------- chapter marks */
 
+/* Full-height 3px bars over the buffered/played fill. top/bottom -2px add a
+   2px overhang on each side, so the mark is 10px tall on the resting 6px
+   track and 14px on the hovered/focused 10px track. Solid white reads over
+   both the blue played fill and the translucent buffered fill; the 1px dark
+   ring keeps it separated when the bar is thin. */
 .seek-chapter-tick {
   position: absolute;
-  top: -3px;
-  bottom: -3px;
-  width: 2px;
-  margin-left: -1px;
+  top: -2px;
+  bottom: -2px;
+  width: 3px;
+  margin-left: -1.5px;
   border-radius: 1px;
-  background: rgba(255, 255, 255, 0.55);
-  box-shadow: 0 0 2px rgba(0, 0, 0, 0.55);
+  background: #ffffff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.65), 0 0 4px rgba(0, 0, 0, 0.5);
   pointer-events: none;
   z-index: 3;
 }
 
-/* ------------------------------------------------------- hover preview */
+/* Ticks sit above the fill layers and below the thumb. */
+.pl-seek .pl-seek-thumb {
+  z-index: 4;
+}
 
+/* ------------------------------------------------------------ preview card */
+
+/* Image only, above the bar. The timecode is #seek-preview-time, a sibling
+   that sits under the slider (over the static times row). */
 .seek-preview {
   position: absolute;
-  bottom: calc(100% + 12px);
+  bottom: calc(100% + 10px);
   left: 0;
   width: 176px;
+  height: 99px;
   transform: translateX(-50%);
   border-radius: 10px;
   overflow: hidden;
-  background: rgba(10, 12, 14, 0.94);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+  background: #000;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.62);
   pointer-events: none;
   z-index: 8;
 }
@@ -131,36 +145,172 @@
 .seek-preview img {
   display: block;
   width: 100%;
-  height: auto;
-  max-height: 104px;
+  height: 100%;
   object-fit: cover;
   background: #000;
 }
 
 .seek-preview img[hidden] { display: none; }
 
-.seek-preview-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 6px 9px 7px;
+/* 503 before the range is downloaded: the card stays a dark frame. */
+.seek-preview.is-no-thumb {
+  background: #05070a;
+  border-color: rgba(255, 255, 255, 0.24);
 }
 
 .seek-preview-time {
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
+  position: absolute;
+  /* .pl-seek has 6px bottom padding, so this lands on the times row:
+     below the track, horizontally on the same centre as the card. */
+  bottom: 6px;
+  left: 0;
+  transform: translateX(-50%);
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(8, 10, 12, 0.94);
   color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 9;
 }
 
-.seek-preview-chapter {
-  font-size: 11px;
-  color: rgba(255, 255, 255, 0.62);
+.seek-preview-time[hidden] { display: none; }
+
+/* ------------------------------------------------------- chapter strip */
+
+/* Slides up over the video, above the seek row. Height is capped so a 720p
+   stage never overflows vertically. */
+.seek-strip {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 118px;
+  padding: 16px 44px 18px;
+  background: linear-gradient(to top,
+    rgba(6, 8, 11, 0.98) 0%,
+    rgba(6, 8, 11, 0.95) 62%,
+    rgba(6, 8, 11, 0.9) 100%);
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 -18px 44px rgba(0, 0, 0, 0.55);
+  max-height: calc(100% - 168px);
+  overflow: hidden;
+  z-index: 12;
+}
+
+.seek-strip-rail {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  justify-content: safe center;   /* centred when the cards fit, scrolls from the left when they do not */
+  gap: 16px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 4px 2px 6px;
+  scroll-behavior: smooth;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+}
+
+.seek-strip-rail::-webkit-scrollbar { height: 6px; }
+.seek-strip-rail::-webkit-scrollbar-track { background: transparent; }
+.seek-strip-rail::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+}
+
+.seek-strip-card {
+  flex: 0 0 248px;
+  width: 248px;
+  display: block;
+  padding: 0;
+  border: 2px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  transition: border-color 140ms ease, box-shadow 140ms ease,
+    transform 140ms ease, background 140ms ease;
+}
+
+.seek-strip-thumb {
+  position: relative;
+  height: 140px;
+  background: #000;
+  overflow: hidden;
+}
+
+.seek-strip-card img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: #000;
+}
+
+.seek-strip-card img[hidden] { display: none; }
+
+/* No thumbnail (503/404, or still loading): the fixed box keeps the card size
+   and shows a quiet placeholder behind the time + title. */
+.seek-strip-card.is-no-thumb .seek-strip-thumb {
+  background:
+    repeating-linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.06) 0 12px,
+      rgba(255, 255, 255, 0.02) 12px 24px
+    );
+}
+
+.seek-strip-card.is-no-thumb {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.03));
+}
+
+.seek-strip-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 12px 11px;
+}
+
+.seek-strip-time {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.seek-strip-name {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.25;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.seek-preview-chapter[hidden] { display: none; }
+/* D-pad focus and the selected card are the same thing: a bright ring that
+   reads from a couch. */
+.seek-strip-card.is-selected,
+.seek-strip-card:focus-visible {
+  border-color: rgba(255, 255, 255, 0.92);
+  background: rgba(255, 255, 255, 0.14);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--accent, #4ea1ff), 0 12px 30px rgba(0, 0, 0, 0.6);
+  transform: translateY(-3px);
+}
+
+.seek-strip-card.is-selected .seek-strip-time,
+.seek-strip-card:focus-visible .seek-strip-time {
+  color: rgba(255, 255, 255, 0.88);
+}
 
 /* ------------------------------------------------- skip / next pills */
 
@@ -228,14 +378,38 @@
 
   .seek-pill { height: 40px; padding: 0 16px; font-size: 13px; }
 
-  .seek-preview { width: 148px; }
-  .seek-preview img { max-height: 84px; }
+  .seek-preview { width: 148px; height: 84px; }
+  .seek-preview-time { font-size: 12px; padding: 1px 6px; }
+
+  .seek-strip { bottom: 104px; padding: 12px 18px 14px; }
+  .seek-strip-card { flex-basis: 196px; width: 196px; }
+  .seek-strip-thumb { height: 110px; }
+  .seek-strip-name { font-size: 14px; }
+}
+
+/* Short viewports (720p TVs, landscape phones): shrink the cards so the strip
+   plus the control row still fit without vertical scroll or clipping. */
+@media (max-height: 720px) {
+  .seek-strip { bottom: 104px; padding: 12px 36px 14px; max-height: calc(100% - 150px); }
+  .seek-strip-card { flex-basis: 224px; width: 224px; }
+  .seek-strip-thumb { height: 122px; }
+  .seek-strip-name { font-size: 14px; }
+}
+
+@media (max-height: 560px) {
+  .seek-strip { bottom: 92px; padding: 10px 24px 12px; }
+  .seek-strip-card { flex-basis: 184px; width: 184px; }
+  .seek-strip-thumb { height: 100px; }
+  .seek-strip-meta { padding: 7px 10px 9px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .seek-ring-arc,
   .seek-ring circle,
   .seek-ring-label,
-  .seek-pill { transition: none; }
+  .seek-pill,
+  .seek-strip-card,
+  .seek-strip-rail { transition: none; }
   .seek-ring.is-buffering .seek-ring-arc { animation: none; }
+  .seek-strip-rail { scroll-behavior: auto; }
 }

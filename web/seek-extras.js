@@ -1,6 +1,7 @@
-/* Seek bar extras: chapter ticks, hover frame preview, skip-intro and
-   next-episode pills, and a download-progress ring around the centre play
-   button. Presentation only; stream loading stays in app.js.
+/* Seek bar extras: chapter ticks, an image-only frame preview (hover, drag and
+   programmatic seeks), snap-to-chapter, skip-intro and next-episode pills, a
+   download-progress ring around the centre play button and a Plex-style
+   chapter strip. Presentation only; stream loading stays in app.js.
 
    Everything here is injected at runtime: this file never requires markup
    changes in index.html. It consumes window.LP defensively (the page may
@@ -10,16 +11,26 @@
 (function () {
   'use strict';
 
-  var TORRENTS_MS = 2000;       // /api/torrents poll
-  var PREVIEW_DELAY_MS = 150;   // hover thumbnail debounce
-  var LP_WAIT_MS = 5000;        // how long to wait for window.LP
+  var TORRENTS_MS = 2000;        // /api/torrents poll
+  var PREVIEW_DELAY_MS = 150;    // hover/drag thumbnail debounce
+  var PREVIEW_HIDE_MS = 600;     // preview lingers after the pointer is released
+  var PREVIEW_FLASH_MS = 1200;   // preview shown for a seek nobody hovered
+  var SNAP_RATIO = 0.025;        // snap window as a fraction of the duration...
+  var SNAP_MIN_S = 5;            // ...clamped to this floor...
+  var SNAP_MAX_S = 25;           // ...and this ceiling
+  var SNAP_LOCK_MS = 1500;       // a corrected seek must not be corrected again
+  var SNAP_TOLERANCE_S = 0.3;
+  var STRIP_REOPEN_MS = 400;     // wheel momentum must not reopen the strip
+  var STRIP_THUMB_BATCH = 2;     // thumbnails started per tick
+  var STRIP_THUMB_GAP_MS = 90;
+  var LP_WAIT_MS = 5000;         // how long to wait for window.LP
   var LP_POLL_MS = 100;
-  var RESOLVE_TRIES = 12;       // current() may lag the open event
+  var RESOLVE_TRIES = 12;        // current() may lag the open event
   var RESOLVE_MS = 100;
   var COUNTDOWN_S = 10;
   var SUPPRESS_MS = 30000;
-  var TAIL_S = 45;              // next-episode fallback window
-  var RING_RADIUS = 54;         // circle r in the 120x120 viewBox
+  var TAIL_S = 45;               // next-episode fallback window
+  var RING_RADIUS = 54;          // circle r in the 120x120 viewBox
   var RING_CIRC = 2 * Math.PI * RING_RADIUS;
   var NEXT_TEXT = 'Próximo episódio';
 
@@ -65,6 +76,11 @@
     });
   }
 
+  function thumbURL(file, t) {
+    return '/thumb/' + encodeURIComponent(file.hash) + '/' +
+      file.index + '?t=' + Math.floor(t);
+  }
+
   var stage = null;
   var video = null;
   var seek = null;
@@ -88,10 +104,24 @@
     preview: null,
     previewImg: null,
     previewTime: null,
-    previewChapter: null,
     previewTimer: null,
     previewReq: 0,
-    previewDragging: false,
+    previewMode: '',          // '' | 'hover' | 'drag' | 'flash'
+    thumbKey: null,
+    hoverActive: false,
+    dragActive: false,
+    dragHideUntil: 0,
+    dragHideTimer: null,
+    flashTimer: null,
+    snapTo: null,             // target of a correction we just applied
+    snapAt: 0,
+    strip: null,
+    stripRail: null,
+    stripCards: null,
+    stripIndex: -1,
+    stripThumbTimer: null,
+    stripOpener: null,
+    stripClosedAt: 0,
     pills: null,
     btnSkip: null,
     btnNext: null,
@@ -139,6 +169,7 @@
     bindMedia();
     bindSeek();
     bindStage();
+    bindWheel();
   }
 
   function buildRing() {
@@ -162,33 +193,33 @@
     }
   }
 
+  /* The card is image only; the timecode is a separate node that sits under
+     the slider (over the static times row) and follows the same x. */
   function buildPreview() {
     var card = el('div', 'seek-preview');
     card.id = 'seek-preview';
     card.hidden = true;
+    card.setAttribute('aria-hidden', 'true');
 
     var img = el('img');
     img.id = 'seek-preview-img';
     img.alt = '';
     img.hidden = true;
     img.setAttribute('draggable', 'false');
-
-    var meta = el('div', 'seek-preview-meta');
-    var time = el('span', 'seek-preview-time');
-    time.textContent = '0:00';
-    var chapter = el('span', 'seek-preview-chapter');
-    chapter.hidden = true;
-    meta.appendChild(time);
-    meta.appendChild(chapter);
-
     card.appendChild(img);
-    card.appendChild(meta);
+
+    var time = el('div', 'seek-preview-time');
+    time.id = 'seek-preview-time';
+    time.textContent = '0:00';
+    time.hidden = true;
+    time.setAttribute('aria-hidden', 'true');
+
     seek.appendChild(card);
+    seek.appendChild(time);
 
     state.preview = card;
     state.previewImg = img;
     state.previewTime = time;
-    state.previewChapter = chapter;
   }
 
   function buildPills() {
@@ -356,6 +387,7 @@
     var prev = state.file ? (state.file.hash + ':' + state.file.index) : '';
     if (key === prev) return;
 
+    closeStrip(false);
     hidePreview();
     hideNext();
     hideSkipIntro();
@@ -369,6 +401,7 @@
     state.nextVisible = false;
     state.nextShownKey = '';
     state.suppressUntil = 0;
+    state.snapTo = null;
     if (state.suppressTimer) {
       window.clearTimeout(state.suppressTimer);
       state.suppressTimer = null;
@@ -392,7 +425,9 @@
   }
 
   function handleClose() {
-    if (!state.open && !state.ring && !state.preview && !state.pills) return;
+    if (!state.open && !state.ring && !state.preview && !state.pills && !state.strip) {
+      return;
+    }
     state.open = false;
     state.token++;
     state.file = null;
@@ -405,7 +440,8 @@
     state.nextVisible = false;
     state.nextShownKey = '';
     state.suppressUntil = 0;
-    state.previewDragging = false;
+    state.snapTo = null;
+
     if (state.suppressTimer) {
       window.clearTimeout(state.suppressTimer);
       state.suppressTimer = null;
@@ -417,6 +453,7 @@
       window.clearTimeout(state.resolveTimer);
       state.resolveTimer = null;
     }
+    closeStrip(false);
     hidePreview();
     removeTicks();
 
@@ -424,6 +461,7 @@
     state.centerMarked = false;
     removeNode(state.ring);
     removeNode(state.preview);
+    removeNode(state.previewTime);
     removeNode(state.pills);
     state.ring = null;
     state.arc = null;
@@ -431,7 +469,6 @@
     state.preview = null;
     state.previewImg = null;
     state.previewTime = null;
-    state.previewChapter = null;
     state.pills = null;
     state.btnSkip = null;
     state.btnNext = null;
@@ -495,6 +532,8 @@
 
   function applyMarkers(data) {
     state.markers = data;
+    state.snapTo = null;
+    if (state.strip) closeStrip(false);
     drawTicks();
     updateSkipIntro();
     updateNext();
@@ -530,15 +569,15 @@
     }
   }
 
-  function chapterAt(t) {
+  function chapterIndexAt(t) {
     var m = state.markers;
-    if (!m || !m.chapters.length) return '';
-    var found = '';
+    if (!m || !m.chapters || !m.chapters.length) return 0;
+    var idx = 0;
     for (var i = 0; i < m.chapters.length; i++) {
-      if (m.chapters[i].start <= t + 0.001) found = m.chapters[i].title;
+      if (m.chapters[i].start <= t + 0.001) idx = i;
       else break;
     }
-    return found;
+    return idx;
   }
 
   function totalDuration() {
@@ -653,64 +692,165 @@
 
   /* ---------------------------------------------------------------- preview */
 
+  /* Three triggers share one card. Exactly one owns it at a time, newest wins:
+     drag > hover > flash. A drag suppresses the flash of the seek it produced
+     (and the release window keeps suppressing it for PREVIEW_HIDE_MS), so the
+     paths never fight and at most one /thumb request is in flight per move. */
+
   function bindSeek() {
     if (!seek || seek.__seekExtras) return;
     seek.__seekExtras = true;
 
+    seek.addEventListener('pointerenter', function (evt) {
+      if (evt && evt.pointerType === 'touch') return;
+      state.hoverActive = true;
+    });
+    seek.addEventListener('pointerleave', function () {
+      state.hoverActive = false;
+      if (state.dragActive) return;   // the drag keeps following off the bar
+      hidePreview();
+    });
     seek.addEventListener('pointermove', onSeekMove);
-    seek.addEventListener('pointerleave', hidePreview);
-    seek.addEventListener('pointerdown', function () {
-      state.previewDragging = true;
-      hidePreview();
-    });
-    seek.addEventListener('pointerup', function () {
-      state.previewDragging = false;
-    });
-    seek.addEventListener('pointercancel', function () {
-      state.previewDragging = false;
-      hidePreview();
-    });
-    window.addEventListener('pointerup', function () {
-      state.previewDragging = false;
-    });
+    seek.addEventListener('pointerdown', onSeekDown);
+
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    window.addEventListener('pointermove', onWindowMove);
+    window.addEventListener('blur', onPointerUp);
 
     /* Do not preventDefault anywhere: player-ui.js owns seeking from these
        same pointer events and must keep receiving them untouched. */
   }
 
+  function onSeekDown(evt) {
+    if (!state.open || !state.preview) return;
+    if (evt && typeof evt.button === 'number' && evt.button > 0) return;
+    state.dragActive = true;
+    state.hoverActive = true;
+    if (state.dragHideTimer) {
+      window.clearTimeout(state.dragHideTimer);
+      state.dragHideTimer = null;
+    }
+    showAtClientX(evt ? evt.clientX : 0, 'drag');
+  }
+
   function onSeekMove(evt) {
-    if (!state.open || !state.preview || !seek || !video) return;
-    if (state.previewDragging) { hidePreview(); return; }
-    if (evt.pointerType === 'touch') return;
+    if (!state.open || !state.preview || !seek) return;
+    if (state.dragActive) return;   // window handler drives the drag
+    if (evt && evt.pointerType === 'touch') return;
+    if (Date.now() < state.dragHideUntil) return;
+    showAtClientX(evt ? evt.clientX : 0, 'hover');
+  }
 
+  function onWindowMove(evt) {
+    if (!state.open || !state.dragActive || !seek) return;
     var rect = seek.getBoundingClientRect();
-    if (!rect.width) { hidePreview(); return; }
+    if (!rect.width) return;
+    var x = Math.max(0, Math.min(rect.width, (evt.clientX || 0) - rect.left));
     var total = totalDuration();
-    if (!total) { hidePreview(); return; }
+    if (!total) return;
+    previewAt(x, (x / rect.width) * total, 'drag');
+  }
 
-    var x = evt.clientX - rect.left;
-    var ratio = Math.max(0, Math.min(1, x / rect.width));
-    var t = ratio * total;
+  function onPointerUp() {
+    if (!state.dragActive) return;
+    state.dragActive = false;
+    releaseSnap();
+    state.dragHideUntil = Date.now() + PREVIEW_HIDE_MS;
+    if (state.dragHideTimer) window.clearTimeout(state.dragHideTimer);
+    state.dragHideTimer = window.setTimeout(function () {
+      state.dragHideTimer = null;
+      if (state.dragActive) return;
+      if (state.previewMode === 'drag') hidePreview();
+    }, PREVIEW_HIDE_MS);
+  }
 
-    var width = state.preview.offsetWidth || 176;
-    var edge = Math.min(width / 2, rect.width / 2);
-    var left = Math.max(edge, Math.min(rect.width - edge, x));
-    state.preview.style.left = left + 'px';
-
-    if (state.previewTime) state.previewTime.textContent = fmt(t);
-    var title = chapterAt(t);
-    if (state.previewChapter) {
-      if (title) {
-        if (state.previewChapter.textContent !== title) {
-          state.previewChapter.textContent = title;
-        }
-        state.previewChapter.hidden = false;
-      } else {
-        state.previewChapter.hidden = true;
+  /* Mid-drag corrections would fight the pointer (player-ui.js seeks on every
+     pointermove), so the snap runs once on release instead. */
+  function releaseSnap() {
+    if (!state.open || !video || state.snapTo !== null) return;
+    var t = Number(video.currentTime);
+    if (!isFinite(t)) return;
+    var target = snapTarget(t, totalDuration());
+    if (target === null) return;
+    state.snapTo = target;
+    state.snapAt = Date.now();
+    try {
+      video.currentTime = target;
+    } catch (e) {
+      state.snapTo = null;
+      return;
+    }
+    if (state.previewMode === 'drag' && seek) {
+      var rect = seek.getBoundingClientRect();
+      var total = totalDuration();
+      if (rect.width && total > 0) {
+        previewAt((target / total) * rect.width, target, 'drag');
       }
     }
-    state.preview.hidden = false;
+  }
+
+  function showAtClientX(clientX, mode) {
+    if (!seek) return;
+    var rect = seek.getBoundingClientRect();
+    if (!rect.width) { hidePreview(); return; }
+    var x = Math.max(0, Math.min(rect.width, clientX - rect.left));
+    var total = totalDuration();
+    if (!total) { hidePreview(); return; }
+    previewAt(x, (x / rect.width) * total, mode);
+  }
+
+  /* x and t are already resolved: the card and the timecode clamp together so
+     they always share the same centre. */
+  function previewAt(x, t, mode) {
+    var card = state.preview;
+    var label = state.previewTime;
+    if (!state.open || !card || !label || !seek) return;
+    var total = totalDuration();
+    if (!total) return;
+    if (!isFinite(t)) t = 0;
+    if (t < 0) t = 0;
+    if (t > total) t = total;
+
+    var rect = seek.getBoundingClientRect();
+    if (!rect.width) return;
+
+    if (mode !== 'flash') clearFlashTimer();
+    state.previewMode = mode;
+
+    var width = card.offsetWidth || 176;
+    var edge = Math.min(width / 2, rect.width / 2);
+    var left = Math.max(edge, Math.min(rect.width - edge, x));
+
+    card.style.left = left + 'px';
+    label.style.left = left + 'px';
+    if (label.textContent !== fmt(t)) label.textContent = fmt(t);
+    card.hidden = false;
+    label.hidden = false;
+
     scheduleThumb(t);
+  }
+
+  /* A seek the user did not drive with the pointer: keyboard arrows, the
+     on-screen -10/+10 buttons, skip-intro, chapter jumps, drag release. */
+  function flashPreview(t) {
+    var rect = seek ? seek.getBoundingClientRect() : null;
+    var total = totalDuration();
+    if (!rect || !rect.width || !total) return;
+    clearFlashTimer();
+    previewAt((Math.max(0, Math.min(total, t)) / total) * rect.width, t, 'flash');
+    state.flashTimer = window.setTimeout(function () {
+      state.flashTimer = null;
+      if (state.previewMode !== 'flash') return;
+      hidePreview();
+    }, PREVIEW_FLASH_MS);
+  }
+
+  function clearFlashTimer() {
+    if (state.flashTimer) {
+      window.clearTimeout(state.flashTimer);
+      state.flashTimer = null;
+    }
   }
 
   function scheduleThumb(t) {
@@ -726,6 +866,10 @@
     var img = state.previewImg;
     if (!state.open || !file || !img) return;
 
+    var slot = Math.round(t);
+    if (slot === state.thumbKey) return;   // no request storm while dragging
+    state.thumbKey = slot;
+
     var card = state.preview;
     var req = ++state.previewReq;
 
@@ -736,12 +880,11 @@
     };
     img.onerror = function () {
       if (req !== state.previewReq) return;
-      // 503 (bytes not downloaded yet) and 404: card keeps time + chapter.
+      // 503 (bytes not downloaded yet) and 404: the card stays a dark frame.
       img.hidden = true;
       if (card) card.classList.add('is-no-thumb');
     };
-    img.src = '/thumb/' + encodeURIComponent(file.hash) + '/' +
-      file.index + '?t=' + Math.floor(t);
+    img.src = thumbURL(file, t);
   }
 
   function hidePreview() {
@@ -749,8 +892,84 @@
       window.clearTimeout(state.previewTimer);
       state.previewTimer = null;
     }
+    if (state.dragHideTimer) {
+      window.clearTimeout(state.dragHideTimer);
+      state.dragHideTimer = null;
+    }
+    clearFlashTimer();
     state.previewReq++;
+    state.previewMode = '';
+    state.thumbKey = null;
     if (state.preview) state.preview.hidden = true;
+    if (state.previewTime) state.previewTime.hidden = true;
+  }
+
+  /* ----------------------------------------------------------- chapter snap */
+
+  /* Threshold: 2.5% of the duration clamped to 5–25 s. Skipped when there are
+     no chapters, when the duration is unknown and when the playhead already
+     sits in a chapter's first second (otherwise it would re-snap forever). */
+  function snapTarget(t, total) {
+    var m = state.markers;
+    if (!m || !m.chapters || !m.chapters.length) return null;
+    if (!(total > 0) || !isFinite(t) || t <= 0) return null;
+
+    var window_s = total * SNAP_RATIO;
+    if (window_s < SNAP_MIN_S) window_s = SNAP_MIN_S;
+    if (window_s > SNAP_MAX_S) window_s = SNAP_MAX_S;
+
+    var best = null;
+    var bestDist = Infinity;
+    for (var i = 0; i < m.chapters.length; i++) {
+      var start = m.chapters[i].start;
+      if (!isFinite(start) || start <= 0.5 || start >= total) continue;
+      if (t >= start && t < start + 1) continue;   // already at its head
+      var dist = Math.abs(t - start);
+      if (dist > window_s || dist >= bestDist) continue;
+      bestDist = dist;
+      best = start;
+    }
+    return best;
+  }
+
+  /* Returns the corrected time, or null when nothing changed. The one-shot
+     lock is keyed on the target rather than on a sync flag because 'seeking'
+     is dispatched asynchronously, after currentTime has been assigned. */
+  function maybeSnap(t) {
+    if (state.snapTo !== null) {
+      var fresh = (Date.now() - state.snapAt) < SNAP_LOCK_MS;
+      var near = Math.abs(t - state.snapTo) <= SNAP_TOLERANCE_S;
+      state.snapTo = null;
+      if (fresh && near) return t;   // this is our own corrected seek
+    }
+    var total = totalDuration();
+    var target = snapTarget(t, total);
+    if (target === null) return null;
+
+    state.snapTo = target;
+    state.snapAt = Date.now();
+    try {
+      video.currentTime = target;
+    } catch (e) {
+      state.snapTo = null;
+      return null;
+    }
+    return target;
+  }
+
+  function onSeeking() {
+    if (!state.open || !video) return;
+    var t = Number(video.currentTime);
+    if (!isFinite(t)) return;
+
+    var snapped = state.dragActive ? null : maybeSnap(t);
+    if (snapped !== null) t = snapped;
+
+    // The drag path owns the card while the pointer is down and for the
+    // release window, so its own seek never flashes over the drag preview.
+    if (state.dragActive) return;
+    if (Date.now() < state.dragHideUntil) return;
+    flashPreview(t);
   }
 
   /* ------------------------------------------------------- skip / next pills */
@@ -894,6 +1113,303 @@
     seekToNext();
   }
 
+  /* ----------------------------------------------------------- chapter strip */
+
+  function openStrip() {
+    if (!state.open || !stage) return false;
+    var m = state.markers;
+    if (!m || !m.chapters || !m.chapters.length) return false;
+    if (state.strip) return true;
+
+    if (state.countdownTimer) cancelCountdown();
+    hidePreview();
+
+    var panel = el('div', 'seek-strip');
+    panel.id = 'seek-chapters';
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', 'Chapters');
+
+    var rail = el('div', 'seek-strip-rail');
+    rail.id = 'seek-chapters-rail';
+    rail.setAttribute('role', 'listbox');
+    panel.appendChild(rail);
+
+    var cards = [];
+    for (var i = 0; i < m.chapters.length; i++) {
+      var ch = m.chapters[i];
+      var card = el('button', 'seek-strip-card');
+      card.type = 'button';
+      card.setAttribute('role', 'option');
+      card.setAttribute('aria-selected', 'false');
+      card.setAttribute('data-index', String(i));
+      card.setAttribute('data-start', String(ch.start));
+
+      var img = el('img');
+      img.alt = '';
+      img.hidden = true;
+      img.setAttribute('draggable', 'false');
+
+      // Fixed-height box: the card keeps its size while the thumb is loading
+      // and when it 503s, so the strip never jumps or overflows.
+      var thumb = el('div', 'seek-strip-thumb');
+      thumb.appendChild(img);
+      card.appendChild(thumb);
+
+      var meta = el('div', 'seek-strip-meta');
+      var time = el('span', 'seek-strip-time');
+      time.textContent = fmt(ch.start);
+      meta.appendChild(time);
+
+      if (ch.title) {
+        var name = el('span', 'seek-strip-name');
+        name.textContent = ch.title;
+        meta.appendChild(name);
+      }
+      card.appendChild(meta);
+
+      card.addEventListener('click', onStripCardClick);
+      rail.appendChild(card);
+      cards.push(card);
+    }
+
+    stage.appendChild(panel);
+
+    state.strip = panel;
+    state.stripRail = rail;
+    state.stripCards = cards;
+    state.stripOpener = document.activeElement;
+    state.stripIndex = -1;
+
+    var start = chapterIndexAt(video ? (video.currentTime || 0) : 0);
+    selectStrip(start, true);
+    pumpStripThumbs();
+    return true;
+  }
+
+  function onStripCardClick(evt) {
+    if (evt && evt.stopPropagation) evt.stopPropagation();
+    var card = evt && evt.currentTarget;
+    if (!card) return;
+    var idx = Number(card.getAttribute('data-index'));
+    if (isFinite(idx)) jumpToChapter(idx);
+  }
+
+  function selectStrip(index, scroll) {
+    var cards = state.stripCards;
+    if (!cards || !cards.length) return;
+    if (index < 0) index = 0;
+    if (index > cards.length - 1) index = cards.length - 1;
+
+    var prev = state.stripCards[state.stripIndex];
+    if (prev) {
+      prev.classList.remove('is-selected');
+      prev.setAttribute('aria-selected', 'false');
+    }
+    var card = cards[index];
+    state.stripIndex = index;
+    card.classList.add('is-selected');
+    card.setAttribute('aria-selected', 'true');
+
+    if (scroll !== false) scrollStripTo(card);
+    if (card.focus) {
+      try {
+        card.focus({ preventScroll: true });
+      } catch (e) {
+        try { card.focus(); } catch (e2) { /* noop */ }
+      }
+    }
+  }
+
+  function scrollStripTo(card) {
+    var rail = state.stripRail;
+    if (!rail || !card) return;
+    var left = card.offsetLeft;
+    var right = left + card.offsetWidth;
+    var viewLeft = rail.scrollLeft;
+    var viewRight = viewLeft + rail.clientWidth;
+    if (left < viewLeft + 8) {
+      rail.scrollLeft = Math.max(0, left - 24);
+    } else if (right > viewRight - 8) {
+      rail.scrollLeft = right - rail.clientWidth + 24;
+    }
+  }
+
+  function pumpStripThumbs() {
+    clearStripThumbTimer();
+    var cards = state.stripCards || [];
+    var i = 0;
+    var step = function () {
+      state.stripThumbTimer = null;
+      if (!state.strip) return;
+      var started = 0;
+      while (i < cards.length && started < STRIP_THUMB_BATCH) {
+        if (startStripThumb(cards[i])) started++;
+        i++;
+      }
+      if (i < cards.length) {
+        state.stripThumbTimer = window.setTimeout(step, STRIP_THUMB_GAP_MS);
+      }
+    };
+    step();
+  }
+
+  function startStripThumb(card) {
+    var file = state.file;
+    var img = card && card.getElementsByTagName('img')[0];
+    if (!img || !file || card.__thumbTried) return false;
+    card.__thumbTried = true;
+
+    img.onload = function () {
+      if (!state.strip) return;
+      img.hidden = false;
+      card.classList.remove('is-no-thumb');
+    };
+    img.onerror = function () {
+      // 503 (bytes not downloaded yet) and 404: the card keeps time + title.
+      img.hidden = true;
+      card.classList.add('is-no-thumb');
+    };
+    img.src = thumbURL(file, (Number(card.getAttribute('data-start')) || 0) + 2);
+    return true;
+  }
+
+  function clearStripThumbTimer() {
+    if (state.stripThumbTimer) {
+      window.clearTimeout(state.stripThumbTimer);
+      state.stripThumbTimer = null;
+    }
+  }
+
+  function jumpToChapter(index) {
+    var m = state.markers;
+    if (!m || !m.chapters || !m.chapters[index] || !video) { closeStrip(true); return; }
+    var t = m.chapters[index].start;
+    var total = totalDuration();
+    if (total > 0) t = Math.min(t, Math.max(0, total - 0.5));
+    closeStrip(true);
+    try {
+      video.currentTime = t;
+    } catch (e) { return; }
+    flashPreview(t);   // feedback even if no 'seeking' fires (same time)
+  }
+
+  function closeStrip(restoreFocus) {
+    var panel = state.strip;
+    if (!panel && !state.stripCards) {
+      if (restoreFocus) restoreStripFocus(null);
+      return;
+    }
+    var hadFocus = !!(panel && document.activeElement && panel.contains &&
+      panel.contains(document.activeElement));
+    var cards = state.stripCards;
+    var opener = state.stripOpener;
+
+    clearStripThumbTimer();
+    state.strip = null;
+    state.stripRail = null;
+    state.stripCards = null;
+    state.stripIndex = -1;
+    state.stripOpener = null;
+    state.stripClosedAt = Date.now();
+
+    if (cards) {
+      for (var i = 0; i < cards.length; i++) {
+        var img = cards[i].getElementsByTagName('img')[0];
+        if (!img) continue;
+        img.onload = null;
+        img.onerror = null;
+        img.removeAttribute('src');
+      }
+    }
+    removeNode(panel);
+    if (restoreFocus && hadFocus) restoreStripFocus(opener);
+  }
+
+  /* Only hand focus back to something that still exists; when the strip was
+     opened from the body, removing the card already returns focus to it. */
+  function restoreStripFocus(opener) {
+    if (!opener || opener === document.body || opener === document.documentElement) return;
+    if (!opener.focus || !document.documentElement.contains(opener)) return;
+    try { opener.focus(); } catch (e) { /* noop */ }
+  }
+
+  function subsMenuOpen() {
+    var menu = $('subs-menu');
+    if (menu && !menu.hidden) return true;
+    return !!q('.pl-menu-wrap.is-open');
+  }
+
+  function canOpenStrip() {
+    if (!state.open || !stage) return false;
+    var m = state.markers;
+    if (!m || !m.chapters || !m.chapters.length) return false;
+    if (subsMenuOpen()) return false;
+
+    var active = document.activeElement;
+    var tag = (active && active.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return false;
+    if (isInsidePills(active)) return false;   // ArrowDown there returns to play
+
+    if (!active || active === document.body || active === document.documentElement) {
+      return true;
+    }
+    if (active === stage) return true;
+    if (stage.contains && stage.contains(active)) {
+      if (controls && controls.contains(active)) return true;
+      if (seek && seek.contains(active)) return true;
+      return false;   // top-row buttons keep their own arrow behaviour
+    }
+    return false;
+  }
+
+  function stripKey(evt) {
+    var key = evt.key;
+    var stop = function () {
+      evt.preventDefault();
+      if (evt.stopPropagation) evt.stopPropagation();
+    };
+
+    if (key === 'Escape' || key === 'ArrowUp' || evt.keyCode === 461) {
+      stop();
+      closeStrip(true);
+      return;
+    }
+    if (key === 'ArrowLeft') {
+      stop();
+      selectStrip(state.stripIndex - 1, true);
+      return;
+    }
+    if (key === 'ArrowRight') {
+      stop();
+      selectStrip(state.stripIndex + 1, true);
+      return;
+    }
+    if (key === 'ArrowDown') { stop(); return; }   // swallowed on purpose
+    if (key === 'Home') { stop(); selectStrip(0, true); return; }
+    if (key === 'End') { stop(); selectStrip((state.stripCards || []).length - 1, true); return; }
+    if (key === 'Enter' || key === ' ' || key === 'Spacebar') {
+      stop();
+      jumpToChapter(state.stripIndex);
+      return;
+    }
+    if (key === 'Tab') { stop(); return; }
+  }
+
+  function onKeyCapture(evt) {
+    if (state.strip) {
+      stripKey(evt);
+      return;
+    }
+    if (!state.open) return;
+    if (evt.key !== 'ArrowDown') return;
+    if (!canOpenStrip()) return;
+    if (!openStrip()) return;
+    // Capture phase: player-ui.js must never see the ArrowDown that opened it
+    // (it would move focus to #pl-play behind the strip).
+    evt.preventDefault();
+    if (evt.stopPropagation) evt.stopPropagation();
+  }
+
   /* ----------------------------------------------------------------- events */
 
   function bindMedia() {
@@ -916,7 +1432,10 @@
     video.addEventListener('canplay', function () { setBuffering(false); });
     video.addEventListener('canplaythrough', function () { setBuffering(false); });
     video.addEventListener('timeupdate', onTime);
-    video.addEventListener('seeking', onTime);
+    video.addEventListener('seeking', function () {
+      onSeeking();
+      onTime();
+    });
     video.addEventListener('seeked', onTime);
     video.addEventListener('loadedmetadata', function () {
       onTime();
@@ -945,13 +1464,42 @@
     });
   }
 
+  /* Wheel down over the player opens the strip; while it is open the wheel
+     scrolls the rail instead of the page. */
+  function bindWheel() {
+    if (!stage || stage.__seekWheel) return;
+    stage.__seekWheel = true;
+    var fn = function (evt) {
+      if (!state.open) return;
+      if (state.strip) {
+        if (state.stripRail && Math.abs(evt.deltaY) >= Math.abs(evt.deltaX)) {
+          state.stripRail.scrollLeft += evt.deltaY;
+          if (evt.preventDefault) evt.preventDefault();
+        }
+        return;
+      }
+      if (evt.deltaY <= 0) return;
+      if (Date.now() - state.stripClosedAt < STRIP_REOPEN_MS) return;
+      if (!canOpenStrip()) return;
+      if (!openStrip()) return;
+      if (evt.preventDefault) evt.preventDefault();
+    };
+    try {
+      stage.addEventListener('wheel', fn, { passive: false });
+    } catch (e) {
+      stage.addEventListener('wheel', fn, false);
+    }
+  }
+
   function isInsidePills(node) {
     return !!(state.pills && node && state.pills.contains && state.pills.contains(node));
   }
 
   function bindKeys() {
+    window.addEventListener('keydown', onKeyCapture, true);
+
     document.addEventListener('keydown', function (evt) {
-      if (!state.open) return;
+      if (!state.open || state.strip) return;
       var key = evt.key;
 
       if (state.countdownTimer) {
@@ -988,7 +1536,10 @@
     bindKeys();
     watchPlayer();
     pollForLp();
-    window.addEventListener('resize', positionPills);
+    window.addEventListener('resize', function () {
+      positionPills();
+      hidePreview();
+    });
   }
 
   if (document.readyState === 'loading') {
