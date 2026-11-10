@@ -35,6 +35,8 @@
   height: 100%;
   overflow: visible;
   transform: rotate(-90deg);
+  /* keeps the arc readable over bright scenes */
+  filter: drop-shadow(0 1px 6px rgba(0, 0, 0, 0.7));
 }
 
 .seek-ring circle {
@@ -73,9 +75,11 @@
 }
 
 /* Playing: a slim arc, no heavy centre. */
-.seek-ring.is-slim .seek-ring-track { stroke-width: 3; opacity: 0.55; }
-.seek-ring.is-slim .seek-ring-arc { stroke-width: 3; }
-.seek-ring.is-slim .seek-ring-label { font-size: 12px; opacity: 0.6; }
+.seek-ring.is-slim .seek-ring-track { stroke-width: 3; opacity: 0.4; }
+.seek-ring.is-slim .seek-ring-arc { stroke-width: 3; opacity: 0.75; }
+/* Playing healthily: the arc stays as a quiet progress tick, the number would
+   just sit on top of the picture. */
+.seek-ring.is-slim .seek-ring-label { opacity: 0; }
 
 /* Buffering: bring it forward. */
 .seek-ring.is-buffering .seek-ring-track { stroke-width: 7; opacity: 1; }
