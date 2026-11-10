@@ -139,11 +139,13 @@ de progresso com trecho já baixado, tempos e botões redondos de −10 s / play
   marca vai exatamente para ela. Os passos discretos de ±10 s (setas e botões) só são capturados se a
   marca estiver a menos de 2,5 s, e nunca voltam para a marca em que o playhead já está.
 - **Faixa de capítulos (estilo Plex)**: seta ↓ com o foco na linha de baixo, ou scroll para baixo, abre uma
-  faixa acima da barra de controles (a HUD continua visível) com miniatura + tempo + nome de cada seção;
-  escolher pula para ela. Fecha com ↑, Esc, scroll para cima ou clique no vídeo.
+  faixa sobreposta à HUD, estilo Plex (a barra fica atrás, coberta), com miniatura + tempo + nome de
+  cada seção; escolher pula para ela. Fecha com ↑, Esc, scroll para cima ou clique no vídeo.
 - **Pular abertura / Próximo episódio**: derivados dos capítulos nomeados — a abertura (`Opening`, `OP1`)
   gera o botão de pular e o bloco final (`Ending`, `Credits`, `ED`) gera o de próximo episódio com
-  contagem de 10 s; interagir cancela. Capítulo sem nome não inventa marcador.
+  contagem de 10 s; interagir cancela. Release que marca só o encerramento recebe uma abertura de
+  fallback de 90 s (`INTRO_FALLBACK_S=0` desliga). O próximo episódio sai do mesmo torrent quando há
+  mais de um arquivo, senão procura o episódio seguinte da mesma série em outro torrent da lista.
 - **Legenda**: `video::cue` branco, sem caixa de fundo, com sombra preta em camadas e bloco subido ~9 %
   da altura do vídeo (longe da barra); o seletor é um botão redondo só com ícone CC que abre um dropdown
   escuro próprio e espelha a escolha no `<select>` nativo escondido.

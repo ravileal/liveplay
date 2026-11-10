@@ -111,6 +111,9 @@ _OUTRO_TITLE_RE = re.compile(
 )
 CHAPTER_SPAN_MIN = 5.0
 CHAPTER_SPAN_MAX = 600.0
+# Seconds of opening assumed at the head of an episode when the release has
+# chapters but names none of them as an opening. 0 disables the fallback.
+INTRO_FALLBACK_S = float(os.environ.get("INTRO_FALLBACK_S", "90"))
 THUMB_CACHE_MAX = 64
 THUMB_TIMEOUT = float(os.environ.get("THUMB_TIMEOUT", "20"))
 THUMB_DEFAULT_WIDTH = 320
@@ -1366,6 +1369,13 @@ class StreamEngine:
             return cached
         duration, chapters = self._probe_chapters(path)
         intro, outro = self._chapter_spans(chapters)
+        # Releases that tag the ending but not the opening leave the skip button
+        # with nothing to jump to. When the file *is* chaptered, fall back to a
+        # short opening window at the head of the episode (INTRO_FALLBACK_S=0
+        # turns this off).
+        if intro is None and chapters and duration > 0 and INTRO_FALLBACK_S > 0:
+            intro = {"start": 0.0, "end": round(min(INTRO_FALLBACK_S, duration * 0.08), 3),
+                     "source": "fallback"}
         result = {
             "duration": duration,
             "source": "chapters" if chapters else ("none" if duration > 0 else "unavailable"),

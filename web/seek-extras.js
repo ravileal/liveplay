@@ -280,14 +280,12 @@
     state.pills.style.right = right + 'px';
   }
 
-  /* The chapter strip sits on top of the bottom bar, never over the slider:
-     the HUD stays readable while the rail is open. */
+  /* The chapter strip overlays the HUD (Plex style): it is a layer on top of
+     the control bar, not a second row stacked above it. */
   function positionStrip() {
     var panel = state.strip;
     if (!panel) return;
-    var bar = q('.pl-bottom');
-    var h = bar ? bar.getBoundingClientRect().height : 0;
-    panel.style.bottom = Math.round((h > 0 ? h : 161) + 8) + 'px';
+    panel.style.bottom = '0px';
   }
 
   /* --------------------------------------------------------------- LP bridge */

@@ -413,8 +413,8 @@
   .seek-ring.is-buffering .seek-ring-arc { animation: none; }
   .seek-strip-rail { scroll-behavior: auto; }
 }
-/* While the chapter rail is open the HUD stays visible: the rail sits on top of
-   the bar, so hiding the bar underneath would leave it floating over the video. */
+/* While the chapter rail is open it overlays the HUD, so the chrome stays
+   visible underneath and the rail reads as a layer, not a second row. */
 .pl-stage.is-idle.is-strip-open .pl-top,
 .pl-stage.is-idle.is-strip-open .pl-bottom {
   opacity: 1;
@@ -423,3 +423,9 @@
 }
 .pl-stage.is-idle.is-strip-open .pl-scrim { opacity: 1; }
 .pl-stage.is-idle.is-strip-open { cursor: default; }
+
+.seek-strip {
+  bottom: 0;
+  border-radius: 18px 18px 0 0;
+  z-index: 20;
+}

@@ -38,6 +38,7 @@
     inflight: false,
     online: true,
     open: null,       // {hash, index, name}
+    order: [],        // torrent hashes in the order the server listed them
     fallback: false,  // true only while the direct stream replaced HLS
     token: 0,         // invalidates callbacks from an older playback
     hls: null,
@@ -184,6 +185,7 @@
 
   function renderTorrents(list) {
     var seen = {};
+    var order = [];
     var i;
 
     for (i = 0; i < list.length; i++) {
@@ -191,6 +193,7 @@
       var hash = t.hash || t.hashString || '';
       if (!hash) continue;
       seen[hash] = true;
+      order.push(hash);
       var c = cards[hash] || buildCard(hash);
       updateCard(c, t);
       dom.list.appendChild(c.root); // mantém a ordem do servidor
@@ -205,6 +208,7 @@
       }
     });
 
+    state.order = order;
     dom.empty.hidden = list.length > 0;
     dom.count.textContent = list.length === 1 ? '1 torrent' : list.length + ' torrents';
   }
@@ -316,6 +320,7 @@
   }
 
   function updateCard(c, t) {
+    c.title = String(t.name || c.hash);
     c.name.textContent = t.name || c.hash;
     c.name.title = t.name || c.hash;
 
@@ -623,6 +628,54 @@
     return null;
   }
 
+  /* "[Chihiro] Show Season 2 - 12 [1080p].mkv" -> key "chihiro show season 2", ep 12.
+     Used to find the next episode when each episode is its own torrent. */
+  function seriesOf(name) {
+    var clean = String(name || '')
+      .replace(/\[[^\]]*\]/g, ' ')
+      .replace(/\.[a-z0-9]{2,4}\s*$/i, ' ');
+    var m = clean.match(/^(.*?)(\d{1,4})(?:v\d)?\s*$/);
+    if (!m) return null;
+    var key = m[1].replace(/[^a-z0-9]+/gi, ' ').trim().toLowerCase();
+    var ep = parseInt(m[2], 10);
+    if (!key || !isFinite(ep)) return null;
+    return { key: key, ep: ep };
+  }
+
+  function firstVideoFile(card) {
+    if (!card || !card.files) return null;
+    for (var i = 0; i < card.files.length; i++) {
+      var f = card.files[i];
+      if (f && typeof f.index === 'number' && isVideoFile(f)) return f;
+    }
+    return null;
+  }
+
+  /* Next playable file: the next file inside the same torrent, else the next
+     episode of the same series living in another torrent, if there is one. */
+  function nextAcrossTorrents() {
+    var c = cards[state.open.hash];
+    var mine = seriesOf(c && c.title);
+    if (!mine) return null;
+
+    var order = state.order || [];
+    var after = order.indexOf(state.open.hash);
+    if (after < 0) return null;
+
+    var best = null;
+    var bestEp = Infinity;
+    for (var i = after + 1; i < order.length; i++) {
+      var other = cards[order[i]];
+      var info = seriesOf(other && other.title);
+      if (!info || info.key !== mine.key || info.ep <= mine.ep) continue;
+      var file = firstVideoFile(other);
+      if (!file || info.ep >= bestEp) continue;
+      bestEp = info.ep;
+      best = { hash: order[i], index: file.index, name: String(other.title) };
+    }
+    return best;
+  }
+
   function nextFile() {
     if (!state.open) return null;
     var c = cards[state.open.hash];
@@ -637,7 +690,7 @@
       if (!isVideoFile(f)) continue;
       if (!best || f.index < best.index) best = f;
     }
-    if (!best) return null;
+    if (!best) return nextAcrossTorrents();
     return {
       hash: state.open.hash,
       index: best.index,
