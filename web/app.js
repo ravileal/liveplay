@@ -767,6 +767,11 @@
     dom.player.hidden = false;
     document.body.classList.add('pl-open');
 
+    // O player estava em display:none, então a altura da barra só existe
+    // agora: daqui sai o pé da legenda.
+    placeCaptions();
+    clearCaptions();
+
     // The player has its own download ring: the cards stop asking for pieces.
     stopPieces();
 
@@ -801,6 +806,7 @@
   }
 
   function resetSubtitleSelect() {
+    stopCaptions();
     dom.subsSelect.textContent = '';
     dom.subsSelect.hidden = true;
   }
@@ -915,6 +921,7 @@
     dom.subsSelect.textContent = '';
     if (!entries.length) {
       dom.subsSelect.hidden = true;
+      stopCaptions();
       return;
     }
 
@@ -935,6 +942,8 @@
     hls.subtitleDisplay = chosen >= 0;
     dom.subsSelect.value = String(chosen);
     dom.subsSelect.hidden = false;
+    placeCaptions();
+    followCaptionTrack(hls, chosen, 0);
   }
 
   function nativeSubtitleTracks() {
@@ -950,8 +959,12 @@
   function applyNativeSubtitleTrack(n) {
     var usable = nativeSubtitleTracks();
     for (var i = 0; i < usable.length; i++) {
-      usable[i].mode = (i === n) ? 'showing' : 'disabled';
+      // O desenho é nosso também aqui: a faixa escolhida vai para 'hidden'
+      // (o cuechange continua chegando) e as outras são desligadas.
+      usable[i].mode = (i === n) ? 'hidden' : 'disabled';
     }
+    if (n >= 0 && usable[n]) bindCueTrack(usable[n]);
+    else stopCaptions();
   }
 
   function renderNativeSubtitleTracks() {
@@ -996,6 +1009,307 @@
     return trackKey({ lang: usable[n].language, name: usable[n].label }, n);
   }
 
+  /* -------------------------------------------------- legenda na tela */
+
+  /* A caixa de cue nativa do WebKit nasce no pé do elemento <video>: no
+     celular em retrato o vídeo é letterboxed dentro de um elemento de altura
+     inteira, então o texto cai na borda da tela, atrás do chrome. A faixa
+     escolhida fica em 'hidden' — os cues continuam existindo e o hls.js
+     continua carregando a rendition — e o texto é desenhado num layer nosso,
+     dentro do palco, sobre o vídeo e abaixo do HUD. */
+
+  var captionEl = null;      // layer único, criado na primeira abertura
+  var captionKey = '';       // texto já pintado, para pular quadros iguais
+  var cueTrack = null;       // TextTrack de onde os cues são lidos
+  var cueHandler = null;     // handler preso nessa faixa
+  var cueViaProp = false;    // navegador que só expõe track.oncuechange
+  var cueTimer = null;       // espera o hls.js criar o TextTrack do vídeo
+
+  var CUE_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+
+  /* Todo o visual vem em estilo inline: player.css é de outro dono e a legenda
+     não pode depender de folha de estilo nenhuma. */
+  function ensureCaptions() {
+    if (captionEl && captionEl.parentNode) return captionEl;
+    var stage = dom.video && dom.video.parentNode;
+    if (!stage) return null;
+
+    var layer = document.createElement('div');
+    layer.className = 'pl-captions';
+    layer.setAttribute('role', 'region');
+    layer.setAttribute('aria-label', 'Legendas');
+
+    var s = layer.style;
+    s.position = 'absolute';
+    s.left = '0';
+    s.right = '0';
+    // Piso para quando a barra ainda não tem altura medida; placeCaptions()
+    // troca por um valor tirado da própria barra assim que o player abre.
+    s.bottom = 'calc(env(safe-area-inset-bottom, 0px) + 96px)';
+    s.maxWidth = '88%';
+    s.margin = '0 auto';
+    s.padding = '0 8px';
+    s.boxSizing = 'border-box';
+    s.pointerEvents = 'none';
+    s.zIndex = '1';
+    s.textAlign = 'center';
+    s.color = '#fff';
+    s.fontFamily = 'system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+    s.fontWeight = '600';
+    s.lineHeight = '1.3';
+    s.whiteSpace = 'pre-line';
+    s.wordWrap = 'break-word';
+    // clamp() acompanha a altura da tela: ~20 px no celular em retrato, ~26 px
+    // numa TV 1080p. O px de cima é o que sobra para quem não tem clamp().
+    s.fontSize = 'clamp(17px, 2.4vh, 34px)';
+    if (!s.fontSize) s.fontSize = '20px';
+    s.textShadow = '0 0 3px #000, 0 0 7px rgba(0, 0, 0, 0.85), ' +
+      '2px 2px 3px #000, -2px 2px 3px #000, 2px -2px 3px #000, -2px -2px 3px #000';
+    s.display = 'none';
+
+    // Antes do chrome: pinta sobre o vídeo e embaixo de .pl-top/.pl-bottom,
+    // então o menu de faixas abre por cima da legenda, não o contrário.
+    var hud = null;
+    try { hud = stage.querySelector('.pl-top'); } catch (e) { hud = null; }
+    if (hud && hud.parentNode === stage) stage.insertBefore(layer, hud);
+    else stage.appendChild(layer);
+
+    captionEl = layer;
+    return layer;
+  }
+
+  /* A barra de baixo cresce no celular (safe area, alvos maiores): o pé da
+     legenda é medido nela em vez de ser um número fixo, com 14 px de sobra
+     entre o texto e os controles. */
+  function placeCaptions() {
+    if (!state.open) return;
+    var layer = ensureCaptions();
+    if (!layer || !dom.player) return;
+
+    var bar = null;
+    try { bar = dom.player.querySelector('.pl-bottom'); } catch (e) { bar = null; }
+    var h = bar && bar.offsetHeight ? bar.offsetHeight : 0;
+
+    if (h > 0) {
+      // A altura medida já inclui o padding com safe-area: nada de somar duas.
+      layer.style.bottom = (h + 14 < 70 ? 70 : h + 14) + 'px';
+    } else {
+      layer.style.bottom = 'calc(env(safe-area-inset-bottom, 0px) + 96px)';
+    }
+  }
+
+  function clearCaptions() {
+    captionKey = '';
+    var layer = captionEl;
+    if (!layer) return;
+    while (layer.firstChild) layer.removeChild(layer.firstChild);
+    layer.hidden = true;
+    layer.style.display = 'none';
+  }
+
+  /* As cues traduzidas chegam com <i>, <b>, <font …> e entidades. O texto entra
+     no DOM por textContent, então as marcas saem antes e as entidades são
+     desfeitas na mão — innerHTML com dado do fluxo está fora de questão. */
+  function decodeCueEntities(text) {
+    return String(text).replace(/&(#[xX]?[0-9a-fA-F]+|[a-zA-Z]+);/g, function (whole, body) {
+      var low = body.toLowerCase();
+      if (low.charAt(0) === '#') {
+        var code = low.charAt(1) === 'x' ? parseInt(low.slice(2), 16) : parseInt(low.slice(1), 10);
+        if (!isFinite(code) || code < 1 || code > 0x10ffff) return whole;
+        try {
+          if (String.fromCodePoint) return String.fromCodePoint(code);
+          if (code <= 0xffff) return String.fromCharCode(code);
+          return whole;
+        } catch (e) { return whole; }
+      }
+      return Object.prototype.hasOwnProperty.call(CUE_ENTITIES, low) ? CUE_ENTITIES[low] : whole;
+    });
+  }
+
+  function cleanCueText(raw) {
+    var text = String(raw == null ? '' : raw);
+    // Só tag de verdade ( "<" seguido de letra ): um "5 < 10" no meio da fala
+    // não perde pedaço.
+    text = text.replace(/<\/?[a-zA-Z][^>]*>/g, '');
+    text = decodeCueEntities(text);
+    text = text.replace(/\r\n?/g, '\n');
+
+    var lines = text.split('\n');
+    var out = [];
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i].replace(/[ \t\u00a0]+/g, ' ').replace(/^ +| +$/g, '');
+      if (line) out.push(line);
+    }
+    return out.join('\n');
+  }
+
+  /* Uma <p> por cue ativa; sem cue, o layer sai da tela. O texto pintado fica
+     em captionKey para o timeupdate não reconstruir o DOM à toa. */
+  function paintCues(cues) {
+    var layer = ensureCaptions();
+    if (!layer) return;
+
+    var texts = [];
+    if (cues && cues.length) {
+      for (var i = 0; i < cues.length; i++) {
+        var text = cleanCueText(cues[i] && cues[i].text);
+        if (text) texts.push(text);
+      }
+    }
+
+    if (!texts.length) { clearCaptions(); return; }
+
+    var key = texts.join('\u0001');
+    if (key === captionKey && !layer.hidden) return;
+
+    // A barra de baixo muda de altura com a tela (e o resize nem sempre
+    // chega, ex.: rotação, barra do navegador): reposiciona a cada troca de
+    // cue, antes de escrever no DOM.
+    placeCaptions();
+
+    while (layer.firstChild) layer.removeChild(layer.firstChild);
+    for (var j = 0; j < texts.length; j++) {
+      var p = document.createElement('p');
+      p.textContent = texts[j];
+      p.style.margin = '0 0 4px';
+      p.style.padding = '0';
+      layer.appendChild(p);
+    }
+    if (layer.lastChild) layer.lastChild.style.marginBottom = '0';
+
+    captionKey = key;
+    layer.hidden = false;
+    layer.style.display = 'block';
+  }
+
+  function paintFromCues() {
+    if (!cueTrack) return;
+    var cues = null;
+    try { cues = cueTrack.activeCues; } catch (e) { cues = null; }
+    try { paintCues(cues); } catch (e2) { clearCaptions(); }
+  }
+
+  /* 'hidden' mantém os cues sendo calculados e o desenho fora do vídeo — é o
+     que impede a caixa nativa de aparecer junto com a nossa. O hls.js pode
+     religar 'showing' ao trocar de faixa, então o modo é reafirmado aqui. */
+  function onCueChange(track) {
+    if (track !== cueTrack) return;
+    if (track.mode === 'showing') {
+      try { track.mode = 'hidden'; } catch (e) { /* noop */ }
+    }
+    paintFromCues();
+  }
+
+  function bindCueTrack(track) {
+    if (!track) { releaseCueTrack(); return; }
+    if (track !== cueTrack) {
+      releaseCueTrack();
+      cueTrack = track;
+      cueHandler = function () { onCueChange(track); };
+      cueViaProp = typeof track.addEventListener !== 'function';
+      try {
+        if (cueViaProp) track.oncuechange = cueHandler;
+        else track.addEventListener('cuechange', cueHandler);
+      } catch (e) { cueViaProp = true; }
+    }
+    try { if (track.mode !== 'hidden') track.mode = 'hidden'; } catch (e2) { /* noop */ }
+    paintFromCues();   // já pode haver cue ativo (busca, retomada, troca)
+  }
+
+  function releaseCueTrack() {
+    if (cueTimer) { window.clearTimeout(cueTimer); cueTimer = null; }
+    if (cueTrack && cueHandler) {
+      try {
+        if (cueViaProp) cueTrack.oncuechange = null;
+        else cueTrack.removeEventListener('cuechange', cueHandler);
+      } catch (e) { /* noop */ }
+    }
+    cueTrack = null;
+    cueHandler = null;
+    cueViaProp = false;
+  }
+
+  function stopCaptions() {
+    releaseCueTrack();
+    clearCaptions();
+  }
+
+  /* Faixa do vídeo que corresponde à rendition escolhida. O hls.js cria o
+     TextTrack quando carrega a playlist daquela faixa, então o casamento é por
+     língua/nome e, entre iguais, pela que está mesmo ativa. */
+  function pickCueTrack(hls, choice) {
+    var tracks = nativeSubtitleTracks();
+    if (!tracks.length) return null;
+
+    var meta = hls && Array.isArray(hls.subtitleTracks) ? hls.subtitleTracks[choice] : null;
+    var lang = String(meta && meta.lang || '').trim().toLowerCase();
+    var name = String(meta && meta.name || '').trim().toLowerCase();
+    var i;
+
+    for (i = 0; i < tracks.length; i++) {
+      if (tracks[i].mode !== 'showing' && tracks[i].mode !== 'hidden') continue;
+      if (lang && String(tracks[i].language || '').trim().toLowerCase() !== lang) continue;
+      if (name && String(tracks[i].label || '').trim().toLowerCase() !== name) continue;
+      return tracks[i];
+    }
+    for (i = 0; i < tracks.length; i++) {
+      if (tracks[i].mode !== 'showing' && tracks[i].mode !== 'hidden') continue;
+      if (lang && String(tracks[i].language || '').trim().toLowerCase() !== lang) continue;
+      return tracks[i];
+    }
+    for (i = 0; i < tracks.length; i++) {
+      if (tracks[i].mode === 'showing' || tracks[i].mode === 'hidden') return tracks[i];
+    }
+    for (i = 0; i < tracks.length; i++) {
+      if (lang && String(tracks[i].language || '').trim().toLowerCase() === lang) return tracks[i];
+    }
+    return tracks[choice] || tracks[0];
+  }
+
+  /* A escolha manda, não o hls.subtitleDisplay: assim que a faixa vai para
+     'hidden' o hls.js passa a reportar display falso (ele lê o modo do
+     TextTrack), e mesmo assim continua carregando os cues. */
+  function followCaptionTrack(hls, choice, attempt) {
+    if (!hls || hls !== state.hls) { stopCaptions(); return; }
+    var n = typeof choice === 'number' && isFinite(choice) ? choice : hls.subtitleTrack;
+    if (typeof n !== 'number' || n < 0) { stopCaptions(); return; }
+
+    var track = pickCueTrack(hls, n);
+    if (!track) {
+      if (attempt < 20) {
+        if (cueTimer) window.clearTimeout(cueTimer);
+        cueTimer = window.setTimeout(function () {
+          cueTimer = null;
+          followCaptionTrack(hls, n, attempt + 1);
+        }, 250);
+      }
+      return;
+    }
+    bindCueTrack(track);
+  }
+
+  function trackStillAttached() {
+    if (!cueTrack || !dom.video) return false;
+    var all = dom.video.textTracks || [];
+    for (var i = 0; i < all.length; i++) if (all[i] === cueTrack) return true;
+    return false;
+  }
+
+  /* Retrato do estado atual: busca, pausa e o timeupdate passam por aqui, o
+     que também recupera a legenda se o hls.js trocar o TextTrack por baixo. */
+  function repaintCaptions() {
+    if (!state.open) return;
+    if (!cueTrack) return;
+    if (!trackStillAttached()) {
+      stopCaptions();
+      if (state.hls && state.hls.subtitleTrack >= 0) {
+        followCaptionTrack(state.hls, state.hls.subtitleTrack, 0);
+      }
+      return;
+    }
+    paintFromCues();
+  }
+
   function loadPlayer() {
     if (!state.open) return;
     state.token++;
@@ -1004,6 +1318,7 @@
     clearRetryTimer();
     clearHint();
     destroyHls();
+    stopCaptions();       // a faixa antiga morre junto com o hls.js
     state.retries = 0;
     state.resumeAt = 0;
     state.subsChoice = null;
@@ -1066,6 +1381,25 @@
       if (token !== state.token) return;
       renderSubtitleTracks(hls, token, data && data.subtitleTracks);
     });
+
+    // hls.js escreve 'showing' de volta no TextTrack ao trocar de faixa; a
+    // legenda é nossa, então o modo volta para 'hidden' e o texto é repintado.
+    if (Hls.Events.SUBTITLE_TRACK_SWITCH) {
+      hls.on(Hls.Events.SUBTITLE_TRACK_SWITCH, function (_evt, data) {
+        if (token !== state.token || hls !== state.hls) return;
+        var id = data && typeof data.id === 'number' ? data.id : hls.subtitleTrack;
+        followCaptionTrack(hls, id, 0);
+      });
+    }
+
+    // A playlist da faixa pode chegar depois (o torrent ainda está enchendo):
+    // o TextTrack só aparece aí, e com ele os primeiros cues.
+    if (Hls.Events.SUBTITLE_TRACK_LOADED) {
+      hls.on(Hls.Events.SUBTITLE_TRACK_LOADED, function () {
+        if (token !== state.token || hls !== state.hls) return;
+        if (hls.subtitleTrack >= 0) followCaptionTrack(hls, hls.subtitleTrack, 0);
+      });
+    }
 
     hls.on(Hls.Events.FRAG_LOADED, function () {
       if (token !== state.token) return;
@@ -1293,12 +1627,23 @@
       if (state.hls) {
         state.hls.subtitleTrack = n;
         state.hls.subtitleDisplay = n >= 0;
+        followCaptionTrack(state.hls, n, 0);
         return;
       }
       if (state.fallback) {
         try { applyNativeSubtitleTrack(n); } catch (e) { /* noop */ }
       }
     });
+
+    // A legenda é desenhada por nós: busca, retomada e o relógio do vídeo
+    // passam pelo mesmo repaint, então um cue nunca fica preso na tela.
+    dom.video.addEventListener('seeking', repaintCaptions);
+    dom.video.addEventListener('seeked', repaintCaptions);
+    dom.video.addEventListener('timeupdate', repaintCaptions);
+
+    // A barra de baixo muda de altura com a orientação e com a largura.
+    window.addEventListener('resize', placeCaptions);
+    window.addEventListener('orientationchange', placeCaptions);
 
     dom.video.addEventListener('playing', onPlayable);
     dom.video.addEventListener('canplay', onPlayable);

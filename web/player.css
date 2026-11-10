@@ -235,6 +235,47 @@ video::-webkit-media-text-track-container {
 
 .pl.is-playing .pl-big-play { opacity: 0; pointer-events: none; }
 
+/* Idle wins over the paused rule above: hiding the chrome takes the centre
+   glyph with it even while the film is paused (a clean picture is the whole
+   point of the tap that hid it). It comes back the moment the chrome does,
+   because is-idle is the only thing that set it. */
+.pl-stage.is-idle .pl-big-play { opacity: 0; pointer-events: none; }
+
+/* ---------------------------------------------------------- gesture toast */
+
+/* The pill that answers a double tap or a -10/+10 press: one node, centred on
+   the picture, above the scrims and never in the way of the next tap. It is a
+   status line (role="status" in the markup), so the fade is decoration only —
+   the text is already in the accessibility tree. */
+.pl-toast {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 4;
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: rgba(10, 12, 14, 0.74);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.5),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.94);
+  transition: opacity 160ms ease, transform 160ms ease;
+}
+
+.pl-toast.is-on {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+
 /* ---------------------------------------------------------------- bottom bar */
 
 .pl-bottom {
@@ -538,6 +579,8 @@ video::-webkit-media-text-track-container {
   .pl-ico-subs,
   #seek-ring,
   .pl-vol-pop,
+  .pl-toast,
+  .pl-vol-tip,
   .pl-menu {
     transition: none !important;
     animation: none !important;
@@ -749,6 +792,34 @@ video::-webkit-media-text-track-container {
 /* Inside the popover the track can afford to be longer than the 90 px a
    permanent row item could: there is nothing beside it to crowd. */
 .pl-vol-pop .pl-vol-slider { width: 132px; }
+
+/* The percentage bubble over the thumb. It lives inside the popover, so the
+   bar's own show/hide carries it, and player-ui.js places it in the popover's
+   coordinates (clamped to the viewport) while the thumb moves. Never a
+   target: pointer-events stay off it. */
+.pl-vol-tip {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  z-index: 4;
+  padding: 4px 7px;
+  border-radius: 7px;
+  background: rgba(10, 12, 14, 0.92);
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.55),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.pl-vol-tip.is-on { opacity: 1; }
 
 /* A range input pared down to a 4 px track with a 14 px round thumb. The box
    is 28 px tall: the 12 px of dead space above and below the track still takes
@@ -1003,6 +1074,12 @@ video::-webkit-media-text-track-container {
 
   .pl-times { font-size: 13px; }
 
+  /* A pill the width of a thumb, not a banner: the picture is 390 px wide and
+     the toast must not cover the thing it is reporting on. */
+  .pl-toast { font-size: 18px; padding: 8px 16px; }
+
+  .pl-vol-tip { font-size: 11px; padding: 3px 6px; }
+
   /* 6 px track, 6 + 2 × 11 = 28 px of grab band. Horizontal padding stays at
      0: player-ui.js maps the pointer onto the full .pl-seek width. */
   .pl-seek { padding: 11px 0; gap: 6px; }
@@ -1058,9 +1135,12 @@ video::-webkit-media-text-track-container {
 
   .pl-times { font-size: 11.5px; }
 
+  .pl-toast { font-size: 16px; padding: 7px 13px; }
+
   /* 5 px track inside a 25 px band: the finger still owns a target well past
      the drawn line, and player-ui.js maps the pointer to the whole .pl-seek. */
   .pl-seek { --pl-seek-h: 5px; padding: 10px 0; gap: 6px; }
+
   .pl-seek-thumb { width: 12px; height: 12px; margin-left: -6px; }
 
   .pl-big-play { width: 60px; height: 60px; }
@@ -1138,4 +1218,85 @@ video::-webkit-media-text-track-container {
 @media (prefers-reduced-motion: reduce) {
   .pl-vol-slider::-webkit-slider-thumb,
   .pl-vol-slider::-moz-range-thumb { transition: none; }
+}
+
+/* ==========================================================================
+   Phone fullscreen: one more size step down
+   Real fullscreen on a phone hands the picture the space the browser chrome
+   was holding, so the overlay can spend it on the film instead of on bars.
+   player-ui.js sets is-fs-mobile only for a coarse pointer inside real
+   fullscreen (document, -webkit or the iOS video events); the width fence is
+   a second lock on the door, so the 1280 px television layout can never see
+   any of this even if the class leaked there.
+   ========================================================================== */
+
+@media (max-width: 900px) {
+  .pl.is-fs-mobile .pl-top {
+    gap: 4px;
+    padding-top: 6px;
+    padding-top: max(6px, env(safe-area-inset-top));
+    padding-bottom: 6px;
+    padding-left: 10px;
+    padding-left: max(10px, env(safe-area-inset-left));
+    padding-right: 10px;
+    padding-right: max(10px, env(safe-area-inset-right));
+  }
+
+  .pl.is-fs-mobile .pl-title {
+    font-size: 12px;
+    line-height: 1.2;
+  }
+
+  /* 34 px is the floor: the drawn glyph inside is 22 px, and the circle keeps
+     a comfortable finger target without eating the row. */
+  .pl.is-fs-mobile .pl-icon,
+  .pl.is-fs-mobile .pl-close {
+    width: 34px;
+    height: 34px;
+  }
+
+  .pl.is-fs-mobile .pl-icon svg { width: 22px; height: 22px; }
+
+  .pl.is-fs-mobile .pl-close svg { width: 18px; height: 18px; }
+
+  .pl.is-fs-mobile .pl-bottom {
+    gap: 4px;
+    padding: 0 10px 5px;
+    padding:
+      0
+      max(10px, env(safe-area-inset-right))
+      calc(5px + env(safe-area-inset-bottom))
+      max(10px, env(safe-area-inset-left));
+  }
+
+  .pl.is-fs-mobile .pl-controls { gap: 5px; }
+
+  .pl.is-fs-mobile .pl-times { font-size: 11px; }
+
+  /* 4 px track + 2 × 9 px of padding: a 22 px grab band, the smallest the
+     thumb can take at arm's length, while the drawn line stays light. */
+  .pl.is-fs-mobile .pl-seek {
+    --pl-seek-h: 4px;
+    padding: 9px 0;
+    gap: 4px;
+  }
+
+  .pl.is-fs-mobile .pl-seek-thumb {
+    width: 12px;
+    height: 12px;
+    margin-left: -6px;
+  }
+
+  .pl.is-fs-mobile .pl-big-play {
+    width: 52px;
+    height: 52px;
+  }
+
+  .pl.is-fs-mobile .pl-big-play svg { width: 24px; height: 24px; }
+
+  .pl.is-fs-mobile .pl-vol-pop { padding: 8px 12px; }
+  .pl.is-fs-mobile .pl-vol-pop .pl-vol-slider { width: 104px; }
+
+  .pl.is-fs-mobile .pl-toast { font-size: 15px; padding: 7px 13px; }
+  .pl.is-fs-mobile .pl-vol-tip { font-size: 11px; }
 }

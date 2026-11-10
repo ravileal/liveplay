@@ -49,6 +49,10 @@
       <div class="pl-scrim pl-scrim-top"></div>
       <div class="pl-scrim pl-scrim-bottom"></div>
 
+      <!-- Gesture feedback (double-tap seek, -10/+10 buttons): one node, reused,
+           never in the pointer's way. -->
+      <div id="seek-toast" class="pl-toast" role="status" aria-live="polite" aria-atomic="true"></div>
+
       <header class="pl-top">
         <h2 id="player-title" class="pl-title">—</h2>
         <button id="pl-full" class="pl-icon pl-full" type="button" aria-label="Tela cheia">
@@ -116,7 +120,8 @@
             <div id="pl-vol-pop" class="pl-vol-pop">
               <input id="pl-volume" class="pl-vol-slider" type="range"
                      min="0" max="100" step="1" value="100"
-                     aria-label="Volume" tabindex="-1">
+                     aria-label="Volume" aria-valuetext="Volume 100%" tabindex="-1">
+              <span id="pl-vol-tip" class="pl-vol-tip" aria-hidden="true"></span>
             </div>
           </div>
 

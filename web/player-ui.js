@@ -34,6 +34,7 @@
   var titleEl = $('player-title');
   var hintEl = $('player-hint');
   var retryBtn = $('player-retry');
+  var toastEl = $('seek-toast');
 
   if (!root || !video || !seek) return;
 
@@ -641,12 +642,16 @@
 
   var vol = 1;              // 0..1: shared by the slider, the video and the label
   var lastVol = 1;          // last audible level, what unmuting restores
-  var muted = false;        // kept apart from vol: 0 is not "muted"
+  var muted = false;        // the element's own flag, mirrored (silence is 0 %, not this)
   var volWriting = false;   // guards the volumechange echo of our own write
   var volWritable = true;   // iOS ignores video.volume: keep the label honest
 
   var VOL_POP_MS = 3000;    // how long a tap keeps the slider on screen
   var volPopTimer = null;
+
+  var volTip = $('pl-vol-tip');
+  var volTipTimer = null;
+  var VOL_TIP_MS = 700;     // the bubble outlives the last step by this much
 
   function showIcon(svg, on) {
     if (!svg) return;
@@ -685,7 +690,9 @@
     volWriting = true;
     try {
       video.volume = vol;
-      video.muted = muted;
+      // Silence is the level, not a flag beside it: 0 % must never leave a
+      // video that still has gain, and a platform mute is re-asserted here.
+      video.muted = (muted || vol <= 0);
     } catch (e) { /* some embedded engines refuse the write */ }
     volWriting = false;
     var actual = Number(video.volume);
@@ -694,9 +701,13 @@
     volWritable = !(isFinite(actual) && Math.abs(actual - vol) > 0.01);
   }
 
+  /* `Sem som` is the state a viewer reads; the percentage is the state a
+     screen reader needs, so both live on the control (title/aria-label on the
+     button, aria-valuetext on the slider). */
   function volumeLabel() {
     var pct = Math.round(vol * 100);
-    if (muted && pct > 0) return 'Sem som — volume ' + pct + '%';
+    if (pct === 0) return 'Sem som';
+    if (muted) return 'Sem som — volume ' + pct + '%';
     return 'Volume ' + pct + '%';
   }
 
@@ -705,6 +716,10 @@
     var want = String(pct);
     if (volSlider) {
       if (volSlider.value !== want) volSlider.value = want;
+      var spoken = 'Volume ' + pct + '%';
+      if (volSlider.getAttribute('aria-valuetext') !== spoken) {
+        volSlider.setAttribute('aria-valuetext', spoken);
+      }
       // The skin paints the filled part of the track from this one value.
       if (volSlider.style && volSlider.style.setProperty) {
         volSlider.style.setProperty('--vol', pct + '%');
@@ -714,33 +729,40 @@
     var label = volumeLabel();
     if (btnMute.getAttribute('aria-label') !== label) btnMute.setAttribute('aria-label', label);
     if (btnMute.title !== label) btnMute.title = label;
-    btnMute.setAttribute('aria-pressed', muted ? 'true' : 'false');
+    btnMute.setAttribute('aria-pressed', (pct === 0 || muted) ? 'true' : 'false');
     showIcon(icoVol, pct > 0 && !muted);
     showIcon(icoVolMute, pct > 0 && muted);
     showIcon(icoVolZero, pct === 0);
   }
 
-  function setVolume(v, isMuted) {
+  /* The level is the whole model: 0 % means silent, anything above it is
+     audible. `muted` only records a mute the engine did behind our back. */
+  function setVolume(v) {
     vol = clamp01(v);
     if (vol > 0) lastVol = vol;
-    muted = !!isMuted;
+    muted = vol <= 0;
     writeVolume();
     renderVolume();
   }
 
-  /* Every open starts from the stored level, unmuted, slider in step: the
+  /* Every open starts from the stored level, audible, slider in step: the
      overlay is opened and closed many times in one session. */
   function restoreVolume() {
     var v = readStoredVolume();
     lastVol = v;
-    setVolume(v, false);
+    setVolume(v);
   }
 
+  /* The button is the mute key: it takes the LEVEL to 0 (slider at zero, video
+     silent) and gives back the level it took, or 20 % when there was no
+     audible level to remember. Nothing is persisted at 0, so the next open
+     comes back at the last level the viewer actually chose. */
   function toggleMute() {
-    if (muted || Math.round(vol * 100) === 0) {
-      setVolume(lastVol > 0 ? lastVol : 1, false);   // unmute brings sound back
+    if (Math.round(vol * 100) > 0) {
+      lastVol = vol;
+      setVolume(0);
     } else {
-      setVolume(vol, true);
+      setVolume(lastVol > 0 ? lastVol : 0.2);
     }
     storeVolume();
   }
@@ -749,9 +771,58 @@
     var pct = Math.round(vol * 100) + delta;
     if (pct < 0) pct = 0;
     if (pct > 100) pct = 100;
-    // Stepping up is a request for sound; stepping down keeps the mute flag.
-    setVolume(pct / 100, pct > 0 ? false : muted);
+    setVolume(pct / 100);        // stepping up from 0 raises the level
     if (pct > 0) storeVolume();
+  }
+
+  /* ------------------------------------------------------ volume tooltip
+
+     The bar carries no number, so while the level is being moved the exact
+     percentage rides above the thumb: a small bubble that follows it, clamps
+     itself inside the viewport, and leaves 700 ms after the last step. It is
+     aria-hidden and pointer-events:none — the slider's aria-valuetext is what
+     a screen reader hears, and the bubble never becomes a target. */
+
+  function hideVolTip() {
+    if (volTipTimer) {
+      window.clearTimeout(volTipTimer);
+      volTipTimer = null;
+    }
+    if (volTip) volTip.classList.remove('is-on');
+  }
+
+  /* The thumb centre in the slider's own box: both engines inset the track by
+     half a thumb at each end, so the travel is width - thumb. */
+  function positionVolTip() {
+    if (!volTip || !volSlider || !volPop) return;
+    var sr = volSlider.getBoundingClientRect();
+    if (!sr || !sr.width) return;
+    var pr = volPop.getBoundingClientRect();
+    var thumb = 14;                                   // thumb size in player.css
+    var x = sr.left + thumb / 2 + clamp01(vol) * Math.max(0, sr.width - thumb);
+    var w = volTip.offsetWidth || 0;
+    var vw = window.innerWidth || document.documentElement.clientWidth || 0;
+    var left = x - w / 2;
+    if (left < 6) left = 6;
+    if (vw && left + w > vw - 6) left = vw - 6 - w;   // never outside the screen
+    if (left < 6) left = 6;
+    volTip.style.left = (left - pr.left) + 'px';      // the bubble lives in the popover
+  }
+
+  function showVolTip() {
+    if (!volTip || !volSlider || isTvBox()) return;
+    // Moving the level keeps the bar up with it: a drag that outlives the 3 s
+    // reveal window must not leave a lonely percentage floating over nothing.
+    if (volGroup && !volGroup.classList.contains('is-visible')) revealVolPop();
+    var text = Math.round(clamp01(vol) * 100) + '%';
+    if (volTip.textContent !== text) volTip.textContent = text;
+    volTip.classList.add('is-on');
+    positionVolTip();
+    if (volTipTimer) window.clearTimeout(volTipTimer);
+    volTipTimer = window.setTimeout(function () {
+      volTipTimer = null;
+      if (volTip) volTip.classList.remove('is-on');
+    }, VOL_TIP_MS);
   }
 
   /* The slider is a popover, not a row item. `:hover` and `:focus-within` are
@@ -766,6 +837,7 @@
 
   function hideVolPop() {
     clearVolPopTimer();
+    hideVolTip();                // the bubble never outlives the bar it annotates
     if (volGroup) volGroup.classList.remove('is-visible');
   }
 
@@ -810,6 +882,7 @@
          no-op where :hover already shows it, and isTvBox() keeps it off the
          television. */
       revealVolPop();
+      showVolTip();              // the new level, where the eye already is
       activity();
     });
   }
@@ -820,15 +893,25 @@
   }
 
   if (volSlider) {
+    /* The bubble appears on the press, before the value moves: a drag that
+       starts at the very edge still reads as a number. */
+    volSlider.addEventListener('pointerdown', function () {
+      showVolTip();
+    });
+
     volSlider.addEventListener('input', function () {
       var pct = parseInt(volSlider.value, 10);
       if (!isFinite(pct)) pct = 100;
       if (pct < 0) pct = 0;
       if (pct > 100) pct = 100;
-      setVolume(pct / 100, false);   // touching the slider asks for sound
+      setVolume(pct / 100);       // touching the slider asks for sound
+      showVolTip();               // and it follows the thumb while dragging
     });
 
-    volSlider.addEventListener('change', storeVolume);
+    volSlider.addEventListener('change', function () {
+      storeVolume();
+      showVolTip();
+    });
 
     /* ←/→ belong to the slider: 5% a press, and the event dies here so the
        document handler never turns it into a ±10 s seek. At either end the
@@ -854,12 +937,16 @@
         return;
       }
       stepVolume(delta);
+      showVolTip();               // 5 % a press, and the bubble keeps up
       activity();
     });
   }
 
   /* The platform, a headset button or the OS can move the level too: mirror it
-     into the chrome without echoing our own write back at the element. */
+     into the chrome without echoing our own write back at the element. A mute
+     that arrives with a level above 0 (the OS, a remote) keeps the level and
+     only marks the sound as off — the button then takes that level to 0 like
+     any other mute press. */
   video.addEventListener('volumechange', function () {
     if (volWriting) return;
     muted = !!video.muted;
@@ -953,10 +1040,21 @@
     showIcon(icoCompress, on);
   }
 
+  /* A phone in real fullscreen gets one more size step down (is-fs-mobile in
+     player.css). Only the combination matters: a coarse pointer inside real
+     fullscreen, never the television, and the skin fences the class by width so
+     a stray one on a 1080p screen could not change a single pixel there. */
+  function syncFsMobile() {
+    if (!root) return;
+    var on = isFull() && coarsePointer() && !isTvBox();
+    root.classList.toggle('is-fs-mobile', on);
+  }
+
   function fsChanged() {
     var on = isFull();
     if (!on) fsRequested = false;
     syncFull(on);
+    syncFsMobile();
   }
 
   function enterVideoFull() {
@@ -981,6 +1079,7 @@
       if (shown === false) {
         videoFs = false;
         syncFull(!!fsElement());
+        syncFsMobile();
       }
     }, 1200);
   }
@@ -1066,11 +1165,13 @@
       videoFs = true;
       videoFsSeen = true;
       syncFull(true);
+      syncFsMobile();
     });
     video.addEventListener('webkitendfullscreen', function () {
       videoFs = false;
       videoFsSeen = false;
       syncFull(!!fsElement());
+      syncFsMobile();
     });
   }
 
@@ -1084,10 +1185,14 @@
     swallowVideoTap = false;
     tapWasHidden = false;
     tapAt = 0;
+    cancelPendingTap();        // a tap from the last session never lands here
+    lastTapAt = 0;
+    hideSeekToast();
     hushUntil = 0;             // a fresh open owes the viewer its chrome
     hideVolPop();              // a fresh open never inherits a revealed slider
     restoreVolume();
     if (btnFull && !btnFull.hidden) syncFull(isFull());
+    syncFsMobile();            // a fullscreen that survived the reopen keeps the size
   }
 
   function onPlayerClose() {
@@ -1096,10 +1201,14 @@
     swallowVideoTap = false;
     tapWasHidden = false;
     tapAt = 0;
+    cancelPendingTap();
+    lastTapAt = 0;
+    hideSeekToast();
     hushUntil = 0;
     hideVolPop();
     if (videoFs) leaveVideoFull();               // iOS fullscreen covers the app
     if (fsRequested && fsElement()) leaveFull();
+    syncFsMobile();
     var active = document.activeElement;
     if (active && root.contains(active) && typeof active.blur === 'function') {
       try { active.blur(); } catch (e) { /* noop */ }
@@ -1197,12 +1306,56 @@
     showControls();
   }
 
+  /* ---------------------------------------------------------- seek feedback
+
+     One pill, one node, reused by every gesture that moves the film without a
+     visible trace on the bar: a double tap on either side of the picture and
+     the on-screen -10/+10 buttons. It says what moved and by how much, in the
+     same direction the film went (an arrow pointing the way the time
+     travelled), then gets out of the way. Pointer events stay off it: it is
+     feedback, never a control, so it cannot eat the next tap or the thumb. */
+
+  var TOAST_MS = 900;
+  var toastTimer = null;
+
+  function hideSeekToast() {
+    if (toastTimer) {
+      window.clearTimeout(toastTimer);
+      toastTimer = null;
+    }
+    if (toastEl) toastEl.classList.remove('is-on');
+  }
+
+  function showSeekToast(seconds) {
+    if (!toastEl) return;
+    var n = Math.abs(Number(seconds) || 0);
+    if (!n) { hideSeekToast(); return; }
+    var text = seconds < 0 ? '\u00ab ' + n + ' s' : n + ' s \u00bb';
+    if (toastEl.textContent !== text) toastEl.textContent = text;
+    toastEl.classList.add('is-on');
+    if (toastTimer) window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(function () {
+      toastTimer = null;
+      if (toastEl) toastEl.classList.remove('is-on');
+    }, TOAST_MS);
+  }
+
   /* ------------------------------------------------------------------ events */
 
   btnPlay.addEventListener('click', function (e) { e.stopPropagation(); toggle(); });
   btnBig.addEventListener('click', function (e) { e.stopPropagation(); toggle(); });
-  if (btnBack) btnBack.addEventListener('click', function (e) { e.stopPropagation(); nudge(-SEEK_STEP); activity(); });
-  if (btnFwd) btnFwd.addEventListener('click', function (e) { e.stopPropagation(); nudge(SEEK_STEP); activity(); });
+  if (btnBack) btnBack.addEventListener('click', function (e) {
+    e.stopPropagation();
+    nudge(-SEEK_STEP);
+    showSeekToast(-SEEK_STEP);
+    activity();
+  });
+  if (btnFwd) btnFwd.addEventListener('click', function (e) {
+    e.stopPropagation();
+    nudge(SEEK_STEP);
+    showSeekToast(SEEK_STEP);
+    activity();
+  });
   if (btnClose) btnClose.addEventListener('click', function () { if (idleTimer) window.clearTimeout(idleTimer); });
 
   video.addEventListener('play', function () { syncPlayState(); showControls(); });
@@ -1222,26 +1375,35 @@
 
   /* ------------------------------------------------------ touch tap behaviour
 
-     One finger, two very different jobs — decided by the pointer, not by the
+     One finger, three very different jobs — decided by the pointer, not by the
      element the tap landed on.
 
      Mouse: the picture is the play/pause surface it has always been.
-     Touch: the tap is the chrome switch. A visible HUD goes away and leaves the
+     Touch, single tap: the chrome switch. A visible HUD goes away and leaves the
      clean picture with playback untouched; a hidden HUD comes back and pauses
      what was playing (nothing to pause: it just comes back). That is what every
      phone player does, and it also removes the old behaviour where a tap meant
      to dismiss the chrome paused the film by accident.
+     Touch, double tap: -10 s in the left third of the picture, +10 s in the
+     right third, nothing in the middle. Because the same finger can start a
+     double tap, the single-tap job may not run on the release: it waits out the
+     double-tap window first (see coarseTap).
 
      A tap that lands on a control keeps the control's own job: no tap handler
      of ours ever sees it. */
 
   var TAP_GUARD_MS = 500;    // one finger, one action: pointerup + click
   var TAP_SLOP = 12;         // a wobble, not a drag
+  var TAP_WAIT_MS = 300;     // a lone tap waits this long for a partner
+  var DOUBLE_TAP_MS = 340;   // two releases inside this window are one gesture
 
   var tapWasHidden = false;  // HUD state when the finger went down
   var tapDownX = 0;
   var tapDownY = 0;
   var tapAt = 0;
+
+  var pendingTap = null;     // { timer, wasHidden }: a tap that may still pair
+  var lastTapAt = 0;         // release time of the tap before the current one
 
   /* Anything with a job of its own. Matched by class on a div/svg target and
      by tag for real controls; a click on a bar, a scrim or the picture matches
@@ -1259,6 +1421,65 @@
     return false;
   }
 
+  /* Which third of the picture a tap landed in: -1 is the back step, +1 the
+     forward step, 0 the middle (a double tap there does nothing). */
+  function tapThird(x) {
+    var rect = stage.getBoundingClientRect();
+    if (!rect || !rect.width) return 0;
+    var rel = (Number(x) || 0) - rect.left;
+    if (rel < rect.width / 3) return -1;
+    if (rel > (rect.width * 2) / 3) return 1;
+    return 0;
+  }
+
+  function cancelPendingTap() {
+    if (!pendingTap) return;
+    if (pendingTap.timer) window.clearTimeout(pendingTap.timer);
+    pendingTap = null;
+  }
+
+  /* The lone-tap job, unchanged by the wait: a visible HUD goes away, a hidden
+     one comes back and pauses what was playing. */
+  function singleTap(wasHidden) {
+    if (!isOpen()) return;
+    if (!wasHidden) { hideControls(); return; }
+    showControls();
+    if (!video.paused && !video.ended) video.pause();
+  }
+
+  /* Two taps are one gesture only if the second release lands inside
+     DOUBLE_TAP_MS of the first, and the first never acts on its own: its timer
+     is dropped here (or by the player closing) instead of firing. The second
+     tap's third picks the direction, so a double tap in the middle is a no-op
+     rather than an accidental seek. */
+  function coarseTap(x) {
+    var now = Date.now();
+    var wasHidden = tapWasHidden;
+    tapWasHidden = false;
+
+    if (pendingTap && now - lastTapAt <= DOUBLE_TAP_MS) {
+      cancelPendingTap();
+      lastTapAt = now;
+      var dir = tapThird(x);
+      if (!dir) return;                       // middle third: no seek
+      nudge(dir * SEEK_STEP);
+      showSeekToast(dir * SEEK_STEP);
+      showControls();
+      return;
+    }
+
+    cancelPendingTap();
+    lastTapAt = now;
+    pendingTap = {
+      wasHidden: wasHidden,
+      timer: window.setTimeout(function () {
+        var p = pendingTap;
+        pendingTap = null;
+        if (p) singleTap(p.wasHidden);
+      }, TAP_WAIT_MS)
+    };
+  }
+
   function stageTap(evt) {
     if (!isOpen() || !evt) return;
     if (evt.button && evt.button > 0) return;         // right / middle click
@@ -1267,6 +1488,7 @@
     // The press that just closed the subtitle menu already did its job.
     if (swallowVideoTap) {
       swallowVideoTap = false;
+      cancelPendingTap();
       tapAt = Date.now();
       showControls();
       return;
@@ -1283,17 +1505,7 @@
       return;
     }
 
-    // The finger's own pointerdown already called activity(), so the live class
-    // is no longer the state the user saw when they touched the screen.
-    var wasHidden = tapWasHidden;
-    tapWasHidden = false;
-
-    if (!wasHidden) {
-      hideControls();                                 // back to the clean picture
-      return;
-    }
-    showControls();
-    if (!video.paused && !video.ended) video.pause();
+    coarseTap(evt.clientX);
   }
 
   function ratioFromEvent(evt) {
@@ -1349,13 +1561,14 @@
 
   /* Touch acts on the release: a webview that never synthesises a click still
      answers, and the click that follows is swallowed by the guard. A press that
-     wandered more than a thumb wobble is a swipe, not a tap. */
+     wandered more than a thumb wobble is a swipe, not a tap. No time guard
+     here: the second release of a double tap is a legitimate second tap, and
+     the click that each release synthesises is the one that must be dropped. */
   stage.addEventListener('pointerup', function (evt) {
     if (!evt || !coarsePointer()) return;
     if (evt.pointerType && evt.pointerType !== 'touch' && evt.pointerType !== 'pen') return;
     if (dragging) return;
     if (Math.abs(evt.clientX - tapDownX) > TAP_SLOP || Math.abs(evt.clientY - tapDownY) > TAP_SLOP) return;
-    if (Date.now() - tapAt < TAP_GUARD_MS) return;
     stageTap(evt);
   });
 
@@ -1364,8 +1577,7 @@
       var t = evt.changedTouches && evt.changedTouches[0];
       if (!t || !coarsePointer()) return;
       if (Math.abs(t.clientX - tapDownX) > TAP_SLOP || Math.abs(t.clientY - tapDownY) > TAP_SLOP) return;
-      if (Date.now() - tapAt < TAP_GUARD_MS) return;
-      stageTap({ target: evt.target });
+      stageTap({ target: evt.target, clientX: t.clientX });
     }, false);
   }
 
@@ -1461,6 +1673,7 @@
           moveFocus(vDelta > 0 ? 1 : -1);
         } else {
           stepVolume(vDelta);
+          showVolTip();
         }
         activity();
         return;
@@ -1562,6 +1775,7 @@
      (one rule in player.css) and the mute button stays the whole control. */
   if (isTvBox()) root.classList.add('is-tv');
   setupFullscreen();   // gone on the TV box and where the API is missing
+  syncFsMobile();      // the page may already be fullscreen when this runs
   installShield();
   if (isOpen()) onPlayerOpen();   // the player may already be open right now
   resolveAuth(0);     // the player may already be open when this script runs
