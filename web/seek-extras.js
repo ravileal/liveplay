@@ -25,6 +25,9 @@
   var STRIP_REOPEN_MS = 400;     // wheel momentum must not reopen the strip
   var STRIP_THUMB_BATCH = 2;     // thumbnails started per tick
   var STRIP_THUMB_GAP_MS = 90;
+  var SWIPE_MIN_PX = 50;         // vertical travel that counts as a swipe
+  var SWIPE_DOMINANCE = 1.4;     // |dy| must beat |dx| by this factor
+  var SWIPE_COOLDOWN_MS = 300;   // one gesture, at most one toggle
   var LP_WAIT_MS = 5000;         // how long to wait for window.LP
   var LP_POLL_MS = 100;
   var RESOLVE_TRIES = 12;        // current() may lag the open event
@@ -34,8 +37,7 @@
   var TAIL_S = 45;               // next-episode fallback window
   var RING_RADIUS = 54;          // circle r in the 120x120 viewBox
   var RING_CIRC = 2 * Math.PI * RING_RADIUS;
-  var RING_DONE = 0.999;         // reported progress that means "full"
-  var RING_BUFFER_S = 20;        // forwarded buffer that makes the ring noise
+  var RING_MIN_S = 0.5;          // playhead range that makes a seek "loaded"
   var RING_FADE_MS = 240;        // matches the CSS opacity transition
   var NEXT_TEXT = 'Próximo episódio';
 
@@ -99,6 +101,7 @@
     percent: null,
     buffering: false,
     playing: false,
+    seeking: false,           // a seek is in flight (its data may be missing)
     markers: null,
     markersKey: '',
     markersCache: {},
@@ -106,8 +109,7 @@
     arc: null,
     ringLabel: null,
     centerMarked: false,
-    ringSettled: false,       // fading out or already gone while downloading
-    ringRetired: false,       // hidden by the "download is healthy" rule
+    ringSettled: false,       // fading out, or already gone
     ringFadeTimer: null,
     preview: null,
     previewImg: null,
@@ -132,6 +134,12 @@
     stripThumbTimer: null,
     stripOpener: null,
     stripClosedAt: 0,
+    swipeId: null,            // identifier of the finger we are tracking
+    swipeArmed: false,        // this touch started somewhere we may use
+    swipeLive: false,         // recognised: a swipe, not a tap or a drag
+    swipeX: 0,
+    swipeY: 0,
+    swipeCooldownUntil: 0,
     pills: null,
     btnSkip: null,
     btnNext: null,
@@ -180,6 +188,7 @@
     bindSeek();
     bindStage();
     bindWheel();
+    bindTouch();
   }
 
   function buildRing() {
@@ -383,6 +392,8 @@
     ensureStyles();
     ensureNodes();
     positionPills();
+    resetSwipe();
+    state.swipeCooldownUntil = 0;
     if (!state.open) {
       state.open = true;
       state.token++;
@@ -417,8 +428,10 @@
     removeTicks();
     state.file = file;
     state.percent = null;
+    state.seeking = false;
     state.ringSettled = false;
-    state.ringRetired = false;
+    resetSwipe();
+    state.swipeCooldownUntil = 0;
     if (state.ringFadeTimer) {
       window.clearTimeout(state.ringFadeTimer);
       state.ringFadeTimer = null;
@@ -465,8 +478,10 @@
     state.percent = null;
     state.buffering = false;
     state.playing = false;
+    state.seeking = false;
     state.ringSettled = false;
-    state.ringRetired = false;
+    resetSwipe();
+    state.swipeCooldownUntil = 0;
     if (state.ringFadeTimer) {
       window.clearTimeout(state.ringFadeTimer);
       state.ringFadeTimer = null;
@@ -706,12 +721,13 @@
       hideRing();
       return;
     }
-    if (ringIdle()) {   // done, or comfortably ahead: no reason to show it
+    // The ring means "carregando", never "baixando". A torrent at 40% that is
+    // feeding the picture smoothly has nothing to report, so it fades out and
+    // the next poll finds it already gone.
+    if (!ringLoading()) {
       fadeRing();
       return;
     }
-    // A retired ring comes back for one reason only: the video stalled.
-    if (state.ringRetired && !state.buffering) return;
     showRing();
   }
 
@@ -734,13 +750,23 @@
     return 0;
   }
 
-  /* The ring means "still downloading". It is noise the moment the torrent is
-     complete or the player already holds 20 s ahead, and buffering is the only
-     reason to bring it back. */
-  function ringIdle() {
-    if (state.buffering) return false;
-    if (state.percent !== null && state.percent >= RING_DONE) return true;
-    if (video && !video.paused && !video.ended && forwardBuffer() > RING_BUFFER_S) return true;
+  /* The single visibility rule: the ring is a loading indicator, so it may
+     only exist while the player is really waiting for data.
+
+       - waiting/stalled fired and playing has not resumed (a real stall)
+       - a seek whose target range is not in the buffer yet
+       - no decoded frame at the playhead (before the first frame)
+       - the video is paused: the percentage is the loading state we keep
+
+     Smooth playback hides it at any torrent percent. */
+  function ringLoading() {
+    if (!video) return false;
+    if (state.buffering) return true;
+    if (video.ended) return false;
+    if (state.seeking && forwardBuffer() < RING_MIN_S) return true;
+    if (video.paused) return true;
+    var rs = Number(video.readyState);
+    if (!isFinite(rs) || rs < 2) return true;   // HAVE_METADATA: no frame yet
     return false;
   }
 
@@ -752,7 +778,6 @@
       state.ringFadeTimer = null;
     }
     state.ringSettled = false;
-    state.ringRetired = false;
     ring.classList.remove('is-out');
     ring.hidden = false;
     if (center && !state.centerMarked) {
@@ -788,7 +813,6 @@
     }
     if (state.ringSettled) return;      // already on its way out
     state.ringSettled = true;
-    state.ringRetired = true;
     ring.classList.add('is-out');
     if (state.ringFadeTimer) window.clearTimeout(state.ringFadeTimer);
     state.ringFadeTimer = window.setTimeout(function () {
@@ -820,17 +844,23 @@
     }
   }
 
-  /* timeupdate runs four times a second, ahead of the 2 s poll: a buffer that
-     just grew past the threshold retires the ring right away. */
+  /* timeupdate runs four times a second, ahead of the 2 s poll: the moment the
+     picture moves again the ring is gone, whatever the torrent says. */
   function maybeHideRing() {
     if (!state.ring || state.ring.hidden || state.ringSettled) return;
-    if (!ringIdle()) return;
+    if (ringLoading()) return;
     fadeRing();
   }
 
   function setBuffering(on) {
     if (state.buffering === on) return;
     state.buffering = on;
+    renderRing();
+  }
+
+  function setSeeking(on) {
+    if (state.seeking === on) return;
+    state.seeking = on;
     renderRing();
   }
 
@@ -1587,6 +1617,7 @@
     video.addEventListener('pause', function () {
       setPlaying(false);
       setBuffering(false);
+      renderRing();   // paused: the percentage is the loading state we keep
     });
     video.addEventListener('ended', function () {
       setPlaying(false);
@@ -1595,15 +1626,23 @@
     });
     video.addEventListener('waiting', function () { setBuffering(true); });
     video.addEventListener('stalled', function () { setBuffering(true); });
-    video.addEventListener('playing', function () { setBuffering(false); });
+    video.addEventListener('playing', function () {
+      setSeeking(false);
+      setBuffering(false);
+      renderRing();   // the picture moves again: nothing is loading any more
+    });
     video.addEventListener('canplay', function () { setBuffering(false); });
     video.addEventListener('canplaythrough', function () { setBuffering(false); });
     video.addEventListener('timeupdate', onTime);
     video.addEventListener('seeking', function () {
+      setSeeking(true);
       onSeeking();
       onTime();
     });
-    video.addEventListener('seeked', onTime);
+    video.addEventListener('seeked', function () {
+      setSeeking(false);
+      onTime();
+    });
     video.addEventListener('loadedmetadata', function () {
       onTime();
       syncFile();
@@ -1673,6 +1712,140 @@
 
   function isInsidePills(node) {
     return !!(state.pills && node && state.pills.contains && state.pills.contains(node));
+  }
+
+  /* ------------------------------------------------------------ touch swipe */
+
+  /* Swipe up opens the chapter rail, swipe down closes it. Additive only: a
+     tap, a horizontal drag and everything that starts on the chrome is left
+     exactly as it was. */
+
+  function bindTouch() {
+    if (!stage || stage.__seekTouch) return;
+    stage.__seekTouch = true;
+
+    try {
+      stage.addEventListener('touchstart', onTouchStart, { passive: true });
+      stage.addEventListener('touchmove', onTouchMove, { passive: false });
+    } catch (e) {
+      // Engines that reject the options object: touchmove has to keep the
+      // default (non-passive) listener there so preventDefault still works.
+      stage.addEventListener('touchstart', onTouchStart, false);
+      stage.addEventListener('touchmove', onTouchMove, false);
+    }
+    stage.addEventListener('touchend', onTouchEnd, false);
+    stage.addEventListener('touchcancel', onTouchCancel, false);
+  }
+
+  function resetSwipe() {
+    state.swipeId = null;
+    state.swipeArmed = false;
+    state.swipeLive = false;
+    state.swipeX = 0;
+    state.swipeY = 0;
+  }
+
+  function findTouch(list, id) {
+    if (!list || !list.length || id === null || id === undefined) return null;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].identifier === id) return list[i];
+    }
+    return null;
+  }
+
+  /* Chrome that owns the gesture keeps it: the slider drags, the rail scrolls
+     sideways, the pills and the subtitle menu click. */
+  function swipeBlocked(node) {
+    if (!node) return true;
+    if (seek && seek.contains && seek.contains(node)) return true;
+    if (controls && controls.contains && controls.contains(node)) return true;
+    if (isInsidePills(node)) return true;
+    if (state.strip && state.strip.contains && state.strip.contains(node)) return true;
+    if (subsMenuOpen()) return true;
+    return false;
+  }
+
+  function onTouchStart(evt) {
+    resetSwipe();
+    if (!state.open || !evt) return;
+    var list = evt.changedTouches;
+    if (!list || list.length !== 1) return;            // no finger, or a pinch
+    if (evt.touches && evt.touches.length > 1) return;
+    if (Date.now() < state.swipeCooldownUntil) return; // the last one just fired
+    if (swipeBlocked(evt.target)) return;
+
+    var t = list[0];
+    state.swipeId = t.identifier;
+    state.swipeArmed = true;
+    state.swipeX = Number(t.clientX) || 0;
+    state.swipeY = Number(t.clientY) || 0;
+  }
+
+  function onTouchMove(evt) {
+    if (!state.swipeArmed || !evt) return;
+    var t = findTouch(evt.touches, state.swipeId) ||
+      findTouch(evt.changedTouches, state.swipeId);
+    if (!t) return;
+
+    var dx = (Number(t.clientX) || 0) - state.swipeX;
+    var dy = (Number(t.clientY) || 0) - state.swipeY;
+    var ax = Math.abs(dx);
+    var ay = Math.abs(dy);
+
+    // A clear horizontal drag is never a swipe, not even later in the same
+    // touch: the seek bar and the rail keep their own pointer/scroll paths.
+    if (ax >= SWIPE_MIN_PX && ax > SWIPE_DOMINANCE * ay) {
+      state.swipeArmed = false;
+      return;
+    }
+    if (ay < SWIPE_MIN_PX || ay <= SWIPE_DOMINANCE * ax) return;
+
+    state.swipeLive = true;
+    // Only now, once the gesture is recognised, is the default cancelled.
+    if (evt.cancelable !== false && evt.preventDefault) evt.preventDefault();
+  }
+
+  function onTouchEnd(evt) {
+    if (!state.swipeArmed || !evt) {
+      resetSwipe();
+      return;
+    }
+    var t = findTouch(evt.changedTouches, state.swipeId);
+    if (!t) { resetSwipe(); return; }
+
+    var dx = (Number(t.clientX) || 0) - state.swipeX;
+    var dy = (Number(t.clientY) || 0) - state.swipeY;
+    var ax = Math.abs(dx);
+    var ay = Math.abs(dy);
+    var armed = state.swipeArmed;
+    resetSwipe();
+
+    if (!armed) return;
+    if (ay < SWIPE_MIN_PX) return;               // a tap
+    if (ay <= SWIPE_DOMINANCE * ax) return;      // a horizontal drag
+    if (Date.now() < state.swipeCooldownUntil) return;
+
+    state.swipeCooldownUntil = Date.now() + SWIPE_COOLDOWN_MS;
+    swipeRail(dy < 0 ? -1 : 1);
+  }
+
+  function onTouchCancel() {
+    resetSwipe();
+  }
+
+  /* One swipe, one action: an open rail ignores swipe-up (it is already there)
+     and a closed one ignores swipe-down. */
+  function swipeRail(dir) {
+    if (!state.open) return;
+    if (dir < 0) {
+      if (state.strip) return;
+      if (Date.now() - state.stripClosedAt < STRIP_REOPEN_MS) return;
+      if (!canOpenStrip(true)) return;
+      openStrip();
+      return;
+    }
+    if (!state.strip) return;
+    closeStrip(true);
   }
 
   function bindKeys() {

@@ -1,6 +1,7 @@
 /* Player skin: fullscreen overlay chrome around the existing <video>.
    Owns only presentation and player controls (play/pause, seek, +/-10s,
-   keyboard and TV remote, subtitle menu). Stream loading stays in app.js. */
+   volume and mute, fullscreen outside the TV, keyboard and TV remote,
+   subtitle menu, touch hygiene). Stream loading stays in app.js. */
 (function () {
   'use strict';
 
@@ -335,6 +336,20 @@
   var items = [];
   var subsKey = '';
 
+  // Tap guards: a phone fires pointerup and then a synthetic click for the
+  // same finger, and both would toggle/choose twice.
+  var tapToggleAt = 0;
+  var tapChooseAt = 0;
+  var swallowVideoTap = false;   // a tap that closed the menu must not pause
+
+  function coarsePointer() {
+    try {
+      return !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    } catch (e) {
+      return false;
+    }
+  }
+
   function optionsKey() {
     if (!subsSel) return '';
     var parts = [];
@@ -374,6 +389,10 @@
     subsMenu.textContent = '';
     items = [];
 
+    // Where the finger went down: a scroll of the list is not a pick.
+    var tapX = 0;
+    var tapY = 0;
+
     for (var i = 0; i < subsSel.options.length; i++) {
       var opt = subsSel.options[i];
       var li = document.createElement('li');
@@ -390,10 +409,46 @@
       span.textContent = opt.textContent || '';
       li.appendChild(span);
 
+      // Fingers need a real row, not the 10px padding a pointer design likes.
+      if (coarsePointer()) li.style.minHeight = '44px';
+
       li.addEventListener('click', function (evt) {
         evt.stopPropagation();
+        if (Date.now() - tapChooseAt < 700) return;   // the tap already chose
         choose(this.getAttribute('data-value'));
       });
+
+      /* A tap must pick the track even where the engine is stingy with
+         synthetic clicks (old TV browsers, some Android webviews). A drag
+         longer than a thumb wobble is a scroll of the list, not a pick. */
+      li.addEventListener('pointerdown', function (evt) {
+        tapX = evt.clientX;
+        tapY = evt.clientY;
+      });
+
+      li.addEventListener('pointerup', function (evt) {
+        if (!evt || (evt.pointerType && evt.pointerType !== 'touch')) return;
+        if (Math.abs(evt.clientX - tapX) > 12 || Math.abs(evt.clientY - tapY) > 12) return;
+        evt.stopPropagation();
+        tapChooseAt = Date.now();
+        choose(this.getAttribute('data-value'));
+      });
+
+      if (!window.PointerEvent) {
+        li.addEventListener('touchstart', function (evt) {
+          var t = evt.touches && evt.touches[0];
+          if (t) { tapX = t.clientX; tapY = t.clientY; }
+        });
+        li.addEventListener('touchend', function (evt) {
+          var t = evt.changedTouches && evt.changedTouches[0];
+          if (!t) return;
+          if (Math.abs(t.clientX - tapX) > 12 || Math.abs(t.clientY - tapY) > 12) return;
+          evt.preventDefault();
+          evt.stopPropagation();
+          tapChooseAt = Date.now();
+          choose(this.getAttribute('data-value'));
+        });
+      }
 
       subsMenu.appendChild(li);
       items.push(li);
@@ -492,12 +547,36 @@
     if (li) choose(li.getAttribute('data-value'));
   }
 
+  function toggleMenu() {
+    if (menuOpen) closeMenu(true);
+    else openMenu();
+  }
+
   if (subsBtn) {
     subsBtn.addEventListener('click', function (evt) {
       evt.stopPropagation();
-      if (menuOpen) closeMenu(true);
-      else openMenu();
+      if (Date.now() - tapToggleAt < 700) return;   // the tap already toggled
+      toggleMenu();
     });
+
+    /* The phone opens the menu on the tap itself: waiting for a synthetic
+       click is exactly what fails in an embedded webview. */
+    subsBtn.addEventListener('pointerup', function (evt) {
+      if (!evt || (evt.pointerType && evt.pointerType !== 'touch')) return;
+      evt.preventDefault();
+      evt.stopPropagation();
+      tapToggleAt = Date.now();
+      toggleMenu();
+    });
+
+    if (!window.PointerEvent) {
+      subsBtn.addEventListener('touchend', function (evt) {
+        evt.preventDefault();
+        evt.stopPropagation();
+        tapToggleAt = Date.now();
+        toggleMenu();
+      });
+    }
   }
 
   if (subsSel) {
@@ -513,11 +592,357 @@
     }
   }
 
-  window.addEventListener('pointerdown', function (evt) {
-    if (!menuOpen) return;
-    if (subsWrap && subsWrap.contains(evt.target)) return;
+  /* Any press outside the menu (option list or its button) closes it. */
+  function outsideDown(evt) {
+    if (!menuOpen || !evt) return;
+    var target = evt.target;
+    if (subsWrap && subsWrap.contains(target)) return;
     closeMenu(false);
-  }, true);
+    // That same tap must not also pause the film it landed on.
+    if (video && target === video) {
+      swallowVideoTap = true;
+      window.setTimeout(function () { swallowVideoTap = false; }, 450);
+    }
+  }
+
+  window.addEventListener('pointerdown', outsideDown, true);
+  if (!window.PointerEvent) window.addEventListener('touchstart', outsideDown, true);
+
+  /* ---------------------------------------------------------------- volume */
+
+  /* Volume is the <video> element's own 0..1 value; "muted" stays a boolean
+     beside it so restoring a level never mistakes silence for the mute flag.
+     Only a non-zero level is persisted: reopening the player must not come
+     back in silence with nothing on screen explaining why. */
+
+  var VOL_KEY = 'tp.volume';
+  var VOL_STEP = 5;
+
+  var btnMute = $('pl-mute');
+  var volSlider = $('pl-volume');
+  var icoVol = btnMute && btnMute.querySelector ? btnMute.querySelector('.pl-ico-vol') : null;
+  var icoVolMute = btnMute && btnMute.querySelector ? btnMute.querySelector('.pl-ico-vol-mute') : null;
+  var icoVolZero = btnMute && btnMute.querySelector ? btnMute.querySelector('.pl-ico-vol-zero') : null;
+
+  var vol = 1;              // 0..1: shared by the slider, the video and the label
+  var lastVol = 1;          // last audible level, what unmuting restores
+  var muted = false;        // kept apart from vol: 0 is not "muted"
+  var volWriting = false;   // guards the volumechange echo of our own write
+  var volWritable = true;   // iOS ignores video.volume: keep the label honest
+
+  function showIcon(svg, on) {
+    if (!svg) return;
+    // SVGElement has no 'hidden' IDL attribute: the attribute itself is the
+    // switch, and the inline display beats a skin rule in either direction.
+    if (on) svg.removeAttribute('hidden');
+    else svg.setAttribute('hidden', '');
+    svg.style.display = on ? 'inline' : 'none';
+  }
+
+  function clamp01(n) {
+    n = Number(n);
+    if (!isFinite(n)) return 0;
+    if (n < 0) return 0;
+    if (n > 1) return 1;
+    return n;
+  }
+
+  function readStoredVolume() {
+    var raw = null;
+    try { raw = window.localStorage.getItem(VOL_KEY); } catch (e) { raw = null; }
+    var n = parseFloat(raw);
+    if (!isFinite(n)) return 1;                 // first visit
+    n = clamp01(n);
+    return n > 0 ? n : 1;                       // a stored 0 is not a mute flag
+  }
+
+  function storeVolume() {
+    if (!(vol > 0)) return;                     // never persist silence
+    try {
+      window.localStorage.setItem(VOL_KEY, String(Math.round(vol * 100) / 100));
+    } catch (e) { /* private mode: the level just does not survive a reload */ }
+  }
+
+  function writeVolume() {
+    volWriting = true;
+    try {
+      video.volume = vol;
+      video.muted = muted;
+    } catch (e) { /* some embedded engines refuse the write */ }
+    volWriting = false;
+    var actual = Number(video.volume);
+    // A read-only volume (iOS Safari) leaves the element at 1: from then on
+    // the chrome reports our own number instead of snapping back on us.
+    volWritable = !(isFinite(actual) && Math.abs(actual - vol) > 0.01);
+  }
+
+  function volumeLabel() {
+    var pct = Math.round(vol * 100);
+    if (muted && pct > 0) return 'Sem som — volume ' + pct + '%';
+    return 'Volume ' + pct + '%';
+  }
+
+  function renderVolume() {
+    var pct = Math.round(vol * 100);
+    var want = String(pct);
+    if (volSlider) {
+      if (volSlider.value !== want) volSlider.value = want;
+      // The skin paints the filled part of the track from this one value.
+      if (volSlider.style && volSlider.style.setProperty) {
+        volSlider.style.setProperty('--vol', pct + '%');
+      }
+    }
+    if (!btnMute) return;
+    var label = volumeLabel();
+    if (btnMute.getAttribute('aria-label') !== label) btnMute.setAttribute('aria-label', label);
+    if (btnMute.title !== label) btnMute.title = label;
+    btnMute.setAttribute('aria-pressed', muted ? 'true' : 'false');
+    showIcon(icoVol, pct > 0 && !muted);
+    showIcon(icoVolMute, pct > 0 && muted);
+    showIcon(icoVolZero, pct === 0);
+  }
+
+  function setVolume(v, isMuted) {
+    vol = clamp01(v);
+    if (vol > 0) lastVol = vol;
+    muted = !!isMuted;
+    writeVolume();
+    renderVolume();
+  }
+
+  /* Every open starts from the stored level, unmuted, slider in step: the
+     overlay is opened and closed many times in one session. */
+  function restoreVolume() {
+    var v = readStoredVolume();
+    lastVol = v;
+    setVolume(v, false);
+  }
+
+  function toggleMute() {
+    if (muted || Math.round(vol * 100) === 0) {
+      setVolume(lastVol > 0 ? lastVol : 1, false);   // unmute brings sound back
+    } else {
+      setVolume(vol, true);
+    }
+    storeVolume();
+  }
+
+  function stepVolume(delta) {
+    var pct = Math.round(vol * 100) + delta;
+    if (pct < 0) pct = 0;
+    if (pct > 100) pct = 100;
+    // Stepping up is a request for sound; stepping down keeps the mute flag.
+    setVolume(pct / 100, pct > 0 ? false : muted);
+    if (pct > 0) storeVolume();
+  }
+
+  if (btnMute) {
+    btnMute.addEventListener('click', function (evt) {
+      evt.stopPropagation();
+      toggleMute();
+      activity();
+    });
+  }
+
+  if (volSlider) {
+    volSlider.addEventListener('input', function () {
+      var pct = parseInt(volSlider.value, 10);
+      if (!isFinite(pct)) pct = 100;
+      if (pct < 0) pct = 0;
+      if (pct > 100) pct = 100;
+      setVolume(pct / 100, false);   // touching the slider asks for sound
+    });
+
+    volSlider.addEventListener('change', storeVolume);
+
+    /* ←/→ belong to the slider: 5% a press, and the event dies here so the
+       document handler never turns it into a ±10 s seek. At either end the
+       key walks the focus ring instead, so a D-pad is never trapped on it. */
+    volSlider.addEventListener('keydown', function (evt) {
+      var key = evt.key;
+      // Vertical keys leave the slider: a D-pad must always be able to walk on
+      // to the subtitle, fullscreen and close buttons.
+      if (key === 'ArrowUp' || key === 'ArrowDown') {
+        evt.preventDefault();
+        evt.stopPropagation();
+        moveFocus(key === 'ArrowDown' ? 1 : -1);
+        activity();
+        return;
+      }
+      if (key !== 'ArrowLeft' && key !== 'ArrowRight') return;
+      evt.preventDefault();
+      evt.stopPropagation();
+      var delta = key === 'ArrowRight' ? VOL_STEP : -VOL_STEP;
+      var pct = Math.round(vol * 100);
+      if ((delta < 0 && pct <= 0) || (delta > 0 && pct >= 100)) {
+        moveFocus(delta > 0 ? 1 : -1);
+        return;
+      }
+      stepVolume(delta);
+      activity();
+    });
+  }
+
+  /* The platform, a headset button or the OS can move the level too: mirror it
+     into the chrome without echoing our own write back at the element. */
+  video.addEventListener('volumechange', function () {
+    if (volWriting) return;
+    muted = !!video.muted;
+    var actual = clamp01(video.volume);
+    if (volWritable && Math.abs(actual - vol) > 0.001) vol = actual;
+    if (vol > 0) lastVol = vol;
+    renderVolume();
+    storeVolume();
+  });
+
+  // A file switch (window.LP.open without closing) swaps the source, not the
+  // element: re-assert the level so the new stream never starts at full blast.
+  video.addEventListener('loadedmetadata', function () {
+    writeVolume();
+    renderVolume();
+  });
+
+  /* ------------------------------------------------------------ fullscreen */
+
+  var btnFull = $('pl-full');
+  var icoExpand = btnFull && btnFull.querySelector ? btnFull.querySelector('.pl-ico-expand') : null;
+  var icoCompress = btnFull && btnFull.querySelector ? btnFull.querySelector('.pl-ico-compress') : null;
+
+  var fsRequested = false;   // we asked for it, so we may leave it on close
+
+  /* The TV box owns the screen and answers its own fullscreen handshake; an
+     engine without the API cannot do it either. In both cases the control
+     must not be there at all. */
+  function isTvBox() {
+    var search = '';
+    var ua = '';
+    try { search = String(window.location.search || ''); } catch (e) { search = ''; }
+    try { ua = String((window.navigator && window.navigator.userAgent) || ''); } catch (e2) { ua = ''; }
+    if (search.indexOf('tv=1') !== -1) return true;
+    return /Web0S|webOS|NetCast/i.test(ua);
+  }
+
+  function fsElement() {
+    return document.fullscreenElement || document.webkitFullscreenElement || null;
+  }
+
+  function syncFull(on) {
+    if (!btnFull) return;
+    var label = on ? 'Sair da tela cheia' : 'Tela cheia';
+    if (btnFull.getAttribute('aria-label') !== label) btnFull.setAttribute('aria-label', label);
+    if (btnFull.title !== label) btnFull.title = label;
+    showIcon(icoExpand, !on);
+    showIcon(icoCompress, on);
+  }
+
+  function fsChanged() {
+    var on = !!fsElement();
+    if (!on) fsRequested = false;
+    syncFull(on);
+  }
+
+  function enterFull() {
+    var el = document.documentElement;
+    var fn = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (!fn) return;
+    fsRequested = true;
+    try {
+      var p = fn.call(el);
+      if (p && typeof p['catch'] === 'function') p['catch'](function () { fsRequested = false; });
+    } catch (e) { fsRequested = false; }
+  }
+
+  function leaveFull() {
+    var fn = document.exitFullscreen || document.webkitExitFullscreen;
+    if (!fn) return;
+    try {
+      var p = fn.call(document);
+      if (p && typeof p['catch'] === 'function') p['catch'](function () { /* noop */ });
+    } catch (e) { /* noop */ }
+  }
+
+  function setupFullscreen() {
+    if (!btnFull) return;
+    var can = !!(document.documentElement.requestFullscreen ||
+                 document.documentElement.webkitRequestFullscreen);
+    var hide = isTvBox() || !can;
+
+    btnFull.hidden = hide;
+    btnFull.setAttribute('aria-hidden', hide ? 'true' : 'false');
+    // .pl-icon sets display:flex, which beats the [hidden] rule from the UA
+    // sheet: the inline style is what actually takes it out of the row.
+    btnFull.style.display = hide ? 'none' : '';
+    if (hide) return;
+
+    syncFull(!!fsElement());
+    btnFull.addEventListener('click', function (evt) {
+      evt.stopPropagation();
+      if (fsElement()) leaveFull();
+      else enterFull();
+      activity();
+    });
+    document.addEventListener('fullscreenchange', fsChanged);
+    document.addEventListener('webkitfullscreenchange', fsChanged);
+  }
+
+  /* ------------------------------------------------------ per-open lifecycle */
+
+  /* LP can switch files without closing, and the overlay is opened many times
+     a session: every open rebuilds its state instead of inheriting it. */
+  function onPlayerOpen() {
+    closeMenu(false);
+    menuIndex = 0;
+    swallowVideoTap = false;
+    restoreVolume();
+    if (btnFull && !btnFull.hidden) syncFull(!!fsElement());
+  }
+
+  function onPlayerClose() {
+    closeMenu(false);
+    menuIndex = 0;
+    swallowVideoTap = false;
+    if (fsRequested && fsElement()) leaveFull();
+    var active = document.activeElement;
+    if (active && root.contains(active) && typeof active.blur === 'function') {
+      try { active.blur(); } catch (e) { /* noop */ }
+    }
+  }
+
+  /* ------------------------------------------- touch hygiene / no selection */
+
+  function nodeOf(node) {
+    if (!node) return null;
+    return node.nodeType === 3 ? node.parentNode : node;
+  }
+
+  /* The native <select> behind the subtitle menu and any real text field keep
+     their own gestures: only the chrome around them is silenced. */
+  function keepsGestures(node) {
+    var el = nodeOf(node);
+    while (el && el !== document) {
+      var tag = el.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+      if (el.isContentEditable) return true;
+      el = el.parentNode;
+    }
+    return false;
+  }
+
+  /* A long press or a double tap otherwise paints the overlay's text blue and
+     throws the OS context menu over the picture. */
+  function shieldGesture(evt) {
+    if (!evt || !isOpen()) return;
+    var target = evt.target;
+    if (!target || !root.contains(target)) return;
+    if (keepsGestures(target)) return;
+    evt.preventDefault();
+  }
+
+  function installShield() {
+    document.addEventListener('selectstart', shieldGesture, true);
+    document.addEventListener('contextmenu', shieldGesture, true);
+    document.addEventListener('dragstart', shieldGesture, true);
+  }
 
   /* -------------------------------------------------------- idle / visibility */
 
@@ -560,7 +985,15 @@
   video.addEventListener('seeking', renderProgress);
 
   // A click on the picture surface (never on the chrome) toggles playback.
-  video.addEventListener('click', function () { toggle(); activity(); });
+  video.addEventListener('click', function () {
+    if (swallowVideoTap) {       // the press that closed the subtitle menu
+      swallowVideoTap = false;
+      activity();
+      return;
+    }
+    toggle();
+    activity();
+  });
 
   function ratioFromEvent(evt) {
     var rect = seek.getBoundingClientRect();
@@ -592,8 +1025,11 @@
 
   /* ------------------------------------------------- remote / keyboard mapping */
 
+  /* Order matters: the D-pad walks the row exactly as it is laid out. A
+     hidden or disabled control (fullscreen on the TV, volume where the skin
+     drops it on a phone) drops out of the ring. */
   function focusRing() {
-    return [btnBack, btnPlay, btnFwd, subsBtn, btnClose].filter(function (el) {
+    return [btnBack, btnPlay, btnFwd, btnMute, volSlider, subsBtn, btnFull, btnClose].filter(function (el) {
       return el && !el.hidden && !el.disabled && el.offsetParent !== null;
     });
   }
@@ -650,6 +1086,13 @@
       return;
     }
 
+    // The volume slider owns ←/→ in its own handler (5% a press). If one ever
+    // reaches here it must neither seek ±10 s nor hop the focus.
+    if (active === volSlider && (key === 'ArrowLeft' || key === 'ArrowRight')) {
+      evt.preventDefault();
+      return;
+    }
+
     // A focused control owns the arrows, so a D-pad can walk the chrome.
     if (onControl) {
       if (key === 'ArrowRight') { evt.preventDefault(); moveFocus(1); return; }
@@ -699,8 +1142,10 @@
       closeMenu(false);
       stage.classList.add('is-idle');
       resetAuth();          // next open resolves its own file
+      onPlayerClose();
       return;
     }
+    onPlayerOpen();
     syncPlayState();
     resolveAuth(0);
     renderProgress();
@@ -729,6 +1174,10 @@
   syncRetry();
   syncPlayState();
   syncSubs();
+  restoreVolume();     // first paint of the slider and the stored level
+  setupFullscreen();   // gone on the TV box and where the API is missing
+  installShield();
+  if (isOpen()) onPlayerOpen();   // the player may already be open right now
   resolveAuth(0);     // the player may already be open when this script runs
   renderProgress();
 })();

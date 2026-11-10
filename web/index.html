@@ -51,6 +51,14 @@
 
       <header class="pl-top">
         <h2 id="player-title" class="pl-title">—</h2>
+        <button id="pl-full" class="pl-icon pl-full" type="button" aria-label="Tela cheia">
+          <svg class="pl-ico-expand" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/>
+          </svg>
+          <svg class="pl-ico-compress" viewBox="0 0 24 24" aria-hidden="true" hidden>
+            <path d="M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5"/>
+          </svg>
+        </button>
         <button id="player-close" class="pl-icon pl-close" type="button" aria-label="Fechar">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
         </button>
@@ -89,6 +97,26 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 6l6 6-6 6M5 6l6 6-6 6"/></svg>
           </button>
 
+          <div id="pl-vol" class="pl-vol">
+            <button id="pl-mute" class="pl-icon pl-vol-btn" type="button"
+                    aria-label="Silenciar" aria-pressed="false">
+              <svg class="pl-ico-vol" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 9.5h3.2L12 5.8v12.4L7.2 14.5H4z"/>
+                <path d="M15.5 9.2a4 4 0 0 1 0 5.6M18 6.8a7.5 7.5 0 0 1 0 10.4"/>
+              </svg>
+              <svg class="pl-ico-vol-mute" viewBox="0 0 24 24" aria-hidden="true" hidden>
+                <path d="M4 9.5h3.2L12 5.8v12.4L7.2 14.5H4z"/>
+                <path d="M16 9.5l5 5M21 9.5l-5 5"/>
+              </svg>
+              <svg class="pl-ico-vol-zero" viewBox="0 0 24 24" aria-hidden="true" hidden>
+                <path d="M4 9.5h3.2L12 5.8v12.4L7.2 14.5H4z"/>
+                <path d="M16 12h5"/>
+              </svg>
+            </button>
+            <input id="pl-volume" class="pl-vol-slider" type="range"
+                   min="0" max="100" step="1" value="100" aria-label="Volume">
+          </div>
+
           <span class="pl-spacer"></span>
 
           <div id="pl-subs" class="pl-subs" hidden>
@@ -97,12 +125,12 @@
               <button id="subs-toggle" class="pl-icon pl-subs-btn" type="button"
                       aria-label="Legenda" aria-haspopup="listbox" aria-expanded="false" aria-controls="subs-menu">
                 <svg class="pl-ico-subs" viewBox="0 0 24 24" aria-hidden="true">
-                  <rect class="pl-subs-frame" x="3.5" y="5" width="17" height="14" rx="3"/>
-                  <path class="pl-subs-line" d="M7.5 14.5h3.5M13 14.5h3.5"/>
+                  <rect class="pl-subs-frame" x="2.5" y="6" width="19" height="12" rx="3"/>
+                  <text class="pl-subs-cc" x="12" y="15.1" text-anchor="middle">CC</text>
                 </svg>
                 <span id="subs-current" class="pl-sr-only">Legendas</span>
               </button>
-              <ul id="subs-menu" class="pl-menu" role="listbox" aria-label="Faixas de legenda" hidden></ul>
+              <ul id="subs-menu" class="pl-menu pl-subs-menu" role="listbox" aria-label="Faixas de legenda" hidden></ul>
             </div>
           </div>
         </div>

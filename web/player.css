@@ -387,6 +387,19 @@ video::-webkit-media-text-track-container {
 
 .pl-subs.is-on .pl-subs-line { stroke: var(--accent, #4ea1ff); }
 
+/* The caption glyph is the letters CC: two thin arcs read as a screen icon at
+   22 px, which is exactly how the subtitle button got lost on a phone. */
+.pl-subs-cc {
+  fill: currentColor;
+  stroke: none;
+  font-family: inherit;
+  font-size: 8.6px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+}
+
+.pl-subs.is-on .pl-subs-cc { fill: var(--accent, #4ea1ff); }
+
 .pl-subs.is-open .pl-subs-btn {
   background: rgba(255, 255, 255, 0.22);
 }
@@ -528,4 +541,428 @@ video::-webkit-media-text-track-container {
   .pl-icon:focus-visible,
   .pl-big-play:hover,
   .pl-big-play:focus-visible { transform: none; }
+}
+
+/* ==========================================================================
+   Phone / touch layer
+   Everything below is additive: the TV chrome at >= 1280 px keeps the values
+   above. Three groups live here — (a) no-selection hygiene, (b) the volume,
+   fullscreen and subtitle-menu controls, (c) the phone layout that swaps the
+   1080p proportions for 44 px targets and safe-area padding.
+   ========================================================================== */
+
+/* ------------------------------------------------- input / selection hygiene */
+
+/* Nothing inside the overlay is a document: a long press must not open a
+   callout, a drag must not start a text selection, a tap must not flash the
+   WebKit highlight. Highlight colour is not inherited in WebKit, hence the
+   wildcard; the subtree is scoped to .pl so the page behind keeps its own
+   defaults. */
+.pl,
+.pl *,
+.pl *::before,
+.pl *::after {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pl,
+.pl * {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  user-select: none;
+}
+
+/* `manipulation` drops the 300 ms double-tap wait and the double-tap zoom so a
+   press reacts at once. It is not an inherited property, so every interactive
+   node names it. */
+.pl button,
+.pl .pl-menu,
+.pl .pl-menu-item,
+.pl .pl-subs-btn,
+.pl video {
+  touch-action: manipulation;
+}
+
+/* The drag surfaces keep the gesture for themselves: no pan, no pinch, so
+   pointerdown/pointermove keep reaching the handlers in player-ui.js and the
+   native range slider keeps following the finger. `pan-x` would hand a
+   sideways drag to the compositor and stall the thumb. */
+.pl .pl-seek,
+.pl .pl-seek *,
+.pl .pl-vol-slider {
+  touch-action: none;
+}
+
+/* Focus ring for keyboard / D-pad only. A tap also focuses a button, but it
+   must not leave a box behind: plain :focus stays silent, :focus-visible keeps
+   the white ring the .pl-icon / .pl-big-play rules already draw. */
+.pl button:focus:not(:focus-visible),
+.pl [role="slider"]:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.pl-menu-item:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.pl-vol-slider:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.85);
+  outline-offset: 3px;
+}
+
+/* --------------------------------------------------- volume + fullscreen */
+
+/* Mute button + slider as one horizontal group; it is a rigid flex item, so
+   the row's gap arithmetic below the fold stays exact. */
+.pl-vol {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.pl-vol-btn { flex: 0 0 auto; }
+
+/* A range input pared down to a 4 px track with a 14 px round thumb. The box
+   is 28 px tall: the 12 px of dead space above and below the track still takes
+   the finger, which is what makes a 4 px line draggable on a phone. The thumb
+   carries the player accent, so the control reads as the same family as the
+   seek bar's played fill even before any fill is drawn. The `--vol` percentage
+   (one line in player-ui.js: style.setProperty('--vol', pct + '%')) lights the
+   accent fill too; without it the track stays neutral rather than lying about
+   the current level. Firefox needs neither: ::-moz-range-progress fills. */
+.pl-vol-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  flex: 0 0 auto;
+  width: 90px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  cursor: pointer;
+  accent-color: var(--accent, #4ea1ff);
+}
+
+.pl-vol-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.24);
+  background-image: linear-gradient(to right, var(--accent, #4ea1ff), var(--accent, #4ea1ff));
+  background-repeat: no-repeat;
+  background-size: var(--vol, 0%) 100%;
+}
+
+/* (4 - 14) / 2: centres the dot on the track in WebKit. */
+.pl-vol-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent, #4ea1ff);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.55);
+  transition: transform 120ms ease;
+}
+
+.pl-vol-slider:hover::-webkit-slider-thumb { transform: scale(1.1); }
+
+.pl-vol-slider:active::-webkit-slider-thumb { transform: scale(1.25); }
+
+/* Firefox paints the filled part itself, so no custom property is needed. */
+.pl-vol-slider::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.24);
+}
+
+.pl-vol-slider::-moz-range-progress {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--accent, #4ea1ff);
+}
+
+.pl-vol-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent, #4ea1ff);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.55);
+  transition: transform 120ms ease;
+}
+
+.pl-vol-slider:active::-moz-range-thumb { transform: scale(1.25); }
+
+/* Same circle as every other .pl-icon. :where() keeps this fallback at zero
+   specificity, so when the markup carries both classes the shared .pl-icon
+   rules (including their 44 px mobile size) always win. */
+:where(.pl-full) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  cursor: pointer;
+  transition: background 140ms ease, transform 140ms ease, box-shadow 140ms ease;
+}
+
+:where(.pl-full) svg {
+  width: 26px;
+  height: 26px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.pl-full:hover,
+.pl-full:focus-visible {
+  background: rgba(255, 255, 255, 0.22);
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.85);
+  transform: scale(1.04);
+}
+
+/* ------------------------------------------------------ touch subs menu */
+
+/* #subs-menu already carries .pl-menu (dark panel #101214, 1 px border, 12 px
+   radius, 45vh cap with overflow-y auto, anchored above the CC button by
+   bottom: calc(100% + 10px)). What is added here is the touch geometry: 44 px
+   rows for both entry shapes (<li class="pl-menu-item"> or a real <button>),
+   an accent tint on the selected track, and a viewport-edge guard so the panel
+   can never be clipped by a narrow screen. */
+#subs-menu {
+  max-width: calc(100vw - 24px);
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+}
+
+#subs-menu::-webkit-scrollbar { width: 6px; }
+#subs-menu::-webkit-scrollbar-track { background: transparent; }
+#subs-menu::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+}
+
+/* Wrapper row when the build uses <li><button>: the row itself carries no
+   padding so the 44 px belongs to the button. */
+#subs-menu > li {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#subs-menu .pl-menu-item,
+#subs-menu > button,
+#subs-menu > li > button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.86);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+  touch-action: manipulation;
+}
+
+#subs-menu .pl-menu-item:active,
+#subs-menu > button:active,
+#subs-menu > li > button:active {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+/* Selected track: accent tint plus the ✓ the shared rule draws, so the row
+   reads as chosen at a glance. The ID gives it enough weight to keep its tint
+   when the D-pad lands on it; focus then shows as an inset ring instead of the
+   white plate, which would erase the selection cue. */
+#subs-menu [aria-selected="true"],
+#subs-menu .is-selected {
+  background: rgba(78, 161, 255, 0.18);
+  background: color-mix(in srgb, var(--accent, #4ea1ff) 18%, transparent);
+  color: #fff;
+}
+
+#subs-menu [aria-selected="true"] .pl-menu-text::before,
+#subs-menu .is-selected .pl-menu-text::before {
+  color: var(--accent, #4ea1ff);
+}
+
+#subs-menu .pl-menu-item:focus-visible,
+#subs-menu > button:focus-visible,
+#subs-menu > li > button:focus-visible,
+#subs-menu .is-focus {
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.78);
+}
+
+/* ------------------------------------------------------------ phone layout */
+
+/* <= 900 px: landscape phones (844 × 390) and small tablets. Same composition
+   as the TV, scaled: 44 px targets, 8-10 px gaps, safe-area insets on all four
+   edges (the left/right ones matter for a landscape notch). Each padding pair
+   has a plain fallback first so a browser without env() keeps sane values. */
+@media (max-width: 900px) {
+  .pl-top {
+    gap: 12px;
+    padding: 12px 16px;
+    padding:
+      max(12px, env(safe-area-inset-top))
+      max(16px, env(safe-area-inset-right))
+      12px
+      max(16px, env(safe-area-inset-left));
+  }
+
+  /* One line, truncated by the existing ellipsis: flex 1 + min-width 0 already
+     give the title a shrinking track next to the close button. */
+  .pl-title {
+    font-size: 20px;
+    line-height: 1.25;
+  }
+
+  .pl-close { width: 44px; height: 44px; }
+  .pl-close svg { width: 20px; height: 20px; }
+
+  .pl-bottom {
+    gap: 10px;
+    padding: 0 16px 14px;
+    padding:
+      0
+      max(16px, env(safe-area-inset-right))
+      calc(14px + env(safe-area-inset-bottom))
+      max(16px, env(safe-area-inset-left));
+  }
+
+  .pl-icon { width: 44px; height: 44px; }
+  .pl-icon svg { width: 22px; height: 22px; }
+
+  .pl-controls { gap: 10px; }
+
+  .pl-times { font-size: 13px; }
+
+  /* 6 px track, 6 + 2 × 11 = 28 px of grab band. Horizontal padding stays at
+     0: player-ui.js maps the pointer onto the full .pl-seek width. */
+  .pl-seek { padding: 11px 0; gap: 6px; }
+
+  .pl-seek-thumb { width: 14px; height: 14px; margin-left: -7px; }
+
+  .pl-vol-slider { width: 84px; }
+
+  #subs-menu {
+    min-width: 190px;
+    max-width: min(300px, calc(100vw - 24px));
+  }
+}
+
+/* <= 480 px: portrait phones (360-430 px). The row holds five 44 px targets —
+   back, play, forward, mute, CC (fullscreen lives in the top bar): 5 × 44 +
+   4 × 8 = 252 px inside 360 - 2 × 16 = 328 px of content, so it keeps one row
+   with 76 px of air, and the seek bar above it is a sibling that no wrap can
+   push around. */
+@media (max-width: 480px) {
+  .pl-top {
+    gap: 10px;
+    padding-top: 10px;
+    padding-top: max(10px, env(safe-area-inset-top));
+  }
+
+  .pl-title { font-size: 15px; }
+
+  .pl-bottom { gap: 8px; }
+
+  .pl-controls { gap: 8px; }
+
+  .pl-times { font-size: 13px; }
+
+  .pl-big-play { width: 76px; height: 76px; }
+  .pl-big-play svg { width: 34px; height: 34px; }
+
+  #subs-menu {
+    min-width: 0;
+    width: max-content;
+    max-width: min(280px, calc(100vw - 24px));
+  }
+
+  #subs-menu .pl-menu-item,
+  #subs-menu > button,
+  #subs-menu > li > button { font-size: 14px; }
+}
+
+/* The slider is the first thing that does not fit. With it the row needs
+   3 × 44 (transport) + 44 + 8 + 84 (mute + slider) + 44 (CC) + 4 × 8 gaps =
+   344 px of content, i.e. 376 px of viewport at zero slack. At 390 px it still
+   fits, but on a 6 px spacer: mute, slider and CC end up almost touching, so
+   the row reads as one crowded strip. Below 420 px the slider is dropped and
+   the mute button stands alone — tap-to-mute is the half of the control a
+   phone actually uses — and from 421 px up it comes back with real air. */
+@media (max-width: 420px) {
+  .pl-vol-slider { display: none; }
+}
+
+/* Short landscape (390-430 px tall): the top bar is the first thing to give.
+   The title keeps a single 15 px truncated line instead of disappearing, so
+   the file name is still there while nothing crowds the picture. */
+@media (max-height: 500px) and (max-width: 960px) {
+  .pl-top {
+    padding-top: 8px;
+    padding-top: max(8px, env(safe-area-inset-top));
+    padding-bottom: 8px;
+  }
+
+  .pl-title { font-size: 15px; }
+
+  .pl-bottom {
+    gap: 8px;
+    padding-bottom: 10px;
+    padding-bottom: calc(10px + env(safe-area-inset-bottom));
+  }
+
+  .pl-seek { padding: 11px 0; }
+
+  .pl-times { font-size: 12px; }
+
+  .pl-vol-slider { width: 70px; }
+
+  .pl-big-play { width: 64px; height: 64px; }
+  .pl-big-play svg { width: 28px; height: 28px; }
+
+  video::cue { font-size: 7vh; }
+}
+
+/* No real hover (touch, most TV browsers): the 10 px hover track would stick
+   after a tap and shift the whole bottom row, so the drawn bar stays 6 px and
+   only the thumb keeps its resting scale. */
+@media (hover: none) {
+  .pl-seek:hover .pl-seek-track { height: 6px; }
+  .pl-seek:hover .pl-seek-thumb { transform: translateY(-50%) scale(0.85); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pl-vol-slider::-webkit-slider-thumb,
+  .pl-vol-slider::-moz-range-thumb { transition: none; }
 }

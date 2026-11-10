@@ -24,9 +24,15 @@
   justify-content: center;
   pointer-events: none;
   z-index: 2;
+  opacity: 1;
+  transition: opacity 240ms ease;
 }
 
 .seek-ring[hidden] { display: none; }
+
+/* seek-extras.js adds is-out and drops the node 240 ms later: the arc and the
+   number leave together instead of popping. */
+.seek-ring.is-out { opacity: 0; }
 
 .seek-ring svg {
   position: absolute;
@@ -75,12 +81,11 @@
   transition: opacity 200ms ease;
 }
 
-/* Playing: a slim arc, no heavy centre. */
-.seek-ring.is-slim .seek-ring-track { stroke-width: 3; opacity: 0.4; }
-.seek-ring.is-slim .seek-ring-arc { stroke-width: 3; opacity: 0.75; }
-/* Playing healthily: the arc stays as a quiet progress tick, the number would
-   just sit on top of the picture. */
-.seek-ring.is-slim .seek-ring-label { opacity: 0; }
+/* Waiting on data while the picture is still moving (a seek into an
+   undownloaded range): a lighter arc, but the number stays readable - the ring
+   only exists as a loading indicator now, so it never plays hide-the-label. */
+.seek-ring.is-slim .seek-ring-track { stroke-width: 3; opacity: 0.5; }
+.seek-ring.is-slim .seek-ring-arc { stroke-width: 3; opacity: 0.9; }
 
 /* Buffering: bring it forward. */
 .seek-ring.is-buffering .seek-ring-track { stroke-width: 7; opacity: 1; }
@@ -215,6 +220,10 @@
   scroll-behavior: smooth;
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+  /* A finger on the rail belongs to the rail: horizontal panning only, so a
+     vertical swipe that starts there is never read as "close the rail". */
+  touch-action: pan-x;
+  -webkit-overflow-scrolling: touch;
 }
 
 .seek-strip-rail::-webkit-scrollbar { height: 6px; }
@@ -404,6 +413,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .seek-ring,
   .seek-ring-arc,
   .seek-ring circle,
   .seek-ring-label,
