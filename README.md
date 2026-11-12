@@ -162,7 +162,10 @@ de progresso com trecho já baixado, tempos e botões redondos de −10 s / play
 - **Saltos seguidos somam**: as setas guardam o ponto de partida da rajada (1,5 s) e o contador mostra o
   total — quatro toques em → viram "40 s »" e movem o playhead 40 s, não quatro saltos de 10 s defasados.
 - **Legenda**: o botão só abre a lista com **OK/clique**; passar por ele com ↑/↓ não abre nada (as setas
-  andam pela HUD).
+  andam pela HUD). A lista abre **na faixa que está na tela** (o `app.js` é a fonte: o `<select>` pode estar
+  defasado quando a escolha foi automática) e o foco acompanha as setas.
+- **Pill de pular abertura / próximo episódio**: quando aparece, ela **recebe o foco** — basta um OK para
+  confirmar. Vale só com a HUD na tela e sem o menu de legendas aberto.
 - **Volume**: o ícone de mudo é um alto-falante com **X**; o botão de volume fica na linha e o slider abre num popover — escondido por padrão, aparece
   só ao clicar no botão por 3 s (e no hover onde existe ponteiro de verdade), com um balão mostrando a
   porcentagem escolhida. O botão **zera** o nível (slider em 0 e som mudo) e o próximo clique restaura o
@@ -172,6 +175,11 @@ de progresso com trecho já baixado, tempos e botões redondos de −10 s / play
 - **Seleção sem borda**: o item em foco na HUD cresce 8 % e triplica o fundo translúcido (medido: 77 → 114
   de luminância média nos botões), sem anel/contorno — inclusive nas pills e nos cartões de capítulo. A
   exceção é a barra de progresso, que precisa ser lida de longe e ganha a placa descrita acima.
+- **Retomada por episódio**: a posição é gravada a cada 5 s, no pause e ao fechar a página
+  (`tp.pos.<hash>:<índice>` + a fração em `tp.pct.…`). Ao abrir, o player volta a esse segundo; passando de
+  **93 %** o episódio conta como concluído, a marca é apagada e ele reabre do começo.
+- **Barra de progresso na miniatura**: a fração assistida aparece como uma faixa fina azul acima da barra de
+  download (estilo YouTube). Some quando o episódio é concluído.
 - **Legenda por tela**: numa TV (≥1200 px de largura ou ≥700 px de altura) o corpo sobe para
   `clamp(24px, 3.4vh, 52px)` — 37 px em 1080p, contra 26 px antes. Em paisagem de celular (palco < 480 px) a
   legenda fica **26 px** acima do pé em vez de 6 px, que a colava na borda.

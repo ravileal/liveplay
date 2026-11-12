@@ -46,6 +46,9 @@ HLS_IDLE_TIMEOUT = 600.0         # kill ffmpeg after 10 min without a request
 HLS_START_GRACE = 90.0           # seconds a fresh remuxer may run without producing a playlist
 HLS_TERM_GRACE = 3.0
 REAPER_INTERVAL = 5.0
+# Quanto um playlist fechado pode ficar abaixo da duração real do arquivo antes
+# de ser tratado como truncado (o último segmento sempre sai um pouco menor).
+HLS_TRUNCATED_SLACK = 12.0
 HLS_RESTART_BACKOFF = (3.0, 6.0, 12.0, 24.0, 30.0)
 
 # --- video policy ----------------------------------------------------------
@@ -245,6 +248,37 @@ THUMB_MAX_WIDTH = 1280
 JPEG_MAGIC = b"\xff\xd8\xff"
 
 
+def _playlist_totals(path: str) -> tuple:
+    """Soma dos EXTINF, se o playlist fecha com ENDLIST, e quantos segmentos.
+
+    Um playlist truncado é indistinguível de um completo pela leitura do
+    primeiro EXTINF — é o que a ``_playlist_usable`` faz. Aqui interessa o
+    total: um processo morto no meio (SIGTERM de reaper, erro de leitura)
+    finaliza o playlist com ENDLIST cobrindo só parte do arquivo, e reaproveitar
+    esse resto deixa o episódio travado no minuto onde o ffmpeg parou.
+    """
+    total = 0.0
+    endlist = False
+    count = 0
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if line.startswith("#EXTINF:"):
+                    count += 1
+                    raw = line.split(":", 1)[1].split(",", 1)[0].strip()
+                    try:
+                        value = float(raw)
+                    except ValueError:
+                        continue
+                    if value > 0:
+                        total += value
+                elif line.startswith("#EXT-X-ENDLIST"):
+                    endlist = True
+    except OSError:
+        return 0.0, False, 0
+    return total, endlist, count
+
+
 def _playlist_usable(path: str) -> bool:
     """True only when *path* is a playlist with one positive segment duration.
 
@@ -338,6 +372,7 @@ class StreamEngine:
         self.stream_timeout = STREAM_WAIT_TIMEOUT
 
         self._lock = threading.RLock()
+        self._durations: dict = {}   # (hash, índice) -> duração real do arquivo
         self._hls: dict[tuple[str, int], _HlsProc] = {}
         self._vtt: dict[tuple[str, int], _SubProc] = {}
         self._plans: dict[tuple[str, int], str] = {}
@@ -1824,7 +1859,8 @@ class StreamEngine:
         self._translated[key] = data
         return data
 
-    def _spawn_locked(self, hash_str: str, file_index: int, out_dir: str, restarts: int) -> _HlsProc:
+    def _spawn_locked(self, hash_str: str, file_index: int, out_dir: str,
+                      restarts: int, complete: bool = False) -> _HlsProc:
         os.makedirs(out_dir, exist_ok=True)
         playlist = os.path.join(out_dir, "index.m3u8")
         log_path = os.path.join(out_dir, "ffmpeg.log")
@@ -1850,9 +1886,11 @@ class StreamEngine:
         else:
             video_args = ["-c:v", "copy"]
         # Transcoding is paced to realtime with -re so a single viewer cannot
-        # saturate the host; stream copy stays unpaced because it costs almost
-        # nothing.
-        input_args = ["-re"] if plan == "transcode" else []
+        # saturate the host. A file that is already 100% downloaded has nothing
+        # to wait for: pacing it only means the viewer can never reach a point
+        # the transcoder has not reached yet (measured: a 25-minute episode
+        # capped at 15:54 because ffmpeg was still 9 minutes behind).
+        input_args = ["-re"] if (plan == "transcode" and not complete) else []
         # Subtitles never ride this process: ffmpeg's hls muxer only emits a
         # subtitle rendition next to an A/V stream, and this remuxer exits as
         # soon as the file is covered. ``ensure_subtitles`` owns index_vtt.m3u8.
@@ -1989,6 +2027,10 @@ class StreamEngine:
             done = 0
         complete = file_len > 0 and done >= file_len
 
+        # Duração real, medida fora do lock: o ffprobe pode levar segundos e não
+        # pode segurar o engine (é ela que diz se um playlist truncado serve).
+        expected = self._expected_duration(hash_str, file_index) if complete else 0.0
+
         now = time.monotonic()
         with self._lock:
             entry = self._hls.get(key)
@@ -1998,16 +2040,22 @@ class StreamEngine:
                 if entry.proc is not None and entry.proc.poll() is None \
                         and not self._stuck_locked(key, entry, hash_str, file_index):
                     return entry.playlist
-                # Exited cleanly and left usable output behind: nothing left to do.
+                # Exited cleanly and left usable output behind: nothing left to do
+                # (a playlist that stops short of the file does not count).
                 if entry.proc is not None and entry.proc.returncode == 0 \
-                        and _playlist_usable(entry.playlist):
+                        and _playlist_usable(entry.playlist) \
+                        and self._playlist_covers(hash_str, file_index, entry.playlist,
+                                                  expected):
                     return entry.playlist
-            # Complete file with a finished playlist: reuse it.
-            if complete and _playlist_usable(target):
+            # Complete file with a finished playlist that covers the whole file:
+            # reuse it. A truncated one is discarded below and remuxed.
+            if complete and _playlist_usable(target) \
+                    and self._playlist_covers(hash_str, file_index, target, expected):
                 return target
             restarts = (entry.restarts + 1) if entry is not None else 1
             spawn_dir = entry.out_dir if entry is not None else out_dir
-            playlist_ok = _playlist_usable(target)
+            playlist_ok = _playlist_usable(target) and self._playlist_covers(
+                hash_str, file_index, target, expected)
             # A playlist no live remuxer owns, without a single usable segment,
             # is the degenerate output of an ffmpeg that could not read the whole
             # input. Drop it so the retry starts clean instead of reusing it,
@@ -2030,10 +2078,44 @@ class StreamEngine:
                     "ffmpeg for %s/%s exited (rc=%s), restart %s",
                     hash_str, file_index, returncode, restarts,
                 )
-            fresh = self._spawn_locked(hash_str, file_index, spawn_dir, restarts)
+            fresh = self._spawn_locked(hash_str, file_index, spawn_dir, restarts,
+                                       complete=complete)
             fresh.next_try = now + backoff
             self._hls[key] = fresh
             return fresh.playlist
+
+    def _expected_duration(self, hash_str: str, file_index: int) -> float:
+        """Duração real do arquivo, medida uma vez por (hash, índice)."""
+        key = (str(hash_str).lower(), int(file_index))
+        with self._lock:
+            cached = self._durations.get(key)
+        if cached is not None:
+            return cached
+        try:
+            path = self.file_path(hash_str, file_index)
+            duration, _chapters = self._probe_chapters(path)
+        except (KeyError, IndexError, OSError, FileNotFoundError):
+            return 0.0
+        if duration and duration > 0:
+            with self._lock:
+                self._durations[key] = duration
+        return duration or 0.0
+
+    def _playlist_covers(self, hash_str: str, file_index: int, playlist: str,
+                         expected: float | None = None) -> bool:
+        """False when a finished playlist stops well before the real end.
+
+        Só um playlist COM ENDLIST pode ser comprovadamente curto: enquanto a
+        produção corre, o arquivo cresce e o que existe é o que já saiu.
+        """
+        total, endlist, count = _playlist_totals(playlist)
+        if not endlist or count == 0:
+            return True
+        if expected is None:
+            expected = self._expected_duration(hash_str, file_index)
+        if not expected or expected <= 0:
+            return True
+        return total >= expected - HLS_TRUNCATED_SLACK
 
     def hls_path(self, hash_str: str, file_index: int, name: str) -> str:
         """Absolute path an HLS artefact would have; FileNotFoundError if unusable.

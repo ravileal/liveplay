@@ -33,10 +33,10 @@
 .view-tv .t-meta { margin-top: 7px; }
 .view-tv .t-state { font-size: 0.88rem; }
 
-/* O cursor é o foco: contorno grosso legível a 3 m + o play aparecendo. */
+/* O cursor é o foco: só o contorno azul (o branco por dentro virava moldura
+   dupla e engolia a miniatura) + o play aparecendo. */
 .view-tv .torrent.is-cursor .t-poster {
-  box-shadow: 0 0 0 3px #fff, 0 0 0 9px rgba(78, 161, 255, 0.55),
-              0 18px 44px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 0 0 4px rgba(78, 161, 255, 0.95), 0 18px 44px rgba(0, 0, 0, 0.55);
   transform: scale(1.02);
 }
 

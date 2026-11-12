@@ -1286,8 +1286,26 @@
     if (!intro) { hideSkipIntro(); return; }
     var t = video.currentTime || 0;
     var show = t >= intro.start && t < intro.end - 0.2;
+    var appeared = show && state.btnSkip.hidden;
     state.btnSkip.hidden = !show;
-    if (show) positionPills();
+    if (show) {
+      positionPills();
+      // A pill apareceu: o foco vai para ela, então um OK já pula a abertura.
+      if (appeared) claimFocus(state.btnSkip);
+    }
+  }
+
+  /* Devolve o foco a uma pill recém-exibida. Só com a HUD na tela e sem o menu
+     de legendas aberto — nesses casos o foco é do usuário, não da pill. */
+  function claimFocus(pill) {
+    if (!pill || pill.hidden) return false;
+    if (!state.open || subsMenuOpen()) return false;
+    try { if (chromeHidden()) return false; } catch (e) { /* noop */ }
+    if (document.activeElement === pill) return true;
+    try { pill.focus({ preventScroll: true }); } catch (e2) {
+      try { pill.focus(); } catch (e3) { return false; }
+    }
+    return true;
   }
 
   function doSkipIntro() {
@@ -1310,12 +1328,15 @@
 
   function showNext(mode, key) {
     if (!state.btnNext) return;
+    var appeared = state.btnNext.hidden;
     state.nextVisible = true;
     state.nextShownKey = key;
     state.btnNext.hidden = false;
     state.btnNext.textContent = NEXT_TEXT;
     state.btnNext.setAttribute('aria-label', NEXT_TEXT);
     positionPills();
+    // Mesma regra do "pular abertura": aparece, recebe o foco, Enter confirma.
+    if (appeared) claimFocus(state.btnNext);
     if (mode === 'outro' && !state.cancelledKeys[key] &&
         !state.advancedKeys[key] && !state.countdownTimer) {
       startCountdown(key);

@@ -125,12 +125,15 @@ const browser = () => puppeteer.launch({ executablePath: '/usr/bin/chromium', he
   await d.evaluate(() => window.LPStrip.close());
   await sleep(500);
 
-  // 2. ↓ na barra vai para o último item da HUD
-  await d.evaluate(() => document.getElementById('pl-seek').focus());
+  // 2. ↓ na barra devolve o foco ao item de onde o usuário saiu
+  await d.evaluate(() => document.getElementById('pl-back').focus());
   await sleep(150);
+  await d.keyboard.press('ArrowUp'); await sleep(300);
   await d.keyboard.press('ArrowDown'); await sleep(350);
-  const last = await d.evaluate(() => ({ active: document.activeElement.id, strip: !!document.getElementById('seek-chapters') }));
-  check('↓ na barra vai para o fim da HUD (não para as seções)', last.active === 'player-close' && !last.strip, last);
+  const last = await d.evaluate(() => ({ active: document.activeElement.id,
+    strip: !!document.getElementById('seek-chapters') }));
+  check('↓ na barra volta ao botão de origem (não às seções)',
+    last.active === 'pl-back' && !last.strip, last);
 
   // ... e depois de a HUD ter sido ocultada, ↓ vai para o play
   await d.evaluate(async () => { document.getElementById('pl-seek').focus(); await new Promise(r=>setTimeout(r,200)); window.LPChrome.hide(); });

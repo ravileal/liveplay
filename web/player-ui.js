@@ -405,7 +405,7 @@
 
   function markSelection() {
     if (!subsSel) return;
-    var value = subsSel.value;
+    var value = activeSubsValue();
     var label = '';
     var found = false;
     for (var i = 0; i < items.length; i++) {
@@ -519,9 +519,22 @@
     markSelection();
   }
 
+  /* A faixa que o app.js está desenhando agora. O <select> pode estar defasado
+     (faixa automática, troca por teclado no meio da abertura), e o menu tem de
+     abrir na que o espectador está vendo. */
+  function activeSubsValue() {
+    try {
+      if (window.LP && typeof window.LP.subtitle === 'function') {
+        var live = String(window.LP.subtitle() || '');
+        if (live) return live;
+      }
+    } catch (e) { /* noop */ }
+    return subsSel ? String(subsSel.value || '') : '';
+  }
+
   function selectedIndex() {
     if (!subsSel) return 0;
-    var value = subsSel.value;
+    var value = activeSubsValue();
     for (var i = 0; i < items.length; i++) {
       if (items[i].getAttribute('data-value') === value) return i;
     }
@@ -1350,6 +1363,7 @@
      (pointerup, click, touchend, a stray mousemove) is ignored for a beat, or
      the chrome would come straight back and the tap would look broken. */
   var seekAfterHide = false;
+  var lastChromeFocus = null;   // último botão da HUD que teve o foco
 
   function hideControls() {
     if (idleTimer) {
@@ -2002,8 +2016,14 @@
           if (btnPlay) btnPlay.focus();
           return;
         }
-        var ringEnd = focusRing();
-        if (ringEnd.length) ringEnd[ringEnd.length - 1].focus();
+        // Volta para o item de onde o usuário saiu; sem memória, o fim da fila.
+        if (lastChromeFocus && lastChromeFocus.offsetParent !== null
+            && !lastChromeFocus.disabled) {
+          lastChromeFocus.focus();
+        } else {
+          var ringEnd = focusRing();
+          if (ringEnd.length) ringEnd[ringEnd.length - 1].focus();
+        }
         activity();
         return;
       }
@@ -2028,7 +2048,9 @@
         evt.preventDefault();
         showControls();
         // A seta ↑ seleciona a barra de progresso — e' o unico jeito de o
-        // usuario VER que as laterais agora mexem no tempo do filme.
+        // usuario VER que as laterais agora mexem no tempo do filme. Guarda de
+        // onde veio, para ↓ devolver o foco ao mesmo botão.
+        lastChromeFocus = active;
         if (seek) { try { seek.focus(); } catch (e) { /* noop */ } }
         return;
       }

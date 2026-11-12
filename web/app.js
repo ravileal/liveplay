@@ -151,6 +151,68 @@
   function hashUrl(hash) { return encodeURIComponent(String(hash || '')); }
 
   /* A TV não escolhe interface: ela É a estante navegável pelo controle. */
+  /* Retomada por episódio: o segundo em que o espectador parou, com a fração
+     já assistida (a fração é o que a barra da miniatura mostra, sem precisar da
+     duração do arquivo no cartão). Episódio assistido até o fim é apagado. */
+  var RESUME_MIN = 20;            // menos que isso não vale a pena retomar
+  var RESUME_END = 0.93;          // daqui para cima conta como concluído
+  var SAVE_EVERY_MS = 5000;
+
+  function posKey(hash, index) { return 'tp.pos.' + hash + ':' + index; }
+  function pctKey(hash, index) { return 'tp.pct.' + hash + ':' + index; }
+
+  function readStore(key) {
+    try { return window.localStorage.getItem(key); } catch (e) { return null; }
+  }
+
+  function writeStore(key, value) {
+    try {
+      if (value === null || value === undefined) window.localStorage.removeItem(key);
+      else window.localStorage.setItem(key, String(value));
+    } catch (e) { /* noop */ }
+  }
+
+  function savedPosition(hash, index) {
+    var raw = readStore(posKey(hash, index));
+    var pos = Number(raw);
+    if (!isFinite(pos) || pos < RESUME_MIN) return 0;
+    var pct = Number(readStore(pctKey(hash, index)));
+    if (isFinite(pct) && pct >= RESUME_END) return 0;   // concluído: do começo
+    return pos;
+  }
+
+  function savedPct(hash, index) {
+    var pct = Number(readStore(pctKey(hash, index)));
+    if (!isFinite(pct) || pct <= 0.005 || pct >= RESUME_END) return 0;
+    return pct;
+  }
+
+  function savePosition() {
+    if (!state.open || !dom.video) return;
+    var v = dom.video;
+    var t = Number(v.currentTime) || 0;
+    if (!isFinite(t) || t <= 0) return;
+    var d = Number(v.duration);
+    if (isFinite(d) && d > 0) {
+      if (t >= d * RESUME_END) {                         // chegou ao fim
+        writeStore(posKey(state.open.hash, state.open.index), null);
+        writeStore(pctKey(state.open.hash, state.open.index), null);
+        return;
+      }
+      writeStore(posKey(state.open.hash, state.open.index), Math.round(t));
+      writeStore(pctKey(state.open.hash, state.open.index), (t / d).toFixed(4));
+      return;
+    }
+    // Duração infinita (EVENT crescendo): guarda o segundo e mantém a fração
+    // que já existia, para a barra do cartão não regredir.
+    writeStore(posKey(state.open.hash, state.open.index), Math.round(t));
+  }
+
+  function clearPosition(hash, index) {
+    writeStore(posKey(hash, index), null);
+    writeStore(pctKey(hash, index), null);
+  }
+
   function isTvBox() {
     var search = '';
     var ua = '';
@@ -330,6 +392,11 @@
     playBtn.setAttribute('aria-label', 'Assistir');
     playBtn.appendChild(svgPlay());
     var badge = el('span', 't-badge');
+    // Progresso de visualização (YouTube): faixa fina acima da barra de download.
+    var watch = el('div', 't-watch');
+    var watchFill = el('i', 't-watch-fill');
+    watch.appendChild(watchFill);
+    watch.hidden = true;
     var prog = el('div', 't-progress');
     var progFill = el('i', 't-progress-fill');
     prog.appendChild(progFill);
@@ -340,6 +407,7 @@
     poster.appendChild(thumb);
     poster.appendChild(playBtn);
     poster.appendChild(badge);
+    poster.appendChild(watch);
     poster.appendChild(prog);
     poster.appendChild(more);
     poster.setAttribute('data-hash', hash);
@@ -435,6 +503,8 @@
       thumb: thumb,
       playBtn: playBtn,
       badge: badge,
+      watch: watch,
+      watchFill: watchFill,
       prog: prog,
       progFill: progFill,
       more: more,
@@ -572,6 +642,14 @@
 
     var files = Array.isArray(t.files) ? t.files : [];
     c.files = files;
+
+    // Barra de visualização: fração assistida do arquivo principal do torrent.
+    try {
+      var mainFile = firstVideoFile(c);
+      var seen = mainFile ? savedPct(c.hash, mainFile.index) : 0;
+      c.watch.hidden = !(seen > 0);
+      if (seen > 0) c.watchFill.style.width = (seen * 100).toFixed(1) + '%';
+    } catch (e) { /* noop */ }
 
     // Miniatura: o selo mostra o tamanho quando esta' completo e a porcentagem
     // enquanto baixa; a barrinha do pe' so' existe enquanto ha download.
@@ -1014,6 +1092,7 @@
   }
 
   function closePlayer() {
+    savePosition();
     var was = currentFile();
 
     state.token++;
@@ -1721,6 +1800,10 @@
     stopCaptions();       // a faixa antiga morre junto com a abertura anterior
     state.retries = 0;
     state.resumeAt = 0;
+    try {
+      var saved = savedPosition(state.open.hash, state.open.index);
+      if (saved > 0) state.resumeAt = saved;
+    } catch (e) { state.resumeAt = 0; }
     state.subsChoice = null;
     state.subsChoiceKey = null;
     state.subsTracks = [];
@@ -1759,6 +1842,7 @@
       // Always start at the beginning of the file: the playlist is a growing
       // EVENT list, so hls.js would otherwise start at the live edge. A retry
       // after a fatal error resumes where the viewer was instead of rewinding.
+      // startPosition pode ser > 0: retomada do episódio (ou de um retry).
       startPosition: state.resumeAt > 0 ? state.resumeAt : 0,
       backBufferLength: 30,
       manifestLoadingTimeOut: 20000,
@@ -2027,6 +2111,22 @@
     dom.video.addEventListener('pause', stopSubsClock);
     dom.video.addEventListener('ended', stopSubsClock);
 
+    // Retomada: grava a cada 5 s, no pause, ao fechar a página e some quando o
+    // episódio chega ao fim.
+    var lastSaveAt = 0;
+    dom.video.addEventListener('timeupdate', function () {
+      var now = Date.now();
+      if (now - lastSaveAt < SAVE_EVERY_MS) return;
+      lastSaveAt = now;
+      savePosition();
+    });
+    dom.video.addEventListener('pause', savePosition);
+    dom.video.addEventListener('ended', function () {
+      if (state.open) clearPosition(state.open.hash, state.open.index);
+    });
+    window.addEventListener('pagehide', savePosition);
+    window.addEventListener('beforeunload', savePosition);
+
     // A barra de baixo muda de altura com a orientação e com a largura.
     window.addEventListener('resize', placeCaptions);
     window.addEventListener('orientationchange', placeCaptions);
@@ -2078,6 +2178,10 @@
   };
 
   window.LP = {
+    subtitle: function () {
+      return state.subsDoc && state.subsDoc.id !== undefined && state.subsDoc.id !== null
+        ? String(state.subsDoc.id) : '';
+    },
     current: function () { return currentFile(); },
     next: function () { return nextFile(); },
     open: function (hash, index, name) {
