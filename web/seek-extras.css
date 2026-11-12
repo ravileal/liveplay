@@ -581,3 +581,12 @@
     transition: opacity 120ms linear;
   }
 }
+
+/* A pill faz parte da HUD: com ela oculta, some também (senão a tela "limpa"
+   ainda mostra o botão de pular abertura). */
+.seek-pills { transition: opacity 160ms ease; }
+.pl-stage.is-idle .seek-pills {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}

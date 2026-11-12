@@ -2272,18 +2272,24 @@
 
       if (key === 'ArrowLeft' || key === 'ArrowRight') state.keySeekUntil = Date.now() + SNAP_KEY_MS;
 
-      // A seta ↑ só entrega o foco à pill quando ninguém da HUD está no
-      // comando: com um botão (ou a barra de progresso) selecionado, a coluna
-      // da HUD manda — ↑ vai para a barra, como o usuário pediu.
+      // A coluna vertical da HUD é do player-ui.js: ↑ de um botão vai para a
+      // barra, ↑ da barra vai para a pill (quando existe) e ↓ da pill desce
+      // para a barra. Aqui só sobra o caso de ninguém estar no comando: aí ↑
+      // entrega o foco à pill visível.
       var ownsVertical = tag === 'BUTTON' || (active && active.id === 'pl-seek');
       if (key === 'ArrowUp' && !isInsidePills(active) && !ownsVertical) {
         var pill = visiblePill();
         if (pill && pill.focus) pill.focus();
-      } else if (key === 'ArrowDown' && isInsidePills(active)) {
-        var play = $('pl-play');
-        if (play && play.focus) play.focus();
       }
     });
+  }
+
+  /* Porta para a coluna da HUD: qual pill está na tela agora (se alguma). */
+  function exposePills() {
+    window.LPPills = {
+      top: function () { return visiblePill(); },
+      hide: function () { hideSkipIntro(); hideNext(); }
+    };
   }
 
   function visiblePill() {
@@ -2296,6 +2302,7 @@
 
   function init() {
     exposeStrip();
+    exposePills();
     ensureStyles();
     ensureNodes();
     bindKeys();

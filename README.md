@@ -155,6 +155,11 @@ de progresso com trecho já baixado, tempos e botões redondos de −10 s / play
 - **Clique no vídeo** alterna play/pause; **←/→** busca ±10 s, **↓** entra nos controles, setas caminham
   entre eles (retroceder, play, avançar, volume, legenda, tela cheia, fechar), Enter/Espaço alternam,
   **voltar do webOS (461)** e **Esc** fecham.
+- **A coluna do controle remoto** (de cima para baixo): **pill** de pular abertura/próximo episódio →
+  **barra de progresso** → **fileira de botões**. ↑ da barra sobe para a pill; ↑ da pill (ou da barra, quando
+  não há pill) **recolhe a HUD inteira**, pills incluídas; ↓ com a HUD oculta mostra tudo já com a pill
+  selecionada e, sem pill na tela, com a barra selecionada. Ao recolher, o foco é solto — nada fica
+  selecionado num botão invisível.
 - **A barra de progresso é um destino do D-pad**: **↑** com qualquer botão em foco move a seleção para ela,
   que ganha uma placa escura, contorno claro, trilha mais alta e bolinha de 22 px (antes o `@media (hover:
   none)` da TV cancelava justamente o feedback de foco — era o motivo de "não aparecer nada"). Com ela em

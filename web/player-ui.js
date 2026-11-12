@@ -1314,8 +1314,7 @@
   }
 
   function showControls() {
-    // Quem volta de uma HUD oculta desce para o play, nao para o fim da fila.
-    if (stage.classList.contains('is-idle')) seekAfterHide = true;
+    // Quem volta de uma HUD oculta é a coluna (↓) que decide o destino.
     stage.classList.remove('is-idle');
     placeCaptionsSoon();
     if (idleTimer) window.clearTimeout(idleTimer);
@@ -1354,6 +1353,18 @@
 
   /* True when the chrome is down for real: the chapter rail forces the bars
      visible with .is-strip-open, so that state is not hidden. */
+  /* A pill de "pular abertura"/"próximo episódio" é a linha ACIMA da barra de
+     progresso na coluna do controle remoto. */
+  function topPill() {
+    try {
+      if (window.LPPills && typeof window.LPPills.top === 'function') {
+        var pill = window.LPPills.top();
+        if (pill && !pill.hidden) return pill;
+      }
+    } catch (e) { /* noop */ }
+    return null;
+  }
+
   function chromeHidden() {
     return stage.classList.contains('is-idle') && !stage.classList.contains('is-strip-open');
   }
@@ -1362,7 +1373,6 @@
      dropped, and every activity() the rest of this same gesture fires
      (pointerup, click, touchend, a stray mousemove) is ignored for a beat, or
      the chrome would come straight back and the tap would look broken. */
-  var seekAfterHide = false;
   var lastChromeFocus = null;   // último botão da HUD que teve o foco
 
   function hideControls() {
@@ -1372,6 +1382,13 @@
     }
     if (!isOpen() || menuOpen || dragging) return;
     stage.classList.add('is-idle');
+    // HUD oculta = nada selecionado. Sem isto o foco fica preso num botão (ou
+    // na barra) invisível e a próxima seta parte de um lugar que a pessoa não
+    // está vendo.
+    try {
+      var act = document.activeElement;
+      if (act && act !== document.body && stage.contains(act)) act.blur();
+    } catch (e) { /* noop */ }
     placeCaptionsSoon();
     hushUntil = Date.now() + HUSH_MS;
   }
@@ -2011,11 +2028,6 @@
       if (key === 'ArrowDown') {
         evt.preventDefault();
         showControls();
-        if (seekAfterHide) {
-          seekAfterHide = false;
-          if (btnPlay) btnPlay.focus();
-          return;
-        }
         // Volta para o item de onde o usuário saiu; sem memória, o fim da fila.
         if (lastChromeFocus && lastChromeFocus.offsetParent !== null
             && !lastChromeFocus.disabled) {
@@ -2029,7 +2041,17 @@
       }
       if (key === 'ArrowUp') {
         evt.preventDefault();
-        showControls();
+        // Acima da barra está a pill, quando existe; sem pill, ↑ no topo da
+        // coluna recolhe a HUD inteira (inclusive as pills).
+        var aboveSeek = topPill();
+        if (aboveSeek) {
+          showControls();
+          try { aboveSeek.focus({ preventScroll: true }); } catch (e2) {
+            try { aboveSeek.focus(); } catch (e3) { /* noop */ }
+          }
+          return;
+        }
+        hideControls();
         return;
       }
       if (key === ' ' || key === 'Enter') {
@@ -2038,6 +2060,26 @@
         activity();
         return;
       }
+    }
+
+    // A pill tem a sua própria coluna: ↑ recolhe a HUD, ↓ desce para a barra.
+    if (active && (active.id === 'seek-skip-intro' || active.id === 'seek-next')) {
+      if (key === 'ArrowUp') {
+        evt.preventDefault();
+        hideControls();
+        return;
+      }
+      if (key === 'ArrowDown') {
+        evt.preventDefault();
+        showControls();
+        if (seek) { try { seek.focus(); } catch (e4) { /* noop */ } }
+        return;
+      }
+      if (key === 'ArrowLeft' || key === 'ArrowRight') {
+        evt.preventDefault();      // não pula 10 s sem querer estando na pill
+        return;
+      }
+      return;                      // Enter/Space: clique nativo da pill
     }
 
     // A focused control owns the arrows, so a D-pad can walk the chrome.
@@ -2069,7 +2111,18 @@
     if (key === 'ArrowDown') {
       evt.preventDefault();
       showControls();
-      btnPlay.focus();
+      // De HUD oculta, ↓ desce para o topo da coluna: a pill quando ela está na
+      // tela, senão a barra de progresso.
+      var downPill = topPill();
+      if (downPill) {
+        try { downPill.focus({ preventScroll: true }); } catch (e5) {
+          try { downPill.focus(); } catch (e6) { /* noop */ }
+        }
+      } else if (seek) {
+        try { seek.focus(); } catch (e7) { /* noop */ }
+      } else if (btnPlay) {
+        btnPlay.focus();
+      }
       return;
     }
 

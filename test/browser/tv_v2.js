@@ -135,14 +135,17 @@ const browser = () => puppeteer.launch({ executablePath: '/usr/bin/chromium', he
   check('↓ na barra volta ao botão de origem (não às seções)',
     last.active === 'pl-back' && !last.strip, last);
 
-  // ... e depois de a HUD ter sido ocultada, ↓ vai para o play
-  await d.evaluate(async () => { document.getElementById('pl-seek').focus(); await new Promise(r=>setTimeout(r,200)); window.LPChrome.hide(); });
+  // ... e de HUD oculta, ↓ desce para o topo da coluna (pill ou barra)
+  await d.evaluate(() => window.LPChrome.hide());
   await sleep(400);
-  await d.evaluate(() => document.getElementById('pl-seek').focus());
-  await sleep(200);
   await d.keyboard.press('ArrowDown'); await sleep(400);
-  const afterHide = await d.evaluate(() => ({ active: document.activeElement.id, hidden: window.LPChrome.hidden() }));
-  check('voltando de HUD oculta, ↓ cai no play', afterHide.active === 'pl-play', afterHide);
+  const afterHide = await d.evaluate(() => {
+    const pill = window.LPPills && window.LPPills.top ? window.LPPills.top() : null;
+    return { active: document.activeElement.id, hidden: window.LPChrome.hidden(),
+      expected: pill ? pill.id : 'pl-seek' };
+  });
+  check('de HUD oculta, ↓ seleciona a pill ou a barra',
+    afterHide.active === afterHide.expected && afterHide.hidden === false, afterHide);
 
   // 4. legenda mais alta na TV
   await d.evaluate(async () => {
