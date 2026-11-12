@@ -11,6 +11,7 @@ node smoke.js                    # invariantes do player (15 checagens)
 node home_v1.js                  # vitrine: grade, miniatura, play, modo lista
 node home_add.js                 # colar magnet -> cartão na grade (API mockada)
 node tv_v1.js                    # controle remoto: foco na barra, HUD em 5 s, legenda na TV
+node tv_v2.js                    # estante (?tv=1) e modo Controle opcional nas outras plataformas
 ```
 
 `smoke.js` mocka `/markers` para ter capítulos previsíveis; `home_add.js` mocka

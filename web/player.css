@@ -1372,14 +1372,8 @@ video::-webkit-media-text-track-container {
    barra selecionada não mostrar nada. Este trecho vem depois e vale tanto para
    o foco de teclado/controle quanto para o pulso de cada salto (.is-kbd-seek). */
 
-/* A "placa" de seleção é um box-shadow com spread: dá volume de botão
-   selecionado sem padding, sem mudar o comprimento da trilha. */
-.pl-seek:focus-visible,
-.pl-seek.is-kbd-seek {
-  border-radius: 4px;
-  box-shadow: 0 0 0 10px rgba(10, 12, 14, 0.6), 0 0 0 12px rgba(255, 255, 255, 0.55),
-              0 8px 24px rgba(0, 0, 0, 0.45);
-}
+/* Seleção da barra = ela cresce. Sem caixa, sem moldura: numa TV o que se lê
+   de longe é o volume da trilha, não um contorno. */
 
 @media (hover: none) {
   .pl-seek:focus-visible .pl-seek-track,

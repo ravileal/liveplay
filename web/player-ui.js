@@ -1301,6 +1301,8 @@
   }
 
   function showControls() {
+    // Quem volta de uma HUD oculta desce para o play, nao para o fim da fila.
+    if (stage.classList.contains('is-idle')) seekAfterHide = true;
     stage.classList.remove('is-idle');
     placeCaptionsSoon();
     if (idleTimer) window.clearTimeout(idleTimer);
@@ -1347,6 +1349,8 @@
      dropped, and every activity() the rest of this same gesture fires
      (pointerup, click, touchend, a stray mousemove) is ignored for a beat, or
      the chrome would come straight back and the tap would look broken. */
+  var seekAfterHide = false;
+
   function hideControls() {
     if (idleTimer) {
       window.clearTimeout(idleTimer);
@@ -1414,6 +1418,9 @@
     showSeekToast(nudge(SEEK_STEP));
     activity();
   });
+  /* Na TV o X não existe: sai-se pelo botão voltar do controle (461), que
+     chama exatamente este clique. */
+  if (btnClose && isTvBox()) btnClose.hidden = true;
   if (btnClose) btnClose.addEventListener('click', function () { if (idleTimer) window.clearTimeout(idleTimer); });
 
   /* Play/pause that came from a tap on the clean picture must not put the bars
@@ -1954,16 +1961,63 @@
        takes a focus stop there. */
     if (active === btnMute) {
       // No controle remoto o botao de volume e' so' um interruptor de mudo: OK
-      // cala/descala e as quatro setas andam pela HUD. Mexer no nivel exigiria
-      // um passo que o usuario nao pediu e as duas coisas no mesmo botao
-      // confundiam a navegacao.
-      if (key === 'ArrowLeft' || key === 'ArrowRight' || key === 'ArrowUp' || key === 'ArrowDown') {
+      // cala/descala. Na vertical ele e' a porta da coluna: para cima a barra
+      // de progresso, para baixo a faixa de secoes.
+      if (key === 'ArrowUp') {
         evt.preventDefault();
-        moveFocus((key === 'ArrowRight' || key === 'ArrowDown') ? 1 : -1);
+        showControls();
+        if (seek) { try { seek.focus(); } catch (e) { /* noop */ } }
+        return;
+      }
+      if (key === 'ArrowDown') {
+        evt.preventDefault();
+        showControls();
+        if (window.LPStrip && window.LPStrip.open()) return;
+        moveFocus(1);            // sem seções no arquivo: anda a fileira
+        return;
+      }
+      if (key === 'ArrowLeft' || key === 'ArrowRight') {
+        evt.preventDefault();
+        moveFocus(key === 'ArrowRight' ? 1 : -1);
         activity();
         return;
       }
       return;   // Enter/Space keep their native activation: the click mutes
+    }
+
+    // A barra de progresso e' o topo da coluna: ↓ desce para a HUD (nunca para
+    // a faixa de secoes) e, voltando de uma HUD oculta, cai no play.
+    if (seek && (active === seek || (seek.contains && seek.contains(active)))) {
+      if (key === 'ArrowLeft' || key === 'ArrowRight') {
+        evt.preventDefault();
+        showSeekToast(nudge(key === 'ArrowRight' ? SEEK_STEP : -SEEK_STEP));
+        activity();
+        return;
+      }
+      if (key === 'ArrowDown') {
+        evt.preventDefault();
+        showControls();
+        if (seekAfterHide) {
+          seekAfterHide = false;
+          if (btnPlay) btnPlay.focus();
+          return;
+        }
+        var ringEnd = focusRing();
+        if (ringEnd.length) ringEnd[ringEnd.length - 1].focus();
+        activity();
+        return;
+      }
+      if (key === 'ArrowUp') {
+        evt.preventDefault();
+        showControls();
+        return;
+      }
+      if (key === ' ' || key === 'Enter') {
+        evt.preventDefault();
+        toggle();
+        activity();
+        return;
+      }
     }
 
     // A focused control owns the arrows, so a D-pad can walk the chrome.

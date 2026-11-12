@@ -38,6 +38,8 @@
     count: $('torrent-count'),
     viewGrid: $('view-grid'),
     viewList: $('view-list'),
+    viewTv: $('view-tv'),
+    'switch': document.querySelector('.view-switch'),
     player: $('player'),
     playerTitle: $('player-title'),
     playerClose: $('player-close'),
@@ -147,6 +149,16 @@
   }
 
   function hashUrl(hash) { return encodeURIComponent(String(hash || '')); }
+
+  /* A TV não escolhe interface: ela É a estante navegável pelo controle. */
+  function isTvBox() {
+    var search = '';
+    var ua = '';
+    try { search = String(window.location.search || ''); } catch (e) { search = ''; }
+    try { ua = String((window.navigator && window.navigator.userAgent) || ''); } catch (e2) { ua = ''; }
+    if (search.indexOf('tv=1') !== -1) return true;
+    return /Web0S|webOS|NetCast/i.test(ua);
+  }
 
   function posterUrl(hash, index, at) {
     return '/thumb/' + hashUrl(hash) + '/' + index + '?t=' + at + '&w=' + POSTER_W;
@@ -296,6 +308,8 @@
     dom.empty.hidden = list.length > 0;
     dom.count.textContent = list.length === 1 ? '1 torrent' : list.length + ' torrents';
 
+    try { if (window.LPTv) window.LPTv.refresh(); } catch (e) { /* noop */ }
+
     // Start the piece poller for the first incomplete card, stop it when the
     // last one completes, and keep it off while the player is open.
     syncPieces();
@@ -328,6 +342,7 @@
     poster.appendChild(badge);
     poster.appendChild(prog);
     poster.appendChild(more);
+    poster.setAttribute('data-hash', hash);
 
     var head = el('div', 't-head');
     var name = el('h3', 't-name');
@@ -870,17 +885,37 @@
   /* ------------------------------------------------------------ view mode */
 
   function applyView() {
-    var grid = state.view !== 'list';
+    var tv = state.view === 'tv';
+    var grid = state.view === 'grid' || tv;   // a estante é a grade em tamanho de sala
+    var list = state.view === 'list';
     document.body.classList.toggle('view-grid', grid);
-    document.body.classList.toggle('view-list', !grid);
-    if (dom.viewGrid) dom.viewGrid.setAttribute('aria-pressed', grid ? 'true' : 'false');
-    if (dom.viewList) dom.viewList.setAttribute('aria-pressed', grid ? 'false' : 'true');
-    if (dom.viewGrid) dom.viewGrid.classList.toggle('is-on', grid);
-    if (dom.viewList) dom.viewList.classList.toggle('is-on', !grid);
+    document.body.classList.toggle('view-list', list);
+    document.body.classList.toggle('view-tv', tv);
+    var pair = [[dom.viewGrid, grid], [dom.viewList, list], [dom.viewTv, tv]];
+    for (var i = 0; i < pair.length; i++) {
+      var btn = pair[i][0];
+      if (!btn) continue;
+      btn.setAttribute('aria-pressed', pair[i][1] ? 'true' : 'false');
+      btn.classList.toggle('is-on', pair[i][1]);
+    }
+    // A estante do controle não tem campo de magnet nem seletor de modo: ela é
+    // só mídia para dar play.
+    if (tv) {
+      try { dom.form.hidden = true; } catch (e2) { /* noop */ }
+      try { if (dom.switch) dom.switch.hidden = true; } catch (e3) { /* noop */ }
+    } else {
+      try { dom.form.hidden = false; } catch (e4) { /* noop */ }
+      try { if (dom.switch && !isTvBox()) dom.switch.hidden = false; } catch (e5) { /* noop */ }
+    }
+    document.body.classList.toggle('tv-box', isTvBox());
+    try {
+      if (window.LPTv) window.LPTv.refresh();
+    } catch (e6) { /* noop */ }
   }
 
   function setView(view) {
-    state.view = view === 'list' ? 'list' : 'grid';
+    if (isTvBox()) view = 'tv';      // a TV não troca de interface
+    state.view = (view === 'list' || view === 'tv') ? view : 'grid';
     try { window.localStorage.setItem('tp.view', state.view); } catch (e) { /* noop */ }
     applyView();
   }
@@ -1294,9 +1329,12 @@
     } catch (e) { chromeIdle = false; }
     if (chromeIdle) {
       // Paisagem no celular: 6 px deixava a legenda colada na borda (e o
-      // próprio aparelho come a última linha). Em retrato e em tela grande
-      // continua descendo até quase o pé.
-      bottom = (stageH > 0 && stageH < 480) ? 26 : 6;
+      // próprio aparelho come a última linha).
+      if (stageH > 0 && stageH < 480) bottom = 26;
+      // Numa TV a legenda sobe para ~7,5 % da altura: no pé da tela, a 3 m de
+      // distância, ela some no rodapé do aparelho.
+      else if (stageW >= 1200 || stageH >= 700) bottom = Math.max(6, Math.round(stageH * 0.075));
+      else bottom = 6;
     }
 
     if (pillTop > 0 && pillLeft > 0 && stageW > 0) {
@@ -1949,13 +1987,18 @@
   /* --------------------------------------------------------------- boot */
 
   function init() {
-    try {
-      var saved = window.localStorage.getItem('tp.view');
-      if (saved === 'list' || saved === 'grid') state.view = saved;
-    } catch (e) { /* noop */ }
+    if (isTvBox()) {
+      state.view = 'tv';
+    } else {
+      try {
+        var saved = window.localStorage.getItem('tp.view');
+        if (saved === 'list' || saved === 'grid' || saved === 'tv') state.view = saved;
+      } catch (e) { /* noop */ }
+    }
     applyView();
     if (dom.viewGrid) dom.viewGrid.addEventListener('click', function () { setView('grid'); });
     if (dom.viewList) dom.viewList.addEventListener('click', function () { setView('list'); });
+    if (dom.viewTv) dom.viewTv.addEventListener('click', function () { setView('tv'); });
 
     dom.form.addEventListener('submit', onSubmit);
 
@@ -2024,6 +2067,16 @@
 
   /* The hook lives on the window for the whole page life, whatever the DOM
      state is: a missing element never prevents it from being defined. */
+  /* Superfície da estante: quem navega por setas (tv.js) não conhece o DOM
+     interno dos cartões, só a lista e o play. */
+  window.LPHome = {
+    list: function () { return (state.order || []).slice(); },
+    count: function () { return (state.order || []).length; },
+    card: function (hash) { var c = cards[hash]; return c ? c.root : null; },
+    play: function (hash) { if (cards[hash]) playCard(cards[hash]); },
+    ready: function () { return !!window.LP; }
+  };
+
   window.LP = {
     current: function () { return currentFile(); },
     next: function () { return nextFile(); },

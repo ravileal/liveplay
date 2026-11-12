@@ -1,0 +1,54 @@
+/* Estante do controle remoto (modo TV / "Controle").
+   Uma tela só de mídia: sem campo de magnet, sem seletor de modo, sem ficha
+   técnica. O que existe é o cartão grande e o cursor que as setas movem. */
+
+.view-tv .form,
+.view-tv .view-switch { display: none !important; }
+
+.view-tv .wrap {
+  max-width: 1680px;
+  padding: 26px 32px 64px;
+}
+
+.view-tv .header { padding: 4px 4px 22px; }
+/* Sem campo de magnet na estante, a frase que manda colar um magnet sobra. */
+.view-tv .subtitle { display: none; }
+.view-tv .header h1 { font-size: 1.6rem; }
+
+.view-tv .section { margin-top: 12px; }
+.view-tv .section-head { margin-bottom: 16px; }
+.view-tv .section-head h2 { font-size: 1.1rem; letter-spacing: 0.02em; }
+
+.view-tv .torrents {
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 30px 26px;
+}
+
+.view-tv .t-poster {
+  border-radius: 14px;
+  transition: transform 160ms ease, box-shadow 160ms ease;
+}
+
+.view-tv .t-name { font-size: 1.02rem; line-height: 1.34; }
+.view-tv .t-meta { margin-top: 7px; }
+.view-tv .t-state { font-size: 0.88rem; }
+
+/* O cursor é o foco: contorno grosso legível a 3 m + o play aparecendo. */
+.view-tv .torrent.is-cursor .t-poster {
+  box-shadow: 0 0 0 3px #fff, 0 0 0 9px rgba(78, 161, 255, 0.55),
+              0 18px 44px rgba(0, 0, 0, 0.55);
+  transform: scale(1.02);
+}
+
+.view-tv .torrent.is-cursor .t-play { opacity: 1; }
+.view-tv .torrent.is-cursor .t-name { color: #fff; }
+
+/* Sem mouse na TV: nada de "⋯" nem do anel de foco do navegador. */
+.view-tv .t-more { display: none; }
+.view-tv .torrent:focus,
+.view-tv .torrent:focus-visible { outline: none; }
+
+@media (max-width: 720px) {
+  .view-tv .wrap { padding: 16px 14px 48px; }
+  .view-tv .torrents { grid-template-columns: 1fr; gap: 22px; }
+}

@@ -41,8 +41,9 @@ const open = async (p) => {
       thumbShadow: ct.boxShadow, kbd: el.classList.contains('is-kbd-seek') };
   });
   check('↑ coloca a seleção na barra de progresso', bar.active === 'pl-seek', bar);
-  check('barra selecionada tem destaque visível',
-    !!bar.plate && bar.plate !== 'none' && bar.h > 10, bar);
+  // A seleção é o crescimento da barra (sem caixa/moldura ao redor).
+  check('barra selecionada cresce (sem caixa)',
+    bar.plate === 'none' && bar.h > 10, bar);
   check('o botão (thumb) cresce na seleção', bar.thumb >= 18, bar);
   await p.screenshot({ path: OUT + '/tv_seek_focus.png' });
 

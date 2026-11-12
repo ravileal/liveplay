@@ -120,6 +120,28 @@ seed de `settings.json` e o app reforça por torrent (`torrent-set`). Para confe
 docker exec torrent-play-transmission transmission-remote --session-info | grep -i sequential
 ```
 
+## Home: vitrine e estante
+
+A tela inicial tem três modos, no seletor do cabeçalho (**Grade**, **Lista**,
+**Controle**), guardados em `localStorage` (`tp.view`):
+
+- **Grade** (padrão no navegador): cartões com miniatura 16:9 extraída do
+  próprio arquivo (`/thumb/<hash>/<índice>?t=45&w=560`, com recuo 45 → 12 → 3 s
+  e nova tentativa a cada 15 % baixados), selo de tamanho ou porcentagem e
+  barra de download no pé da imagem. **Um clique/toque já dá play** no maior
+  vídeo do torrent. O "⋯" abre a ficha técnica do cartão no lugar.
+- **Lista**: a ficha técnica completa (peers, taxa, mapa de peças, arquivos).
+- **Controle**: a estante de dez pés — sem campo de magnet, sem seletor, só
+  mídia. As **setas** movem um cursor de cartão em cartão (↑/↓ pulam uma linha
+  inteira, contando as colunas reais da grade), **OK/Enter** abre o episódio em
+  foco e o **voltar do controle (461)** fecha o player devolvendo o cursor ao
+  cartão. O cartão em foco ganha contorno branco + halo azul e mostra o play.
+
+**Na TV a estante é a única interface**: `?tv=1` (o shell do webOS sempre usa)
+ou o user agent `Web0S/webOS` travam o modo, escondem o seletor e o campo de
+magnet, e o **X do canto do player não existe** — sai-se pelo voltar do
+controle.
+
 ## Player
 
 A reprodução abre em tela cheia ocupando toda a viewport (o `body` trava o scroll) com chrome própria

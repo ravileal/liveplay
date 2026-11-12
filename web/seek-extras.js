@@ -1760,12 +1760,15 @@
     var active = document.activeElement;
     var tag = (active && active.tagName) || '';
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return false;
-    // The volume control owns the vertical arrows (its level lives on the
-    // lateral ones), so ArrowDown there walks the row instead of opening us.
-    if (active && (active.id === 'pl-mute' || active.id === 'pl-volume')) return false;
     if (isInsidePills(active)) return false;   // ArrowDown there returns to play
 
     if (anywhere) return true;                 // wheel: the whole stage counts
+
+    // A barra de progresso e o botao de volume tem dono na vertical
+    // (player-ui.js): ↓ na barra desce para a HUD, e ↓ no volume abre esta
+    // faixa por chamada direta (window.LPStrip.open()).
+    if (seek && (active === seek || (seek.contains && seek.contains(active)))) return false;
+    if (active && (active.id === 'pl-mute' || active.id === 'pl-volume')) return false;
 
     // Keys: only from the bottom row, so ArrowDown from the video still walks
     // into the chrome (player-ui.js focuses the play button).
@@ -1777,6 +1780,19 @@
       return false;   // top-row buttons keep their own arrow behaviour
     }
     return false;
+  }
+
+  /* Porta para quem manda na navegacao (player-ui.js): abrir/fechar a faixa
+     sem passar pelo teclado. */
+  function exposeStrip() {
+    window.LPStrip = {
+      open: function () {
+        if (state.strip) return true;
+        return !!openStrip();
+      },
+      close: function () { closeStrip(true); },
+      isOpen: function () { return !!state.strip; }
+    };
   }
 
   function stripKey(evt) {
@@ -2235,7 +2251,11 @@
 
       if (key === 'ArrowLeft' || key === 'ArrowRight') state.keySeekUntil = Date.now() + SNAP_KEY_MS;
 
-      if (key === 'ArrowUp' && !isInsidePills(active)) {
+      // A seta ↑ só entrega o foco à pill quando ninguém da HUD está no
+      // comando: com um botão (ou a barra de progresso) selecionado, a coluna
+      // da HUD manda — ↑ vai para a barra, como o usuário pediu.
+      var ownsVertical = tag === 'BUTTON' || (active && active.id === 'pl-seek');
+      if (key === 'ArrowUp' && !isInsidePills(active) && !ownsVertical) {
         var pill = visiblePill();
         if (pill && pill.focus) pill.focus();
       } else if (key === 'ArrowDown' && isInsidePills(active)) {
@@ -2254,6 +2274,7 @@
   /* -------------------------------------------------------------------- init */
 
   function init() {
+    exposeStrip();
     ensureStyles();
     ensureNodes();
     bindKeys();
