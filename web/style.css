@@ -661,3 +661,242 @@ summary:focus:not(:focus-visible) {
   background: rgba(78, 161, 255, 0.35);
   color: inherit;
 }
+
+/* ------------------------------------------------- vitrine (modo grade) ---
+   A mesma ficha tecnica de antes vira um cartao de miniatura: o <article> nao
+   muda, so' a roupa. O modo lista continua exatamente como era. */
+
+.section-head-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.view-switch {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  background: #0d0f10;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+
+.view-btn {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.78rem;
+  padding: 5px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.view-btn.is-on {
+  background: var(--card-2);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.view-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* ------------------------------------------------------------ miniatura */
+
+.t-poster {
+  position: relative;
+  margin: 0 0 10px;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  overflow: hidden;
+  background: linear-gradient(135deg, #22272c 0%, #14171a 100%);
+  cursor: pointer;
+  isolation: isolate;
+}
+
+.t-thumb {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+
+.t-hasthumb .t-thumb { opacity: 1; }
+
+.t-play {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 54px;
+  height: 54px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(10, 12, 14, 0.62);
+  color: #fff;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.t-play svg { width: 24px; height: 24px; }
+
+.t-poster:hover .t-play,
+.t-play:focus-visible {
+  background: rgba(10, 12, 14, 0.85);
+  transform: translate(-50%, -50%) scale(1.06);
+}
+
+.t-play:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Sem hover (dedo, controle remoto) o botao precisa estar sempre visivel. */
+@media (hover: none) {
+  .t-play { background: rgba(10, 12, 14, 0.72); }
+  .t-more { opacity: 1; }
+}
+
+.t-badge {
+  position: absolute;
+  right: 8px;
+  bottom: 10px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.78);
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+
+.t-badge.is-dl { background: rgba(70, 185, 106, 0.92); color: #06210f; }
+
+.t-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.t-progress-fill {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--ok);
+  transition: width 0.35s ease;
+}
+
+.t-more {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(10, 12, 14, 0.6);
+  color: #fff;
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s ease, background 0.15s ease;
+}
+
+.t-poster:hover .t-more,
+.t-more:focus-visible,
+.t-open .t-more { opacity: 1; }
+
+/* ----------------------------------------------------------- modo grade */
+
+.view-list .t-poster { display: none; }
+
+.view-grid .torrents {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(232px, 1fr));
+  gap: 22px 16px;
+  align-items: start;
+}
+
+.view-grid .torrent {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.view-grid .t-head { margin: 0; }
+
+.view-grid .t-name {
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.32;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.view-grid .t-actions,
+.view-grid .bar,
+.view-grid .stats,
+.view-grid .buffer,
+.view-grid .files { display: none; }
+
+.view-grid .t-meta {
+  margin-top: 5px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+/* O "⋯" abre a ficha tecnica do cartao no lugar da miniatura. */
+.view-grid .torrent.t-open {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.view-grid .torrent.t-open .t-actions,
+.view-grid .torrent.t-open .bar,
+.view-grid .torrent.t-open .stats,
+.view-grid .torrent.t-open .buffer { display: block; }
+
+.view-grid .torrent.t-open .t-actions { display: flex; }
+.view-grid .torrent.t-open .files { display: block; }
+.view-grid .torrent.t-open .t-meta { margin-top: 7px; font-size: 0.85rem; }
+.view-grid .torrent.t-open .t-name { cursor: auto; }
+
+/* Cartao recem-adicionado: um pulso curto, nada que se mexa sozinho depois. */
+@keyframes card-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+.is-new { animation: card-in 0.35s ease-out 1; }
+
+/* A vitrine mostra um estado curto; os numeros completos ficam na ficha. */
+.t-state { display: none; }
+
+.view-grid .t-state { display: inline; color: var(--muted); }
+.view-grid .t-pct,
+.view-grid .t-meta-right { display: none; }

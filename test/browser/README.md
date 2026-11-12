@@ -1,0 +1,17 @@
+# Testes de navegador
+
+Puppeteer contra o app de verdade em `http://127.0.0.1:8099` (o mesmo Chromium
+do host, sem download de browser). Eles provam o que o teste de unidade não
+alcança: gesto de dedo, layout medido, miniatura servida, HUD e legendas.
+
+```bash
+cd test/browser
+npm install puppeteer-core@23     # uma vez; node_modules fica no .gitignore
+node smoke.js                    # invariantes do player (15 checagens)
+node home_v1.js                  # vitrine: grade, miniatura, play, modo lista
+node home_add.js                 # colar magnet -> cartão na grade (API mockada)
+```
+
+`smoke.js` mocka `/markers` para ter capítulos previsíveis; `home_add.js` mocka
+`POST/GET /api/torrents` para não sujar o Transmission. Cada arquivo imprime
+`TODOS OS CHECKS OK` ou a lista de falhas com os valores medidos.

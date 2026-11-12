@@ -16,6 +16,12 @@
   // Torrent-side status, shown on the card only: the player keeps #player-hint
   // for fatal errors, otherwise the text would cover the video.
   var BUFFERING = 'aguardando dados do torrent…';
+  // Miniatura do cartao: um quadro extraido do proprio arquivo. Tres tentativas
+  // cobrem o caso de o trecho pedido ainda nao ter chegado; o resultado fica em
+  // cache no navegador, entao o custo e' um ffmpeg por torrent por dia.
+  var POSTER_TIMES = [45, 12, 3];
+  var POSTER_W = 560;
+  var POSTER_RETRY_PCT = 15;   // % baixado a mais antes de tentar de novo
 
   function $(id) { return document.getElementById(id); }
 
@@ -30,6 +36,8 @@
     list: $('torrents'),
     empty: $('torrents-empty'),
     count: $('torrent-count'),
+    viewGrid: $('view-grid'),
+    viewList: $('view-list'),
     player: $('player'),
     playerTitle: $('player-title'),
     playerClose: $('player-close'),
@@ -45,6 +53,8 @@
     online: true,
     open: null,       // {hash, index, name}
     order: [],        // torrent hashes in the order the server listed them
+    view: 'grid',     // 'grid' = miniatura grande (padrao), 'list' = ficha tecnica
+    highlight: '',    // hash recem-adicionado, para trazer o cartao a' vista
     fallback: false,  // true only while the direct stream replaced HLS
     token: 0,         // invalidates callbacks from an older playback
     hls: null,
@@ -138,6 +148,54 @@
 
   function hashUrl(hash) { return encodeURIComponent(String(hash || '')); }
 
+  function posterUrl(hash, index, at) {
+    return '/thumb/' + hashUrl(hash) + '/' + index + '?t=' + at + '&w=' + POSTER_W;
+  }
+
+  /* Triangulo de play em SVG, criado por DOM (nada de innerHTML). */
+  function svgPlay() {
+    var ns = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    var path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', 'M8 5l11 7-11 7z');
+    path.setAttribute('fill', 'currentColor');
+    svg.appendChild(path);
+    return svg;
+  }
+
+  /* Pede a miniatura uma vez por torrent; se o quadro nao sair, recua para um
+     tempo menor e desiste no fim (o cartao fica com o fundo do gradiente). */
+  function ensurePoster(c) {
+    if (!c || c.posterAsked) return;
+    var f = firstVideoFile(c);
+    if (!f) { c.root.classList.add('t-nothumb'); return; }
+    c.posterAsked = true;
+    c.posterIndex = f.index;
+    c.posterTry = 0;
+    c.thumb.setAttribute('src', posterUrl(c.hash, f.index, POSTER_TIMES[0]));
+  }
+
+  function retryPoster(c) {
+    if (!c || !c.posterGaveUp) return;
+    c.posterGaveUp = false;
+    c.posterAsked = false;
+    ensurePoster(c);
+  }
+
+  /* Um clique na miniatura ja' da' play: e' o arquivo de video principal do
+     torrent, o mesmo que o botao "Assistir" da ficha usa. */
+  function playCard(c) {
+    if (!c) return;
+    var f = firstVideoFile(c);
+    if (!f) {
+      c.root.classList.add('t-open');   // sem video: mostra a lista de arquivos
+      return;
+    }
+    openPlayer(c.hash, f, String(c.title || ''));
+  }
+
   /* --------------------------------------------------------- estado global */
 
   function setOffline(offline) {
@@ -225,6 +283,16 @@
     });
 
     state.order = order;
+
+    if (state.highlight) {
+      var fresh = cards[state.highlight];
+      state.highlight = '';
+      if (fresh) {
+        fresh.root.classList.add('is-new');
+        try { fresh.root.scrollIntoView({ block: 'center' }); } catch (e) { /* noop */ }
+      }
+    }
+
     dom.empty.hidden = list.length > 0;
     dom.count.textContent = list.length === 1 ? '1 torrent' : list.length + ' torrents';
 
@@ -235,6 +303,31 @@
 
   function buildCard(hash) {
     var root = el('article', 'card torrent');
+
+    // Vitrine: a miniatura e' o cartao. Tudo o que e' ficha tecnica continua no
+    // DOM e aparece no modo lista ou no "⋯" — o mesmo dado, duas roupas.
+    var poster = el('figure', 't-poster');
+    var thumb = el('img', 't-thumb');
+    thumb.alt = '';
+    thumb.setAttribute('loading', 'lazy');
+    thumb.setAttribute('decoding', 'async');
+    var playBtn = el('button', 't-play');
+    playBtn.type = 'button';
+    playBtn.setAttribute('aria-label', 'Assistir');
+    playBtn.appendChild(svgPlay());
+    var badge = el('span', 't-badge');
+    var prog = el('div', 't-progress');
+    var progFill = el('i', 't-progress-fill');
+    prog.appendChild(progFill);
+    var more = el('button', 't-more');
+    more.type = 'button';
+    more.setAttribute('aria-label', 'Detalhes do torrent');
+    more.textContent = '\u22ef';
+    poster.appendChild(thumb);
+    poster.appendChild(playBtn);
+    poster.appendChild(badge);
+    poster.appendChild(prog);
+    poster.appendChild(more);
 
     var head = el('div', 't-head');
     var name = el('h3', 't-name');
@@ -254,6 +347,9 @@
     bar.appendChild(fill);
 
     var meta = el('div', 't-meta');
+    // Linha curta da vitrine ("completo" / "42% · ↓ 1,2 MB/s"); na ficha ela
+    // cede lugar aos numeros completos.
+    var stateEl = el('span', 't-state');
     var pctEl = el('span', 't-pct');
     var metaRight = el('span', 't-meta-right');
     var seqEl = el('span', 'tag t-seq');
@@ -263,6 +359,7 @@
     var sizeEl = el('span', 'muted small');
     metaRight.appendChild(seqEl);
     metaRight.appendChild(sizeEl);
+    meta.appendChild(stateEl);
     meta.appendChild(pctEl);
     meta.appendChild(metaRight);
 
@@ -308,6 +405,7 @@
     buffer.appendChild(map);
     buffer.hidden = true;
 
+    root.appendChild(poster);
     root.appendChild(head);
     root.appendChild(bar);
     root.appendChild(meta);
@@ -318,6 +416,13 @@
     var c = {
       hash: hash,
       root: root,
+      poster: poster,
+      thumb: thumb,
+      playBtn: playBtn,
+      badge: badge,
+      prog: prog,
+      progFill: progFill,
+      more: more,
       name: name,
       toggle: btn,
       remove: removeBtn,
@@ -325,6 +430,7 @@
       removing: false,
       paused: false,
       fill: fill,
+      stateText: stateEl,
       pct: pctEl,
       seq: seqEl,
       size: sizeEl,
@@ -352,6 +458,48 @@
 
     details.addEventListener('toggle', function () { c.open = details.open; });
 
+    // Miniatura = play. O "⋯" no canto e' a unica coisa que nao leva ao video.
+    poster.addEventListener('click', function (evt) {
+      if (evt && evt.target === more) return;
+      playCard(c);
+    });
+    playBtn.addEventListener('click', function (evt) {
+      evt.stopPropagation();
+      playCard(c);
+    });
+    more.addEventListener('click', function (evt) {
+      evt.preventDefault();
+      evt.stopPropagation();
+      c.root.classList.toggle('t-open');
+    });
+
+    // Nome tambem da' play, como no YouTube (so' no modo grade).
+    name.addEventListener('click', function () {
+      if (state.view === 'grid') playCard(c);
+    });
+
+    thumb.addEventListener('load', function () {
+      if (thumb.getAttribute('src')) root.classList.add('t-hasthumb');
+    });
+
+    // Sem quadro nesse tempo (trecho ainda nao baixado): recua, e no fim desiste
+    // ate o torrent avancar POSTER_RETRY_PCT.
+    thumb.addEventListener('error', function () {
+      if (!c.posterAsked || c.posterGaveUp) return;
+      var f = firstVideoFile(c);
+      if (!f) { c.posterGaveUp = true; return; }
+      if (c.posterTry + 1 < POSTER_TIMES.length) {
+        c.posterTry++;
+        thumb.setAttribute('src', posterUrl(c.hash, f.index, POSTER_TIMES[c.posterTry]));
+        return;
+      }
+      c.posterGaveUp = true;
+      c.posterTriedAt = c.lastPct || 0;
+      thumb.removeAttribute('src');
+      root.classList.remove('t-hasthumb');
+      root.classList.add('t-nothumb');
+    });
+
     btn.addEventListener('click', function () {
       togglePause(c);
     });
@@ -376,6 +524,7 @@
     c.seq.hidden = !t.sequentialDownload;
 
     var pct = clampPct((typeof t.percentDone === 'number' ? t.percentDone : 0) * 100);
+    c.lastPct = pct;
     c.fill.style.width = pct.toFixed(1) + '%';
     c.pct.textContent = pct.toFixed(1) + '%';
 
@@ -408,6 +557,28 @@
 
     var files = Array.isArray(t.files) ? t.files : [];
     c.files = files;
+
+    // Miniatura: o selo mostra o tamanho quando esta' completo e a porcentagem
+    // enquanto baixa; a barrinha do pe' so' existe enquanto ha download.
+    ensurePoster(c);
+    if (c.posterGaveUp && pct - (c.posterTriedAt || 0) >= POSTER_RETRY_PCT) retryPoster(c);
+    if (c.stateText) {
+      c.stateText.textContent = complete
+        ? 'completo'
+        : Math.floor(pct) + '% · ' + fmtRate(t.rateDownload);
+    }
+    if (c.badge) {
+      if (complete) {
+        c.badge.textContent = total ? fmtSize(total) : '';
+        c.badge.classList.remove('is-dl');
+        c.prog.hidden = true;
+      } else {
+        c.badge.textContent = Math.floor(pct) + '%';
+        c.badge.classList.add('is-dl');
+        c.prog.hidden = false;
+        c.progFill.style.width = pct.toFixed(1) + '%';
+      }
+    }
     c.summaryText.textContent = files.length
       ? 'arquivos (' + files.length + ')'
       : 'arquivos';
@@ -625,9 +796,10 @@
           return data;
         });
       })
-      .then(function () {
+      .then(function (data) {
         dom.input.value = '';
         setOffline(false);
+        state.highlight = data && data.hash ? String(data.hash) : '';
         return pollTorrents();
       })
       .catch(function (err) {
@@ -693,6 +865,24 @@
       if (c.files[i] && String(c.files[i].index) === String(index)) return c.files[i];
     }
     return null;
+  }
+
+  /* ------------------------------------------------------------ view mode */
+
+  function applyView() {
+    var grid = state.view !== 'list';
+    document.body.classList.toggle('view-grid', grid);
+    document.body.classList.toggle('view-list', !grid);
+    if (dom.viewGrid) dom.viewGrid.setAttribute('aria-pressed', grid ? 'true' : 'false');
+    if (dom.viewList) dom.viewList.setAttribute('aria-pressed', grid ? 'false' : 'true');
+    if (dom.viewGrid) dom.viewGrid.classList.toggle('is-on', grid);
+    if (dom.viewList) dom.viewList.classList.toggle('is-on', !grid);
+  }
+
+  function setView(view) {
+    state.view = view === 'list' ? 'list' : 'grid';
+    try { window.localStorage.setItem('tp.view', state.view); } catch (e) { /* noop */ }
+    applyView();
   }
 
   /* "[Chihiro] Show Season 2 - 12 [1080p].mkv" -> key "chihiro show season 2", ep 12.
@@ -1743,6 +1933,14 @@
   /* --------------------------------------------------------------- boot */
 
   function init() {
+    try {
+      var saved = window.localStorage.getItem('tp.view');
+      if (saved === 'list' || saved === 'grid') state.view = saved;
+    } catch (e) { /* noop */ }
+    applyView();
+    if (dom.viewGrid) dom.viewGrid.addEventListener('click', function () { setView('grid'); });
+    if (dom.viewList) dom.viewList.addEventListener('click', function () { setView('list'); });
+
     dom.form.addEventListener('submit', onSubmit);
 
     dom.retry.addEventListener('click', function () {

@@ -35,10 +35,19 @@
   <section class="section" aria-labelledby="torrents-heading">
     <div class="section-head">
       <h2 id="torrents-heading">Torrents</h2>
-      <span id="torrent-count" class="muted small"></span>
+      <div class="section-head-right">
+        <span id="torrent-count" class="muted small"></span>
+        <div class="view-switch" role="group" aria-label="Modo de exibição">
+          <button id="view-grid" class="view-btn is-on" type="button" aria-pressed="true"
+                  title="Miniaturas">Grade</button>
+          <button id="view-list" class="view-btn" type="button" aria-pressed="false"
+                  title="Ficha técnica">Lista</button>
+        </div>
+      </div>
     </div>
     <div id="torrents" class="torrents"></div>
-    <p id="torrents-empty" class="muted empty">Nenhum torrent ainda. Cole um link magnet acima.</p>
+    <p id="torrents-empty" class="muted empty">Nada por aqui ainda. Cole um link magnet acima — o vídeo
+      aparece nesta grade com a miniatura pronta para dar play.</p>
   </section>
 
   <section id="player" class="pl" hidden aria-labelledby="player-title">

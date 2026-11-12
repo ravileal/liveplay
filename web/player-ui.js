@@ -1256,9 +1256,18 @@
   /* A legenda mora abaixo da barra e desce até quase a borda quando a HUD sai;
      app.js expõe o reposicionamento, e quem sabe que a HUD mudou é este
      arquivo — nada de evento sintético no meio. */
+  var capsTimer = null;
+
   function placeCaptionsSoon() {
     if (typeof window.LPPlaceCaptions !== 'function') return;
-    try { window.LPPlaceCaptions(); } catch (e) { /* noop */ }
+    var run = function () {
+      try { window.LPPlaceCaptions(); } catch (e) { /* noop */ }
+    };
+    run();
+    // A barra entra com transição: medir no meio dela devolve a altura compacta
+    // e a legenda para 6 px DENTRO do respiro da barra. Remede no fim.
+    if (capsTimer) window.clearTimeout(capsTimer);
+    capsTimer = window.setTimeout(function () { capsTimer = null; run(); }, 260);
   }
 
   function showControls() {
