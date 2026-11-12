@@ -127,20 +127,32 @@ A reprodução abre em tela cheia ocupando toda a viewport (o `body` trava o scr
 gradiente, título limpo (nome do arquivo sem resolução/codec/hash, o nome cru fica em `title`), barra
 de progresso com trecho já baixado, tempos e botões redondos de −10 s / play / +10 s.
 
-- **HUD**: recolhe sozinho ~1,5 s depois que o vídeo começa a tocar e volta com mouse, tecla, toque ou
-  pausa; respeita `prefers-reduced-motion`.
+- **HUD**: recolhe sozinho **5 s** depois da última interação e volta com mouse, tecla, toque ou pausa.
+  O prazo vale igual com o foco num botão (controle remoto): ao recolher, o foco é solto para que o próximo
+  OK não acione um botão invisível — a primeira tecla só traz a HUD de volta. Respeita `prefers-reduced-motion`.
 - **Clique no vídeo** alterna play/pause; **←/→** busca ±10 s, **↓** entra nos controles, setas caminham
-  entre eles (retroceder, play, avançar, volume, legenda, tela cheia, fechar), **↑** solta o foco e volta a
-  buscar, Enter/Espaço alternam, **voltar do webOS (461)** e **Esc** fecham. No slider de volume as setas
-  laterais mudam 5 % e as verticais saem do controle, então o D-pad nunca fica preso nele.
+  entre eles (retroceder, play, avançar, volume, legenda, tela cheia, fechar), Enter/Espaço alternam,
+  **voltar do webOS (461)** e **Esc** fecham.
+- **A barra de progresso é um destino do D-pad**: **↑** com qualquer botão em foco move a seleção para ela,
+  que ganha uma placa escura, contorno claro, trilha mais alta e bolinha de 22 px (antes o `@media (hover:
+  none)` da TV cancelava justamente o feedback de foco — era o motivo de "não aparecer nada"). Com ela em
+  foco, ←/→ buscam, OK/Espaço alternam play, ↓ volta para os botões e ↑ abre a lista de capítulos.
+- **Saltos seguidos somam**: as setas guardam o ponto de partida da rajada (1,5 s) e o contador mostra o
+  total — quatro toques em → viram "40 s »" e movem o playhead 40 s, não quatro saltos de 10 s defasados.
+- **Legenda**: o botão só abre a lista com **OK/clique**; passar por ele com ↑/↓ não abre nada (as setas
+  andam pela HUD).
 - **Volume**: o ícone de mudo é um alto-falante com **X**; o botão de volume fica na linha e o slider abre num popover — escondido por padrão, aparece
   só ao clicar no botão por 3 s (e no hover onde existe ponteiro de verdade), com um balão mostrando a
   porcentagem escolhida. O botão **zera** o nível (slider em 0 e som mudo) e o próximo clique restaura o
-  nível anterior; se não houver anterior, entra em 20 %. No controle remoto o próprio botão é o ajuste: ←/→ mudam 5 %, OK silencia, ↑/↓ saem do
-  controle. Nível em `localStorage`, restaurado a cada abertura; mudo é estado separado e desmutar volta ao
+  nível anterior; se não houver anterior, entra em 20 %. No controle remoto o botão é **só um interruptor**:
+  OK silencia/descala e as quatro setas andam pela HUD — nada de mexer no nível sem querer ao navegar. Nível em `localStorage`, restaurado a cada abertura; mudo é estado separado e desmutar volta ao
   nível anterior.
 - **Seleção sem borda**: o item em foco na HUD cresce 8 % e triplica o fundo translúcido (medido: 77 → 114
-  de luminância média nos botões), sem anel/contorno — inclusive nas pills e nos cartões de capítulo.
+  de luminância média nos botões), sem anel/contorno — inclusive nas pills e nos cartões de capítulo. A
+  exceção é a barra de progresso, que precisa ser lida de longe e ganha a placa descrita acima.
+- **Legenda por tela**: numa TV (≥1200 px de largura ou ≥700 px de altura) o corpo sobe para
+  `clamp(24px, 3.4vh, 52px)` — 37 px em 1080p, contra 26 px antes. Em paisagem de celular (palco < 480 px) a
+  legenda fica **26 px** acima do pé em vez de 6 px, que a colava na borda.
 - **Tela cheia**: botão no topo direito só quando não é a TV. Usa a Fullscreen API onde existe e cai no
   `video.webkitEnterFullscreen()` no iPhone/iPad (onde a API de elemento não existe); o ícone segue os
   eventos do navegador, inclusive quando o iOS sai da tela cheia pelos próprios controles.

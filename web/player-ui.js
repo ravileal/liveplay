@@ -5,7 +5,7 @@
 (function () {
   'use strict';
 
-  var IDLE_MS = 1500;
+  var IDLE_MS = 5000;   // 5 s parado = HUD sai, inclusive com o foco num botao
   var HUSH_MS = 400;             // activity() stays quiet after a hiding tap
   var SEEK_STEP = 10;
   var AUTH_KEY_TRIES = 12;       // window.LP.current() may lag the open event
@@ -317,13 +317,43 @@
     }
   }
 
+  /* Salto curto com memoria: cinco toques em sequencia viram 50 s, nao cinco
+     saltos de 10 s que o hls ainda nao aplicou (cada um partia de um
+     currentTime atrasado e o total ficava menor do que o usuario pediu).
+     A base e' o tempo de quando a rajada comecou. */
+  var NUDGE_BURST_MS = 1500;
+  var seekPulseTimer = null;
+  var burst = { dir: 0, total: 0, until: 0, base: 0 };
+
+  function pulseSeek() {
+    if (!seek) return;
+    seek.classList.add('is-kbd-seek');
+    if (seekPulseTimer) window.clearTimeout(seekPulseTimer);
+    seekPulseTimer = window.setTimeout(function () {
+      seekPulseTimer = null;
+      seek.classList.remove('is-kbd-seek');
+    }, 1200);
+  }
+
   function nudge(seconds) {
     var total = duration();
-    var target = (video.currentTime || 0) + seconds;
+    var dir = seconds < 0 ? -1 : 1;
+    var now = Date.now();
+    if (burst.dir === dir && now < burst.until) {
+      burst.total += Math.abs(seconds);
+    } else {
+      burst.dir = dir;
+      burst.total = Math.abs(seconds);
+      burst.base = video.currentTime || 0;
+    }
+    burst.until = now + NUDGE_BURST_MS;
+    var target = burst.base + dir * burst.total;
     if (target < 0) target = 0;
     if (total && isFinite(total) && target > total) target = total;
     try { video.currentTime = target; } catch (e) { /* noop */ }
     renderProgress();
+    pulseSeek();
+    return dir * burst.total;
   }
 
   /* ------------------------------------------------------ subtitle dropdown */
@@ -1281,10 +1311,12 @@
       idleTimer = null;
       if (!isOpen() || dragging || menuOpen) return;
       if (video.paused || video.ended) return;
-      // A remote/D-pad user is working through the chrome: with the focus on a
-      // control the row must not vanish under them. A mouse click that leaves
-      // the focus behind is not that, so only keyboard input counts.
-      if (keyboardActive() && focusInsideChrome()) { showControls(); return; }
+      // Com o controle na mao o foco fica num botao — e mesmo assim a HUD sai
+      // depois de 5 s parada. Soltar o foco evita que o proximo OK acione um
+      // botao invisivel: a primeira tecla so' traz a HUD de volta.
+      if (focusInsideChrome()) {
+        try { document.activeElement.blur(); } catch (e) { /* noop */ }
+      }
       stage.classList.add('is-idle');
     }, IDLE_MS);
   }
@@ -1374,14 +1406,12 @@
   btnBig.addEventListener('click', function (e) { e.stopPropagation(); toggle(); });
   if (btnBack) btnBack.addEventListener('click', function (e) {
     e.stopPropagation();
-    nudge(-SEEK_STEP);
-    showSeekToast(-SEEK_STEP);
+    showSeekToast(nudge(-SEEK_STEP));
     activity();
   });
   if (btnFwd) btnFwd.addEventListener('click', function (e) {
     e.stopPropagation();
-    nudge(SEEK_STEP);
-    showSeekToast(SEEK_STEP);
+    showSeekToast(nudge(SEEK_STEP));
     activity();
   });
   if (btnClose) btnClose.addEventListener('click', function () { if (idleTimer) window.clearTimeout(idleTimer); });
@@ -1648,8 +1678,7 @@
       // fica como esta' (o segundo toque so' traz a HUD, sem dar play de novo).
       if (!dir) return;                       // middle third: reveal only
       if (late) undoSingle();
-      nudge(dir * SEEK_STEP);
-      showSeekToast(dir * SEEK_STEP);
+      showSeekToast(nudge(dir * SEEK_STEP));
       return;
     }
 
@@ -1674,8 +1703,7 @@
       var third = tapThird(x);
       if (!third) return;                     // middle third: reveal only
       if (late) undoSingle();                 // ... e desfaz o toggle do 1o toque
-      nudge(third * SEEK_STEP);
-      showSeekToast(third * SEEK_STEP);
+      showSeekToast(nudge(third * SEEK_STEP));
       return;
     }
 
@@ -1905,8 +1933,9 @@
       return;
     }
 
-    // The subtitle button opens the menu with OK / down / up.
-    if (active === subsBtn && (key === 'Enter' || key === ' ' || key === 'ArrowDown' || key === 'ArrowUp')) {
+    // A lista de legendas so' abre com OK/clique. As setas andam pela HUD como
+    // em qualquer outro botao: passar por cima dele nao abre nada.
+    if (active === subsBtn && (key === 'Enter' || key === ' ')) {
       evt.preventDefault();
       openMenu();
       return;
@@ -1924,24 +1953,13 @@
        subtitle button instead of being trapped on the level. The slider never
        takes a focus stop there. */
     if (active === btnMute) {
-      if (key === 'ArrowLeft' || key === 'ArrowRight') {
+      // No controle remoto o botao de volume e' so' um interruptor de mudo: OK
+      // cala/descala e as quatro setas andam pela HUD. Mexer no nivel exigiria
+      // um passo que o usuario nao pediu e as duas coisas no mesmo botao
+      // confundiam a navegacao.
+      if (key === 'ArrowLeft' || key === 'ArrowRight' || key === 'ArrowUp' || key === 'ArrowDown') {
         evt.preventDefault();
-        var vDelta = key === 'ArrowRight' ? VOL_STEP : -VOL_STEP;
-        var vPct = Math.round(vol * 100);
-        if ((vDelta < 0 && vPct <= 0) || (vDelta > 0 && vPct >= 100)) {
-          moveFocus(vDelta > 0 ? 1 : -1);
-        } else {
-          stepVolume(vDelta);
-          showVolTip();
-        }
-        activity();
-        return;
-      }
-      if (key === 'ArrowUp' || key === 'ArrowDown') {
-        // Vertical keys walk the row: the level lives on the lateral arrows, so
-        // this is the only way a D-pad gets from volume to the subtitle button.
-        evt.preventDefault();
-        moveFocus(key === 'ArrowDown' ? 1 : -1);
+        moveFocus((key === 'ArrowRight' || key === 'ArrowDown') ? 1 : -1);
         activity();
         return;
       }
@@ -1954,8 +1972,10 @@
       if (key === 'ArrowLeft') { evt.preventDefault(); moveFocus(-1); return; }
       if (key === 'ArrowUp') {
         evt.preventDefault();
-        if (active && active.blur) active.blur();   // arrows go back to seeking
         showControls();
+        // A seta ↑ seleciona a barra de progresso — e' o unico jeito de o
+        // usuario VER que as laterais agora mexem no tempo do filme.
+        if (seek) { try { seek.focus(); } catch (e) { /* noop */ } }
         return;
       }
       if (key === 'ArrowDown') { evt.preventDefault(); showControls(); return; }
@@ -1963,11 +1983,11 @@
     }
 
     if (key === 'ArrowLeft') {
-      evt.preventDefault(); nudge(-SEEK_STEP); activity(); return;
+      evt.preventDefault(); showSeekToast(nudge(-SEEK_STEP)); activity(); return;
     }
 
     if (key === 'ArrowRight') {
-      evt.preventDefault(); nudge(SEEK_STEP); activity(); return;
+      evt.preventDefault(); showSeekToast(nudge(SEEK_STEP)); activity(); return;
     }
 
     if (key === 'ArrowDown') {

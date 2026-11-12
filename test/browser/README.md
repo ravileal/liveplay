@@ -10,6 +10,7 @@ npm install puppeteer-core@23     # uma vez; node_modules fica no .gitignore
 node smoke.js                    # invariantes do player (15 checagens)
 node home_v1.js                  # vitrine: grade, miniatura, play, modo lista
 node home_add.js                 # colar magnet -> cartão na grade (API mockada)
+node tv_v1.js                    # controle remoto: foco na barra, HUD em 5 s, legenda na TV
 ```
 
 `smoke.js` mocka `/markers` para ter capítulos previsíveis; `home_add.js` mocka

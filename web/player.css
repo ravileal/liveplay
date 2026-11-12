@@ -1365,3 +1365,45 @@ video::-webkit-media-text-track-container {
 .pl.is-fs-mobile .pl-hint,
 .pl.is-fs-mobile .pl-actions .btn { margin-top: 6px; }
 
+
+/* --------------------------------------------------- seleção da barra (D-pad)
+   O bloco `@media (hover: none)` acima devolve a trilha para a altura de
+   repouso justamente no `:focus` — no controle remoto era esse o motivo de a
+   barra selecionada não mostrar nada. Este trecho vem depois e vale tanto para
+   o foco de teclado/controle quanto para o pulso de cada salto (.is-kbd-seek). */
+
+/* A "placa" de seleção é um box-shadow com spread: dá volume de botão
+   selecionado sem padding, sem mudar o comprimento da trilha. */
+.pl-seek:focus-visible,
+.pl-seek.is-kbd-seek {
+  border-radius: 4px;
+  box-shadow: 0 0 0 10px rgba(10, 12, 14, 0.6), 0 0 0 12px rgba(255, 255, 255, 0.55),
+              0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+@media (hover: none) {
+  .pl-seek:focus-visible .pl-seek-track,
+  .pl-seek.is-kbd-seek .pl-seek-track { height: calc(var(--pl-seek-h) + 8px); }
+
+  .pl-seek:focus-visible .pl-seek-thumb,
+  .pl-seek.is-kbd-seek .pl-seek-thumb { transform: translateY(-50%) scale(1.3); }
+}
+
+.pl-seek:focus-visible .pl-seek-track,
+.pl-seek.is-kbd-seek .pl-seek-track {
+  height: calc(var(--pl-seek-h) + 8px);
+  background: rgba(255, 255, 255, 0.38);
+  filter: brightness(1.25);
+}
+
+.pl-seek:focus-visible .pl-seek-played,
+.pl-seek.is-kbd-seek .pl-seek-played { box-shadow: 0 0 12px rgba(78, 161, 255, 0.8); }
+
+.pl-seek:focus-visible .pl-seek-thumb,
+.pl-seek.is-kbd-seek .pl-seek-thumb {
+  width: 22px;
+  height: 22px;
+  margin-left: -11px;
+  transform: translateY(-50%) scale(1);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.45), 0 2px 10px rgba(0, 0, 0, 0.6);
+}

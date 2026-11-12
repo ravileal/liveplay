@@ -1142,6 +1142,16 @@
   // numa TV 1080p. O px de cima e' o piso de quem nao tem clamp(), e a constante
   // e' o que o guarda de colisao restaura depois de encolher.
   var CAPTION_FONT = 'clamp(17px, 2.4vh, 34px)';
+  // Numa TV (1920x1080, assistida de longe) o corpo do celular some: ali a
+  // legenda ganha um degrau. Medido pela area do palco, nao pela janela.
+  var CAPTION_FONT_BIG = 'clamp(24px, 3.4vh, 52px)';
+
+  function captionFont() {
+    var h = stageProbeH();
+    var w = window.innerWidth || 0;
+    if (w >= 1200 || h >= 700) return CAPTION_FONT_BIG;
+    return CAPTION_FONT;
+  }
   var captionKey = '';       // texto já pintado, para pular quadros iguais
   var SUBS_TICK_MS = 250;    // relógio da legenda enquanto o vídeo toca
 
@@ -1184,7 +1194,7 @@
     s.wordWrap = 'break-word';
     // clamp() acompanha a altura da tela: ~20 px no celular em retrato, ~26 px
     // numa TV 1080p. O px de cima é o que sobra para quem não tem clamp().
-    s.fontSize = CAPTION_FONT;
+    s.fontSize = captionFont();
     if (!s.fontSize) s.fontSize = '20px';
     s.textShadow = '0 0 3px #000, 0 0 7px rgba(0, 0, 0, 0.85), ' +
       '2px 2px 3px #000, -2px 2px 3px #000, 2px -2px 3px #000, -2px -2px 3px #000';
@@ -1282,7 +1292,12 @@
     try {
       chromeIdle = !!(dom.player.querySelector('.pl-stage.is-idle'));
     } catch (e) { chromeIdle = false; }
-    if (chromeIdle) bottom = 6;
+    if (chromeIdle) {
+      // Paisagem no celular: 6 px deixava a legenda colada na borda (e o
+      // próprio aparelho come a última linha). Em retrato e em tela grande
+      // continua descendo até quase o pé.
+      bottom = (stageH > 0 && stageH < 480) ? 26 : 6;
+    }
 
     if (pillTop > 0 && pillLeft > 0 && stageW > 0) {
       // Largura que faz a legenda caber AO LADO da pill: metade do espaço
@@ -1311,6 +1326,7 @@
       layer.style.bottom = 'calc(env(safe-area-inset-bottom, 0px) + 96px)';
     }
     layer.style.maxWidth = maxWidth;
+    if (captionFontSaved === null) layer.style.fontSize = captionFont();
 
     // O botão central (que fica visível com o vídeo pausado) e a legenda dividem
     // a tela. A legenda já está no ponto mais baixo; se ainda assim encostar no
@@ -1337,13 +1353,13 @@
           layer.style.maxHeight = h2 > room ? room + 'px' : '';
           layer.style.overflow = h2 > room ? 'hidden' : '';
         } else if (captionFontSaved !== null) {
-          layer.style.fontSize = CAPTION_FONT;      // sem colisão: tamanho natural
+          layer.style.fontSize = captionFont();     // sem colisão: tamanho natural
           layer.style.maxHeight = '';
           layer.style.overflow = '';
           captionFontSaved = null;
         }
       } else if (captionFontSaved !== null) {
-        layer.style.fontSize = CAPTION_FONT;
+        layer.style.fontSize = captionFont();
         layer.style.maxHeight = '';
         layer.style.overflow = '';
         captionFontSaved = null;
