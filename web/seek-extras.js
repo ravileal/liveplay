@@ -199,6 +199,7 @@
     if (center && (!state.ring || !state.ring.parentNode)) buildRing();
     if (seek && (!state.preview || !state.preview.parentNode)) buildPreview();
     if (controls && (!state.pills || !state.pills.parentNode)) buildPills();
+    if (stage && (!state.peek || !state.peek.parentNode)) buildPeek();
 
     bindMedia();
     bindSeek();
@@ -404,6 +405,34 @@
 
   /* ------------------------------------------------------------- open/close */
 
+  /* O topo do painel de capítulos espiando atrás da HUD: 12 px, que é 5 % de um
+     cartão de ~240 px. É o convite para descer (↓) e abrir as sessões. */
+  function buildPeek() {
+    var box = el('div', 'seek-peek');
+    box.id = 'seek-peek';
+    box.setAttribute('aria-hidden', 'true');
+    box.hidden = true;
+    stage.appendChild(box);
+    state.peek = box;
+  }
+
+  function positionPeek() {
+    var box = state.peek;
+    if (!box) return;
+    var bar = q('.pl-bottom');
+    var h = bar && bar.offsetHeight ? bar.offsetHeight : 0;
+    box.style.bottom = Math.max(0, h - 1) + 'px';
+  }
+
+  function syncPeek() {
+    var box = state.peek;
+    if (!box) return;
+    var chapters = state.markers && state.markers.chapters ? state.markers.chapters.length : 0;
+    var show = state.open && !state.strip && chapters > 1;
+    box.hidden = !show;
+    if (show) positionPeek();
+  }
+
   function watchPlayer() {
     var player = $('player');
     if (!player) {
@@ -442,6 +471,7 @@
     ensureStyles();
     ensureNodes();
     positionPills();
+    syncPeek();
     resetSwipe();
     state.swipeCooldownUntil = 0;
     state.swipeTapUntil = 0;
@@ -645,6 +675,7 @@
     drawTicks();
     updateSkipIntro();
     updateNext();
+    syncPeek();
   }
 
   /* The same number player-ui.js fetches for the times row: handing it over
@@ -1448,6 +1479,7 @@
 
     if (state.countdownTimer) cancelCountdown();
     hidePreview();
+    if (state.peek) state.peek.hidden = true;   // a faixa aberta dispensa a dica
 
     var panel = el('div', 'seek-strip is-pre');
     panel.id = 'seek-chapters';
@@ -1658,6 +1690,7 @@
 
     clearStripThumbTimer();
     if (stage) stage.classList.remove('is-strip-open');
+    syncPeek();
     state.strip = null;
     state.stripRail = null;
     state.stripCards = null;

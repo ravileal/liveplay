@@ -590,3 +590,37 @@
   visibility: hidden;
   pointer-events: none;
 }
+
+/* Topo do painel de sessões espiando atrás da HUD: 12 px (~5 % do cartão).
+   Não recebe toque — é convite, quem abre é o ↓ (ou a roda). */
+.seek-peek {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 116px;
+  height: 12px;
+  border-radius: 12px 12px 0 0;
+  background: linear-gradient(to top,
+    rgba(10, 11, 13, 0.92) 0%,
+    rgba(16, 18, 21, 0.78) 100%);
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 -10px 24px rgba(0, 0, 0, 0.35);
+  z-index: 4;                 /* acima do .pl-bottom, abaixo da faixa aberta */
+  pointer-events: none;
+  transition: opacity 160ms ease, transform 160ms ease;
+}
+
+.seek-peek::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 4px;
+  width: 46px;
+  height: 3px;
+  margin-left: -23px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.seek-peek[hidden] { display: none; }
+.pl-stage.is-idle .seek-peek { opacity: 0; }

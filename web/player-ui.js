@@ -403,6 +403,21 @@
     return parts.join('\u0002');
   }
 
+  /* A caixa do menu rola para o item em foco: numa lista de 10 faixas o foco
+     sairia da janela depois da quarta seta. Centrado, não "nearest": o item
+     selecionado nunca fica colado na borda. */
+  function centerInMenu(item) {
+    if (!subsMenu || !item || !subsMenu.getBoundingClientRect) return;
+    try {
+      if (subsMenu.scrollHeight <= subsMenu.clientHeight + 1) return;
+      var box = subsMenu.getBoundingClientRect();
+      var it = item.getBoundingClientRect();
+      var delta = (it.top + it.height / 2) - (box.top + box.height / 2);
+      if (!delta) return;
+      subsMenu.scrollTop = subsMenu.scrollTop + delta;
+    } catch (e) { /* noop */ }
+  }
+
   function markSelection() {
     if (!subsSel) return;
     var value = activeSubsValue();
@@ -550,6 +565,7 @@
       items[i].classList.toggle('is-focus', i === index);
     }
     if (subsMenu) subsMenu.setAttribute('aria-activedescendant', items[index].id);
+    centerInMenu(items[index]);
     try { items[index].focus({ preventScroll: true }); } catch (e) {
       try { items[index].focus(); } catch (e2) { /* noop */ }
     }
@@ -1374,6 +1390,7 @@
      (pointerup, click, touchend, a stray mousemove) is ignored for a beat, or
      the chrome would come straight back and the tap would look broken. */
   var lastChromeFocus = null;   // último botão da HUD que teve o foco
+  var seekFromReveal = false;   // a barra foi alcançada DESDENDO (pill/HUD oculta)
 
   function hideControls() {
     if (idleTimer) {
@@ -2028,6 +2045,13 @@
       if (key === 'ArrowDown') {
         evt.preventDefault();
         showControls();
+        // Quem chegou à barra descendo (a partir da pill ou de uma HUD oculta)
+        // continua descendo para o play; quem subiu de um botão volta para ele.
+        if (seekFromReveal) {
+          seekFromReveal = false;
+          if (btnPlay) btnPlay.focus();
+          return;
+        }
         // Volta para o item de onde o usuário saiu; sem memória, o fim da fila.
         if (lastChromeFocus && lastChromeFocus.offsetParent !== null
             && !lastChromeFocus.disabled) {
@@ -2072,6 +2096,7 @@
       if (key === 'ArrowDown') {
         evt.preventDefault();
         showControls();
+        seekFromReveal = true;
         if (seek) { try { seek.focus(); } catch (e4) { /* noop */ } }
         return;
       }
@@ -2093,6 +2118,7 @@
         // usuario VER que as laterais agora mexem no tempo do filme. Guarda de
         // onde veio, para ↓ devolver o foco ao mesmo botão.
         lastChromeFocus = active;
+        seekFromReveal = false;
         if (seek) { try { seek.focus(); } catch (e) { /* noop */ } }
         return;
       }
@@ -2114,6 +2140,7 @@
       // De HUD oculta, ↓ desce para o topo da coluna: a pill quando ela está na
       // tela, senão a barra de progresso.
       var downPill = topPill();
+      seekFromReveal = !downPill;
       if (downPill) {
         try { downPill.focus({ preventScroll: true }); } catch (e5) {
           try { downPill.focus(); } catch (e6) { /* noop */ }

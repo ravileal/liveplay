@@ -155,6 +155,12 @@ de progresso com trecho já baixado, tempos e botões redondos de −10 s / play
 - **Clique no vídeo** alterna play/pause; **←/→** busca ±10 s, **↓** entra nos controles, setas caminham
   entre eles (retroceder, play, avançar, volume, legenda, tela cheia, fechar), Enter/Espaço alternam,
   **voltar do webOS (461)** e **Esc** fecham.
+- **Descida contínua**: quem chega à barra **descendo** (da pill ou de uma HUD oculta) desce de novo para o
+  **play/pause**; quem chegou à barra **subindo** de um botão volta para esse botão. São dois caminhos
+  diferentes de propósito: a coluna é uma escada, não um elevador.
+- **Topo das sessões espiando na HUD**: com capítulos no arquivo, os 12 px do topo do painel (≈5 % de um
+  cartão) ficam visíveis logo acima da barra, com uma alça no meio — é o convite para ↓ abrir as sessões. Some
+  com a HUD oculta e quando a faixa está aberta.
 - **A coluna do controle remoto** (de cima para baixo): **pill** de pular abertura/próximo episódio →
   **barra de progresso** → **fileira de botões**. ↑ da barra sobe para a pill; ↑ da pill (ou da barra, quando
   não há pill) **recolhe a HUD inteira**, pills incluídas; ↓ com a HUD oculta mostra tudo já com a pill
@@ -168,7 +174,8 @@ de progresso com trecho já baixado, tempos e botões redondos de −10 s / play
   total — quatro toques em → viram "40 s »" e movem o playhead 40 s, não quatro saltos de 10 s defasados.
 - **Legenda**: o botão só abre a lista com **OK/clique**; passar por ele com ↑/↓ não abre nada (as setas
   andam pela HUD). A lista abre **na faixa que está na tela** (o `app.js` é a fonte: o `<select>` pode estar
-  defasado quando a escolha foi automática) e o foco acompanha as setas.
+  defasado quando a escolha foi automática), o foco acompanha as setas e a caixa **rola para manter o item
+  centrado** — numa lista de dez faixas o foco sairia da janela na quarta seta.
 - **Pill de pular abertura / próximo episódio**: quando aparece, ela **recebe o foco** — basta um OK para
   confirmar. Vale só com a HUD na tela e sem o menu de legendas aberto.
 - **Volume**: o ícone de mudo é um alto-falante com **X**; o botão de volume fica na linha e o slider abre num popover — escondido por padrão, aparece
@@ -183,8 +190,8 @@ de progresso com trecho já baixado, tempos e botões redondos de −10 s / play
 - **Retomada por episódio**: a posição é gravada a cada 5 s, no pause e ao fechar a página
   (`tp.pos.<hash>:<índice>` + a fração em `tp.pct.…`). Ao abrir, o player volta a esse segundo; passando de
   **93 %** o episódio conta como concluído, a marca é apagada e ele reabre do começo.
-- **Barra de progresso na miniatura**: a fração assistida aparece como uma faixa fina azul acima da barra de
-  download (estilo YouTube). Some quando o episódio é concluído.
+- **Barra de progresso na miniatura**: a fração assistida é a faixa **do pé da miniatura** (5 px, largura
+  inteira), com a barra de download logo acima. Some quando o episódio é concluído.
 - **Legenda por tela**: numa TV (≥1200 px de largura ou ≥700 px de altura) o corpo sobe para
   `clamp(24px, 3.4vh, 52px)` — 37 px em 1080p, contra 26 px antes. Em paisagem de celular (palco < 480 px) a
   legenda fica **26 px** acima do pé em vez de 6 px, que a colava na borda.

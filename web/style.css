@@ -788,7 +788,7 @@ summary:focus:not(:focus-visible) {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 0;
+  bottom: 5px;                 /* logo acima da barra de visualização */
   height: 4px;
   background: rgba(0, 0, 0, 0.5);
 }
@@ -901,13 +901,13 @@ summary:focus:not(:focus-visible) {
 .view-grid .t-pct,
 .view-grid .t-meta-right { display: none; }
 
-/* Progresso de visualização (YouTube): faixa fina acima da barra de download. */
+/* Progresso de visualização (YouTube): ocupa toda a base da miniatura. */
 .t-watch {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 4px;                 /* logo acima da barra de download */
-  height: 3px;
+  bottom: 0;
+  height: 5px;
   background: rgba(0, 0, 0, 0.45);
 }
 
