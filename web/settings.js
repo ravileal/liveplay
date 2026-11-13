@@ -189,7 +189,11 @@
   function allFocusable() {
     var modal = document.getElementById('cfg-modal');
     if (!modal) return [];
-    return Array.prototype.slice.call(modal.querySelectorAll('.cfg-row, .cfg-btn'));
+    // Só o que está na tela: na TV o cabeçalho (com o X) não existe, e um
+    // elemento display:none no topo da lista engolia o foco inicial — aí as
+    // setas não selecionavam nada.
+    return Array.prototype.slice.call(modal.querySelectorAll('.cfg-row, .cfg-btn'))
+      .filter(function (n) { return n.offsetParent !== null || n.getClientRects().length > 0; });
   }
 
   function valueLabel(key) {

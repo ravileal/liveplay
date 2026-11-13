@@ -244,6 +244,20 @@ Tests: `python3 test/test_translate_http.py` — no network, no ffmpeg, no Trans
 (timing/settings/id/cue-count preservation, inline markup) and the fallback (dead service, exhausted retries,
 unusable answer → original segment), plus the explicit-translation switch and the token gate.
 
+## Deep link (embedding)
+
+`/?token=…&hash={info_hash}&index={file_index}&autoplay=1` opens the player straight on that file instead of the
+torrent shelf — the shape the stack's iframe uses. `index` alone is optional: without it the player takes the main
+video file (`VIDEO_EXT` in `web/app.js`). A torrent that is not in `/api/torrents` yet is waited on across polls
+for ~30 s (the magnet may have just been added); after that, or for an index/hash that does not exist, nothing
+opens and a single line reads `torrent não encontrado nesta sessão`. Without `hash` the page is byte-for-byte the
+standalone POC. The decision is pure and lives in `web/deeplink.js`, executed by `web/app.js`; `autoplay=1` calls
+`play()` with the source and, in an iframe with no gesture, falls back to muted playback that unmutes on the first
+tap/key.
+
+Tests: `node --test test/deeplink.test.mjs` — no network, no browser; covers the complete link, only `hash`,
+invalid index and no params, plus the 30 s window.
+
 ## Acceptance (E2E)
 
 Measured on 2026-11-07 with `docker compose up -d --build` on this host, download throttled to 500 KiB/s:

@@ -22,14 +22,19 @@
   // adicionado agora e ainda não apareceu em /api/torrents.
   var WAIT_MS = 30000;
 
-  // Espelho do VIDEO_EXT de web/app.js: o módulo não importa o app, e o teste
-  // não pode carregar o front inteiro. Mudou lá, muda aqui.
+  // Espelho de isVideoFile/VIDEO_EXT/MIN_VIDEO_BYTES de web/app.js: o módulo não
+  // importa o app, e o teste não pode carregar o front inteiro. Um "sample" de
+  // 5 MB não é o vídeo principal; mudou lá, muda aqui.
   var VIDEO_EXT = { mkv: 1, mp4: 1, avi: 1, webm: 1, ts: 1, m4v: 1 };
+  var MIN_VIDEO_BYTES = 5 * 1024 * 1024;
 
   function isVideo(file) {
-    if (!file || typeof file !== 'object') return false;
-    var ext = String(file.name || '').toLowerCase().split('.').pop();
-    return !!(ext && VIDEO_EXT[ext]);
+    if (!file || typeof file.length !== 'number' || file.length <= MIN_VIDEO_BYTES) return false;
+    var base = String(file.name || '').split(/[\\/]/).pop();
+    var dot = base.lastIndexOf('.');
+    if (dot < 0) return false;
+    var ext = base.slice(dot + 1).toLowerCase();
+    return Object.prototype.hasOwnProperty.call(VIDEO_EXT, ext);
   }
 
   function hashOf(torrent) {

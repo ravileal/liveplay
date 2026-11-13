@@ -92,6 +92,20 @@ test('só hash: abre o vídeo principal, não o sample nem a legenda', () => {
   assert.equal(v.autoplay, false);
 });
 
+test('só hash: sample de 5 MB ou menos não conta como vídeo (regra do app.js)', () => {
+  const sampleOnly = {
+    ...TORRENT,
+    files: [
+      { index: 0, name: 'sample.mkv', length: 5 * 1024 * 1024 },
+      { index: 1, name: 'legenda.srt', length: 4096 }
+    ]
+  };
+  assert.deepEqual(deeplink.decide(deeplink.target(`?hash=${HASH}`), [sampleOnly], 0),
+    { action: 'miss', reason: 'index' });
+  // Um index explícito continua valendo: quem pede, sabe o que quer.
+  assert.equal(deeplink.decide(deeplink.target(`?hash=${HASH}&index=0`), [sampleOnly], 0).action, 'open');
+});
+
 test('torrent ainda não listado: espera, e desiste só depois de ~30 s', () => {
   const t = deeplink.target(`?hash=${HASH}&index=1&autoplay=1`);
   assert.deepEqual(deeplink.decide(t, [], 0), { action: 'wait' });
