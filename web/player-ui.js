@@ -1997,6 +1997,13 @@
     // webOS back button.
     if (code === 461 || key === 'Escape') {
       evt.preventDefault();
+      /* Em página inteira aberta por link (o tracker na TV) o voltar tem de voltar para a tela de
+         origem, não fechar o player para a lista do liveplay — que ali não existe e deixa a tela
+         preta. Quem decide é web/backnav.js, via window.LPBack (app.js); sem ele, o X é o caminho. */
+      if (window.LPBack && typeof window.LPBack.fromKey === 'function') {
+        window.LPBack.fromKey();
+        return;
+      }
       btnClose.click();
       return;
     }

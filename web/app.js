@@ -135,6 +135,9 @@
     hint: '',
     notice: '',
     autoplay: true,       // false só num deep link sem autoplay=1
+    // Esta sessão de player nasceu de um link (?hash= / ?local=) — é assim que o tracker abre a
+    // página inteira. Quem escolhe um cartão na lista limpa a flag: aí fechar volta para a lista.
+    fromLink: !!(DEEP.hash || DEEP.local),
     deepDone: !DEEP.hash && !DEEP.local, // deep link já resolvido (abriu ou desistiu)
     deepAt: 0,            // primeiro /api/torrents deste load: o relógio dos 30 s
     torrents: [],         // último /api/torrents, fonte do overlay de espera
@@ -341,6 +344,7 @@
       c.root.classList.add('t-open');   // sem video: mostra a lista de arquivos
       return;
     }
+    state.fromLink = false;   // escolha na lista do liveplay: fechar volta para ela
     openPlayer(c.hash, f, String(c.title || ''));
   }
 
@@ -865,6 +869,7 @@
       playBtn.type = 'button';
       playBtn.textContent = '▶ Assistir';
       playBtn.addEventListener('click', function () {
+        state.fromLink = false;   // idem: o arquivo foi escolhido aqui, não por um link
         openPlayer(c.hash, entry.file,
           String(entry.file.name || ('arquivo ' + entry.file.index)));
       });
@@ -1410,6 +1415,20 @@
 
     if (was) emit('close', was);
   }
+
+  /* O botão voltar do controle (461) e o Esc, fora de um menu. Em página inteira aberta por link
+     (o tracker na TV) "fechar" deixaria a tela preta de uma lista que não é a de origem: o veredito
+     de web/backnav.js decide voltar para quem abriu, e só fecha quando a lista do liveplay é o que
+     está atrás. player-ui.js chama isto antes de cair no clique do X. */
+  function backFromKey() {
+    var verdict = window.LPBackNav
+      ? window.LPBackNav.run(window, { openedByLink: state.fromLink })
+      : { action: 'close' };
+    if (verdict.action === 'close') closePlayer();
+    return true;
+  }
+
+  window.LPBack = { fromKey: backFromKey };
 
   function resetSubtitleSelect() {
     stopCaptions();
@@ -2584,6 +2603,7 @@
       var file = findFile(hash, index);
       var label = name || (file && file.name) || ('arquivo ' + index);
       if (!file) file = { index: index, name: label };
+      state.fromLink = false;   // chamada da própria UI (menu/HUD), não de um link externo
       openPlayer(hash, file, String(label));
     },
     close: function () {

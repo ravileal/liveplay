@@ -305,10 +305,30 @@ comparison throws and is treated as `true`): top-level → the button is shown a
 embedded → `body.pl-embedded` and `#player-close` hidden (`display:none`, no click handler). Closing is
 the embedder's job — the tracker modal has its own close.
 
+**Back key (`461`/`Escape`) on a whole page opened by a link.** The TV of the tracker opens this player
+with `location.href`, so the remote's back key must not behave like "close": behind the player there is
+no liveplay list, only the blank page nobody asked for. The rule lives in `web/backnav.js` (pure
+`decide()` + `run()`, no DOM) and is executed by `web/app.js` as `window.LPBack.fromKey()`, which
+`web/player-ui.js` calls first in its `461`/`Escape` branch:
+
+| situação | o que o voltar faz |
+|---|---|
+| iframe (o modal do tracker) | nada — quem fecha é o modal |
+| página inteira aberta por `?hash=`/`?local=` **com** histórico | `history.back()`, isto é, a tela que abriu (a série no `/tv`) |
+| idem, sem histórico (entrada fria) | `location.replace(document.referrer)` |
+| idem, sem histórico e sem referrer | `location.replace('/tv')` — a estante, nunca o preto |
+| lista do próprio liveplay (o arquivo foi escolhido ali) | `closePlayer()`, como sempre |
+
+"Página inteira aberta por link" is a session flag: it starts `true` when the page loaded with
+`hash`/`local` in the query and becomes `false` as soon as a card or a file is opened from the
+player's own UI — that session's back means "return to the list", which is what it always meant.
+
 Tests: `node --test test/deeplink.test.mjs` — no network, no browser; covers the complete link, only `hash`,
 invalid index and no params, the 30 s window, and that `local` opens immediately (list empty, deadline
-passed) and wins over a stray `hash`. `node test/browser/local_v1.js` — real Chromium against a running
-player: top-level shows the close button with `?local=`, an iframe hides it.
+passed) and wins over a stray `hash`. `node --test test/backnav.test.mjs` — the five back-key situations
+above, including `history.back()` being called (and `closePlayer` not being reached) in the whole-page
+case. `node test/browser/local_v1.js` — real Chromium against a running player: top-level shows the close
+button with `?local=`, an iframe hides it.
 
 ## Waiting for data (torrent at 0%)
 
