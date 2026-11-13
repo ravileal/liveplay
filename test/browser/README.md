@@ -16,6 +16,7 @@ node tv_v3.js                    # retomada, barra de visualização, menu de le
 node tv_v4.js                    # coluna do controle: pill <-> barra <-> botões e HUD oculta
 node tv_v5.js                    # descida até o play, peek das sessões, barra da thumb e menu centrado
 node tv_v6.js                    # pé do painel na borda e menu de legendas acima da HUD
+node tv_v7.js                    # gaveta animada, thumbs no pé do painel e o pé voltando
 ```
 
 `smoke.js` mocka `/markers` para ter capítulos previsíveis; `home_add.js` mocka

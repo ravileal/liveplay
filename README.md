@@ -159,8 +159,11 @@ de progresso com trecho já baixado, tempos e botões redondos de −10 s / play
   **play/pause**; quem chegou à barra **subindo** de um botão volta para esse botão. São dois caminhos
   diferentes de propósito: a coluna é uma escada, não um elevador.
 - **Pé do painel de sessões na borda**: com capítulos no arquivo, os 12 px da base do painel (≈5 % de um
-  cartão) aparecem colados na **borda de baixo da tela**, dentro dos 30 px de folga da barra — é o convite
-  para ↓ abrir as sessões, sempre abaixo da fileira de botões. Some com a HUD oculta e quando a faixa abre.
+  cartão) aparecem colados na **borda de baixo da tela**, dentro dos 30 px de folga da barra. O pé é uma
+  **tira por sessão**, alinhada com os cartões da faixa e mostrando o **topo da thumb** de cada uma — a gaveta
+  entreaberta. Volta sempre que a faixa fecha. Some com a HUD oculta.
+- **A faixa é uma gaveta**: abre subindo (`translateY(100%)` → 0, 260 ms ease-out) com os cartões em cascata
+  de 34 ms, e fecha descendo em 210 ms ease-in — o nó só é removido quando a animação acaba.
 - **A coluna do controle remoto** (de cima para baixo): **pill** de pular abertura/próximo episódio →
   **barra de progresso** → **fileira de botões**. ↑ da barra sobe para a pill; ↑ da pill (ou da barra, quando
   não há pill) **recolhe a HUD inteira**, pills incluídas; ↓ com a HUD oculta mostra tudo já com a pill

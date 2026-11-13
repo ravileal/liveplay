@@ -22,7 +22,7 @@
   var SNAP_KEY_S = 2.5;          // ±10 s steps only snap when the mark is right there
   var SNAP_KEY_MS = 450;         // how long after a key/button press a seek counts as one
   var STRIP_REOPEN_MS = 400;     // wheel momentum must not reopen the strip
-  var STRIP_EXIT_MS = 140;       // matches the CSS closing transition
+  var STRIP_EXIT_MS = 210;       // matches the CSS closing transition
   var STRIP_STAGGER_MS = 34;     // per-card entrance delay...
   var STRIP_STAGGER_MAX = 7;     // ...capped at seven steps (~240 ms)
   var STRIP_THUMB_BATCH = 2;     // thumbnails started per tick
@@ -412,8 +412,34 @@
     box.id = 'seek-peek';
     box.setAttribute('aria-hidden', 'true');
     box.hidden = true;
+    var rail = el('div', 'seek-peek-rail');
+    rail.id = 'seek-peek-rail';
+    box.appendChild(rail);
     stage.appendChild(box);
     state.peek = box;
+    state.peekRail = rail;
+    state.peekKey = '';
+  }
+
+  /* Uma tira por sessão, alinhada com os cartões da faixa (mesma largura e o
+     mesmo vão): o pé do painel mostra o TOPO de cada thumb, como uma gaveta
+     entreaberta. */
+  function renderPeekCards() {
+    var rail = state.peekRail;
+    var file = state.file;
+    var markers = state.markers;
+    if (!rail || !file) return;
+    var chapters = (markers && markers.chapters) || [];
+    var key = (state.markersKey || '') + '|' + file.hash + '|' + file.index + '|' + chapters.length;
+    if (key === state.peekKey) return;
+    state.peekKey = key;
+    rail.textContent = '';
+    for (var i = 0; i < chapters.length; i++) {
+      var ch = chapters[i];
+      var card = el('div', 'seek-peek-card');
+      card.style.backgroundImage = 'url("' + thumbURL(file, ch.start + 2) + '&w=320")';
+      rail.appendChild(card);
+    }
   }
 
   function positionPeek() {
@@ -433,7 +459,10 @@
     // então "1" é o caso comum de um arquivo de duas marcações).
     var show = state.open && !state.strip && chapters >= 1;
     box.hidden = !show;
-    if (show) positionPeek();
+    if (show) {
+      renderPeekCards();
+      positionPeek();
+    }
   }
 
   function watchPlayer() {
@@ -1693,13 +1722,13 @@
 
     clearStripThumbTimer();
     if (stage) stage.classList.remove('is-strip-open');
-    syncPeek();
     state.strip = null;
     state.stripRail = null;
     state.stripCards = null;
     state.stripIndex = -1;
     state.stripOpener = null;
     state.stripClosedAt = Date.now();
+    syncPeek();          // o pé do painel volta assim que a faixa sai
 
     // Teardown (player closed, file switched) must not leave a timer behind.
     if (!panel || instant) {
