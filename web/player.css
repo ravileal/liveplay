@@ -301,6 +301,41 @@ video::-webkit-media-text-track-container {
   transform: translate(0, -50%) scale(1);
 }
 
+/* ------------------------------------------------- "aguardando dados" overlay */
+
+/* No começo de um torrent o <video> fica parado em zero: este cartaz diz que o
+   download está trabalhando e quanto já veio (texto montado por waiting.js).
+   Mora acima dos scrims e abaixo do toast de gesto, no centro do quadro — o
+   mesmo lugar do glyph de play, que sai de cena enquanto ele está na tela. */
+.pl-waiting {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 5;
+  transform: translate(-50%, -50%);
+  max-width: 86%;
+  padding: 12px 20px;
+  border-radius: 12px;
+  background: rgba(10, 12, 14, 0.8);
+  box-shadow:
+    0 14px 40px rgba(0, 0, 0, 0.55),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0.01em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.pl-waiting[hidden] { display: none; }
+
+/* Os dois dividem o centro do quadro: um em cima do outro só parecia bug. */
+.pl.is-waiting .pl-big-play { opacity: 0; pointer-events: none; }
+
 /* ---------------------------------------------------------------- bottom bar */
 
 .pl-bottom {

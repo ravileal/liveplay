@@ -710,6 +710,44 @@ class Handler(BaseHTTPRequestHandler):
         self._json(503, {"error": "segment not ready", "retryAfter": retry_after},
                    extra_headers={"Retry-After": str(retry_after)})
 
+    def _waiting_for_data(self, hash_str: str):
+        """503 + Retry-After: the playlist needs the first piece, still missing.
+
+        Same retry hint as a missing fragment — hls.js only reads the status and
+        ``Retry-After`` — but the body carries the torrent's own numbers, so the
+        UI can say *why* the picture is frozen instead of leaving a black
+        rectangle counting nothing. Best effort: a failing RPC never changes the
+        status code, it only leaves the numbers at zero.
+        """
+        percent = 0.0
+        peers = 0
+        if RPC is not None:
+            try:
+                torrent = RPC.torrent(hash_str) or {}
+            except (KeyError, TransmissionError):
+                torrent = {}
+            try:
+                percent = float(torrent.get("percentDone") or 0)
+            except (TypeError, ValueError):
+                percent = 0.0
+            if not math.isfinite(percent):
+                percent = 0.0
+            percent = min(1.0, max(0.0, percent))
+            try:
+                peers = int(torrent.get("peersConnected") or 0)
+            except (TypeError, ValueError):
+                peers = 0
+            peers = max(0, peers)
+        try:
+            retry_after = int(SEGMENT_RETRY_AFTER)
+        except (TypeError, ValueError):
+            retry_after = 2
+        self._json(503,
+                   {"error": "waiting_for_data",
+                    "percentDone": round(percent, 6),
+                    "peers": peers},
+                   extra_headers={"Retry-After": str(retry_after)})
+
     def _hls(self, hash_str: str, index: int, name: str):
         assert ENGINE is not None
         if (not name or "/" in name or "\\" in name
@@ -765,6 +803,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(404, {"error": "file not found"})
                 except TransmissionError:
                     pass        # a flaky RPC is not proof the file is gone
+            # The video EVENT playlist exists only after the first piece is on
+            # disk: this is the "torrent at 0%" case the UI has to explain.
+            if name == "index.m3u8":
+                return self._waiting_for_data(hash_str)
             return self._segment_not_ready()
         except IndexError:
             return self._json(404, {"error": "file not found"})

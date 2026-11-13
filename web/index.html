@@ -62,6 +62,12 @@
       <div class="pl-scrim pl-scrim-top"></div>
       <div class="pl-scrim pl-scrim-bottom"></div>
 
+      <!-- Sem peças ainda o <video> fica parado em zero: este aviso diz que o
+           torrent está trabalhando e quanto falta, para não parecer travamento.
+           Texto montado por web/waiting.js, nunca captura o toque. -->
+      <div id="pl-waiting" class="pl-waiting" role="status" aria-live="polite"
+           aria-atomic="true" hidden></div>
+
       <!-- Gesture feedback (double-tap seek, -10/+10 buttons): one node, reused,
            never in the pointer's way. -->
       <div id="seek-toast" class="pl-toast" role="status" aria-live="polite" aria-atomic="true"></div>
@@ -180,6 +186,7 @@
 <script src="/static/hls.min.js"></script>
 <script src="/static/player-ui.js"></script>
 <script src="/static/deeplink.js"></script>
+<script src="/static/waiting.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/seek-extras.js"></script>
 <script src="/static/tv.js"></script>

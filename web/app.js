@@ -53,7 +53,15 @@
     ? window.LPDeepLink.target(window.location.search)
     : { hash: '', index: null, autoplay: false, badIndex: false };
 
+  /* Overlay "Aguardando dados…": o texto vem de web/waiting.js (testado com
+     node, sem DOM). Aqui só entregamos o estado do torrent e pintamos a string. */
+  var WAITING = (window.LPWaiting && typeof window.LPWaiting.waitingLabel === 'function')
+    ? window.LPWaiting : null;
+  var WAIT_MS = (WAITING && typeof WAITING.WAIT_MS === 'number' && WAITING.WAIT_MS > 0)
+    ? WAITING.WAIT_MS : 4000;
+
   var POLL_MS = 1500;          // /api/torrents
+  var WAIT_TICK_MS = 1000;     // relógio do overlay de espera
   var PIECES_MS = 3000;        // /api/torrents/<hash>/pieces
   var RETRY_MS = 2000;         // hls.js retry
   var MAX_RETRIES = 60;
@@ -62,8 +70,8 @@
   var CELLS_SMALL = 10;        // piece map cells on phones
   var CELLS_WIDE = 20;         // piece map cells from 560px on
   var WIDE_MQ = '(min-width: 560px)';
-  // Torrent-side status, shown on the card only: the player keeps #player-hint
-  // for fatal errors, otherwise the text would cover the video.
+  // Torrent-side status, shown on the card. The player has its own overlay for
+  // "waiting for data" (see tickWaiting) and keeps #player-hint for fatal errors.
   var BUFFERING = 'aguardando dados do torrent…';
   // Miniatura do cartao: um quadro extraido do proprio arquivo. Tres tentativas
   // cobrem o caso de o trecho pedido ainda nao ter chegado; o resultado fica em
@@ -94,6 +102,7 @@
     playerClose: $('player-close'),
     video: $('video'),
     hint: $('player-hint'),
+    waiting: $('pl-waiting'),
     subsSelect: $('subs-select'),
     retry: $('player-retry')
   };
@@ -127,7 +136,12 @@
     notice: '',
     autoplay: true,       // false só num deep link sem autoplay=1
     deepDone: !DEEP.hash, // deep link já resolvido (abriu ou desistiu)
-    deepAt: 0             // primeiro /api/torrents deste load: o relógio dos 30 s
+    deepAt: 0,            // primeiro /api/torrents deste load: o relógio dos 30 s
+    torrents: [],         // último /api/torrents, fonte do overlay de espera
+    waitTimer: null,      // relógio de 1 s do overlay (só com player aberto)
+    waitPos: 0,           // último currentTime visto com progresso
+    waitAt: 0,            // desde quando a posição não anda
+    waiting: false        // overlay "Aguardando dados…" visível
   };
 
   var cards = {};     // hash -> card refs
@@ -370,7 +384,11 @@
       })
       .then(function (data) {
         var list = data && Array.isArray(data.torrents) ? data.torrents : [];
+        // O overlay "Aguardando dados…" lê daqui: é o mesmo retrato que os
+        // cartões já recebem, sem uma requisição extra para o player.
+        state.torrents = list;
         renderTorrents(list);
+        repaintWaiting();
         setOffline(false);
         resolveDeepLink(list);
       })
@@ -990,8 +1008,9 @@
   /* ------------------------------------------------------------- player */
 
   /* #player-hint carries fatal playback errors only ("HLS não é suportado…",
-     "erro ao carregar o stream", "tente de novo"). Anything about the torrent
-     still fetching data belongs to the card, otherwise it sits over the video. */
+     "erro ao carregar o stream", "tente de novo"). A torrent still fetching data
+     is not an error: that one rides the #pl-waiting overlay, which shows the
+     progress and goes away on its own (see tickWaiting). */
   function renderHint() {
     var msg = state.hint || state.notice || '';
     dom.hint.textContent = msg;
@@ -1001,6 +1020,114 @@
   function setHint(msg) { state.hint = msg || ''; renderHint(); }
   function setNotice(msg) { state.notice = msg || ''; renderHint(); }
   function clearHint() { state.hint = ''; renderHint(); }
+
+  /* ---------------------------------------------- overlay "aguardando dados" */
+
+  /* O vídeo parado em zero sem uma palavra parece travamento — e no começo de
+     um torrent é exatamente isso: 0% baixado, 26 peers e nenhuma peça para o
+     ffmpeg. O relógio é o próprio currentTime: `waiting`, `stalled` e um quadro
+     simplesmente congelado caem no mesmo caso (4 s sem a posição andar). O texto
+     é montado por web/waiting.js; aqui só escolhemos quando mostrar. */
+
+  function torrentEntry(hash) {
+    var list = state.torrents || [];
+    var want = String(hash || '').toLowerCase();
+    if (!want) return null;
+    for (var i = 0; i < list.length; i++) {
+      var t = list[i] || {};
+      var h = String(t.hash || t.hashString || '').toLowerCase();
+      if (h === want) return t;
+    }
+    return null;
+  }
+
+  /* O /api/torrents chama de `peersConnected`; o rótulo (waiting.js) espera
+     `peers`, como o /hls 503. Sem o torrent na lista o aviso sai sem número. */
+  function waitingText() {
+    if (!WAITING) return 'Aguardando dados…';
+    var t = torrentEntry(state.open && state.open.hash);
+    return WAITING.waitingLabel({
+      percentDone: t ? t.percentDone : null,
+      peers: t ? (t.peersConnected !== undefined ? t.peersConnected : t.peers) : 0,
+      status: t ? t.status : undefined
+    });
+  }
+
+  function repaintWaiting() {
+    if (!state.waiting || !dom.waiting) return;
+    dom.waiting.textContent = waitingText();
+  }
+
+  function showWaiting() {
+    if (!state.open || !dom.waiting) return;
+    state.waiting = true;
+    dom.waiting.textContent = waitingText();
+    dom.waiting.hidden = false;
+    if (dom.player) dom.player.classList.add('is-waiting');
+  }
+
+  function hideWaiting() {
+    // Chamado a cada segundo pelo relógio: sai cedo quando nada mudou, para não
+    // escrever no DOM à toa.
+    if (!state.waiting && (!dom.waiting || dom.waiting.hidden)) return;
+    state.waiting = false;
+    if (dom.waiting) {
+      dom.waiting.hidden = true;
+      dom.waiting.textContent = '';
+    }
+    if (dom.player) dom.player.classList.remove('is-waiting');
+  }
+
+  /* Zera o relógio: abrir, buscar, trocar de faixa ou voltar a tocar dão outros
+     4 s antes do aviso. */
+  function resetWaitingClock() {
+    var pos = 0;
+    try { pos = Number(dom.video.currentTime) || 0; } catch (e) { pos = 0; }
+    state.waitPos = pos;
+    state.waitAt = Date.now();
+    hideWaiting();
+  }
+
+  /* Uma leitura por segundo: andou = tem dado, o aviso some; parado com
+     `paused == false` por mais de WAIT_MS = esperando peça, o aviso aparece.
+     Pausa manual e fim do vídeo nunca mostram overlay. */
+  function tickWaiting() {
+    if (!state.open) { hideWaiting(); return; }
+    var video = dom.video;
+    var now = Date.now();
+    var pos = 0;
+    try { pos = Number(video.currentTime) || 0; } catch (e) { pos = 0; }
+
+    if (video.paused || video.ended) {
+      state.waitPos = pos;
+      state.waitAt = now;
+      hideWaiting();
+      return;
+    }
+    if (pos > state.waitPos + 0.05) {
+      state.waitPos = pos;
+      state.waitAt = now;
+      hideWaiting();
+      return;
+    }
+    if (!state.waitAt) state.waitAt = now;
+    if (now - state.waitAt >= WAIT_MS) showWaiting();
+    else hideWaiting();
+  }
+
+  function startWaitingClock() {
+    if (state.waitTimer) return;
+    resetWaitingClock();
+    state.waitTimer = window.setInterval(tickWaiting, WAIT_TICK_MS);
+  }
+
+  function stopWaitingClock() {
+    if (state.waitTimer) window.clearInterval(state.waitTimer);
+    state.waitTimer = null;
+    state.waitAt = 0;
+    state.waitPos = 0;
+    hideWaiting();
+  }
 
   function destroyHls() {
     if (state.hls) {
@@ -1171,6 +1298,10 @@
     // The player has its own download ring: the cards stop asking for pieces.
     stopPieces();
 
+    // O overlay "Aguardando dados…" conta a partir daqui: um torrent que ainda
+    // não entregou a primeira peça deixa o vídeo em zero.
+    startWaitingClock();
+
     emit('open', currentFile());
 
     loadPlayer();
@@ -1184,6 +1315,7 @@
     state.open = null;
     clearRetryTimer();
     destroyHls();
+    stopWaitingClock();
     clearHint();
     state.notice = '';
     state.hint = '';
@@ -2011,8 +2143,8 @@
     }
 
     // No hint here: a retry while the torrent still feeds the stream is normal.
-    // The card already says "aguardando dados do torrent…", the player stays
-    // clean so the message never sits over the video.
+    // The #pl-waiting overlay already says "Aguardando dados… X%" over the
+    // picture, so #player-hint stays free for fatal errors.
     state.retries++;
 
     // Remember where the viewer was: the rebuilt player must not rewind.
@@ -2274,6 +2406,15 @@
 
     dom.video.addEventListener('playing', onPlayable);
     dom.video.addEventListener('canplay', onPlayable);
+
+    // Relógio do overlay de espera: `waiting`/`stalled` só adiantam a leitura de
+    // 1 s (o `stalled` do Chrome chega depois de ~3 s parado, tarde demais), e
+    // `playing`/`seeking`/troca de mídia devolvem os 4 s inteiros.
+    dom.video.addEventListener('waiting', tickWaiting);
+    dom.video.addEventListener('stalled', tickWaiting);
+    dom.video.addEventListener('playing', resetWaitingClock);
+    dom.video.addEventListener('seeking', resetWaitingClock);
+    dom.video.addEventListener('loadedmetadata', resetWaitingClock);
     dom.video.addEventListener('error', function () {
       if (!state.open || !state.fallback) return;
       var err = dom.video.error;

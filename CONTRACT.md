@@ -32,9 +32,13 @@ torrent-play-poc/
   web/
     index.html
     app.js
+    deeplink.js        # deep link decision (pure, node-tested)
+    waiting.js         # "Aguardando dados…" label (pure, node-tested)
     style.css
   test/
     smoke.sh
+    test_waiting.mjs   # node: waitingLabel
+    test_waiting_503.py # pytest: the /hls 503 body the overlay reads
 ```
 
 ## Services
@@ -133,7 +137,7 @@ Rules:
 | GET | `/api/torrents/{hash}/{index}/subtitle-info` | `{"tracks":[{"index":2,"lang":"en","title":"English","text":true}],"ptbr":false,"source":"embedded"\|"none"}` — the segmenter's own probe; no text track → `"tracks":[],"ptbr":false,"source":"none"` |
 | POST | `/api/torrents/{hash}/{index}/translate` | switches live pt-BR translation on for that pair, idempotent → `{"enabled":true,"playlist":"index_vtt_pt.m3u8"}`; 404 unknown torrent/file, 409 `{"error":"no_text_track"}` (or `translator_unavailable`), 503 while the probe has not succeeded |
 | GET | `/stream/{hash}/{index}` | raw bytes; honours `Range` (`bytes=a-b`, `bytes=a-`) → 206 + `Content-Range`, else 200; `Content-Length` = full file length; blocks until bytes exist |
-| GET | `/hls/{hash}/{index}/index.m3u8` | playlist (`application/vnd.apple.mpegurl`, `Cache-Control: no-store`), starts ffmpeg |
+| GET | `/hls/{hash}/{index}/index.m3u8` | playlist (`application/vnd.apple.mpegurl`, `Cache-Control: no-store`), starts ffmpeg; while the first piece is missing it answers **503** + `Retry-After: 2` with `{"error":"waiting_for_data","percentDone":<float 0..1>,"peers":<int>}` (`application/json`) |
 | GET | `/hls/{hash}/{index}/master.m3u8` | synthetic HLS master playlist declaring the subtitle group (`application/vnd.apple.mpegurl`, `Cache-Control: no-store`), starts ffmpeg |
 | GET | `/hls/{hash}/{index}/index_vtt.m3u8` | source subtitle playlist built from the segmenter's csv list (`vtt00000.vtt`…), `application/vnd.apple.mpegurl`, `Cache-Control: no-store`; a legal empty EVENT playlist (never 404) while the first segment is missing |
 | GET | `/hls/{hash}/{index}/index_vtt_pt.m3u8` | the same playlist with `vttNNNNN.pt.vtt` URIs, served only while translation is active; also a legal empty EVENT playlist before the first segment |
@@ -158,7 +162,8 @@ Single page, no build step, no framework. hls.js from `https://cdn.jsdelivr.net/
   on HLS error `NETWORK`/404 keep retrying every 2 s; hls.js is created with `startPosition: 0` so playback
   always begins at 0 even when the event playlist is already long, and a retry after a fatal error resumes at
   the position the viewer had (a subtitle rendition failure is never fatal and never rebuilds the player);
-  show a “buffering” line while segments are not ready.
+  while the picture is not advancing a centred overlay reads `Aguardando dados… 12,3% · 26 peers` (see
+  “Waiting for data” below).
 - buffer map: 200 cells from `/api/torrents/{hash}/pieces`, refreshed every 2 s, green = downloaded.
 - PT-BR labels, dark UI, readable on mobile.
 
@@ -257,6 +262,33 @@ tap/key.
 
 Tests: `node --test test/deeplink.test.mjs` — no network, no browser; covers the complete link, only `hash`,
 invalid index and no params, plus the 30 s window.
+
+## Waiting for data (torrent at 0%)
+
+A torrent that has just been added has no piece on disk, so ffmpeg cannot write the video EVENT playlist and
+`/hls/{hash}/{index}/index.m3u8` cannot be served. Before this, the answer was a bare 503 and the `<video>` sat
+at zero with no message at all — indistinguishable from a frozen player.
+
+- **Server** (`_waiting_for_data` in `app/main.py`): the same 503 + `Retry-After: 2` as a missing fragment
+  (hls.js only reads the status and that header), but the body is
+  `{"error":"waiting_for_data","percentDone":0.123,"peers":26}` — a float 0..1 exactly as the RPC reports it
+  (clamped, rounded to 6 decimals) and the connected peer count. Only `index.m3u8` gets this body; segments keep
+  `{"error":"segment not ready"}` and an unknown file index is still 404. A failing or absent RPC never changes
+  the status code: the numbers fall back to `0.0` / `0`.
+- **UI** (`#pl-waiting` inside `.pl-stage`, `web/app.js`): the overlay shows when the picture is not advancing —
+  `paused == false`, not `ended`, and `video.currentTime` has not moved by more than 0.05 s for **4 s**
+  (`WAIT_MS` in `web/waiting.js`). `waiting`/`stalled` only trigger an immediate reading; the 1 s clock decides.
+  It disappears on the first `playing`/progress, on a seek, on pause, on `ended` and on close. Text comes from
+  `waitingLabel({percentDone, peers, status})` in `web/waiting.js` (pure, no DOM): one decimal with a pt-BR comma
+  (`Aguardando dados… 0,0%`, `Aguardando dados… 99,4% · 3 peers`, `· 1 peer` in the singular) and
+  `Download parado` when the torrent status is 0. No `alert`, no extra polling: the numbers are read from the
+  `state.torrents` snapshot the page already gets every 1.5 s from `/api/torrents`; a torrent missing from that
+  snapshot yields the label without a percentage. #player-hint stays reserved for fatal playback errors.
+
+Tests, both offline: `node test/test_waiting.mjs` covers the label (0%, almost done with peers, stopped, absent
+state, clamping, the 4 s constant); `pytest test/test_waiting_503.py` drives `Handler._hls` with a stub engine and
+a stub Transmission (no socket, no daemon) and pins the 503 body, `Content-Type`, `Retry-After`, the flaky-RPC
+fallback, and that a missing segment still answers the old body.
 
 ## Acceptance (E2E)
 
