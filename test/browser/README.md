@@ -15,6 +15,7 @@ node tv_v2.js                    # estante (?tv=1) e modo Controle opcional nas 
 node tv_v3.js                    # retomada, barra de visualização, menu de legenda e foco das pills
 node tv_v4.js                    # coluna do controle: pill <-> barra <-> botões e HUD oculta
 node tv_v5.js                    # descida até o play, peek das sessões, barra da thumb e menu centrado
+node tv_v6.js                    # pé do painel na borda e menu de legendas acima da HUD
 ```
 
 `smoke.js` mocka `/markers` para ter capítulos previsíveis; `home_add.js` mocka

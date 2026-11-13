@@ -158,9 +158,9 @@ de progresso com trecho já baixado, tempos e botões redondos de −10 s / play
 - **Descida contínua**: quem chega à barra **descendo** (da pill ou de uma HUD oculta) desce de novo para o
   **play/pause**; quem chegou à barra **subindo** de um botão volta para esse botão. São dois caminhos
   diferentes de propósito: a coluna é uma escada, não um elevador.
-- **Topo das sessões espiando na HUD**: com capítulos no arquivo, os 12 px do topo do painel (≈5 % de um
-  cartão) ficam visíveis logo acima da barra, com uma alça no meio — é o convite para ↓ abrir as sessões. Some
-  com a HUD oculta e quando a faixa está aberta.
+- **Pé do painel de sessões na borda**: com capítulos no arquivo, os 12 px da base do painel (≈5 % de um
+  cartão) aparecem colados na **borda de baixo da tela**, dentro dos 30 px de folga da barra — é o convite
+  para ↓ abrir as sessões, sempre abaixo da fileira de botões. Some com a HUD oculta e quando a faixa abre.
 - **A coluna do controle remoto** (de cima para baixo): **pill** de pular abertura/próximo episódio →
   **barra de progresso** → **fileira de botões**. ↑ da barra sobe para a pill; ↑ da pill (ou da barra, quando
   não há pill) **recolhe a HUD inteira**, pills incluídas; ↓ com a HUD oculta mostra tudo já com a pill
@@ -172,6 +172,8 @@ de progresso com trecho já baixado, tempos e botões redondos de −10 s / play
   foco, ←/→ buscam, OK/Espaço alternam play, ↓ volta para os botões e ↑ abre a lista de capítulos.
 - **Saltos seguidos somam**: as setas guardam o ponto de partida da rajada (1,5 s) e o contador mostra o
   total — quatro toques em → viram "40 s »" e movem o playhead 40 s, não quatro saltos de 10 s defasados.
+- **O menu de legendas pinta acima de tudo**: ao abrir, a barra inteira sobe para `z-index: 30` (as pills de
+  pular abertura vivem em outro contexto de empilhamento, em `6`) — a lista nunca fica atrás de um botão.
 - **Legenda**: o botão só abre a lista com **OK/clique**; passar por ele com ↑/↓ não abre nada (as setas
   andam pela HUD). A lista abre **na faixa que está na tela** (o `app.js` é a fonte: o `<select>` pode estar
   defasado quando a escolha foi automática), o foco acompanha as setas e a caixa **rola para manter o item

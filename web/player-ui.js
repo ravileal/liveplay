@@ -577,6 +577,9 @@
     subsMenu.hidden = false;
     subsBtn.setAttribute('aria-expanded', 'true');
     if (subsWrap) subsWrap.classList.add('is-open');
+    // O menu precisa pintar acima de qualquer coisa da HUD — inclusive das pills
+    // de pular abertura/próximo, que vivem em outro contexto de empilhamento.
+    if (root) root.classList.add('is-menu-open');
     showControls();
     highlight(selectedIndex());
   }
@@ -587,6 +590,7 @@
     if (subsMenu) subsMenu.hidden = true;
     if (subsBtn) subsBtn.setAttribute('aria-expanded', 'false');
     if (subsWrap) subsWrap.classList.remove('is-open');
+    if (root) root.classList.remove('is-menu-open');
     if (focusButton && subsBtn) {
       try { subsBtn.focus(); } catch (e) { /* noop */ }
     }

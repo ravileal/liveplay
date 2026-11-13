@@ -419,16 +419,19 @@
   function positionPeek() {
     var box = state.peek;
     if (!box) return;
-    var bar = q('.pl-bottom');
-    var h = bar && bar.offsetHeight ? bar.offsetHeight : 0;
-    box.style.bottom = Math.max(0, h - 1) + 'px';
+    // Colado na borda de baixo da tela: é o PÉ do painel de sessões aparecendo,
+    // não uma faixa solta em cima do slider. A barra tem 30 px de padding no pé,
+    // então o peek ocupa esse vazio sem cobrir botão nenhum.
+    box.style.bottom = '0px';
   }
 
   function syncPeek() {
     var box = state.peek;
     if (!box) return;
     var chapters = state.markers && state.markers.chapters ? state.markers.chapters.length : 0;
-    var show = state.open && !state.strip && chapters > 1;
+    // Uma sessão só já justifica a faixa (o sanitize derruba o capítulo 0:00,
+    // então "1" é o caso comum de um arquivo de duas marcações).
+    var show = state.open && !state.strip && chapters >= 1;
     box.hidden = !show;
     if (show) positionPeek();
   }

@@ -48,13 +48,14 @@ const CH = [{ start: 0, end: 90, title: 'Abertura' }, { start: 600, end: 1200, t
   await sleep(700);
   const peek = await p.evaluate(() => {
     const pk = document.getElementById('seek-peek');
-    const bar = document.querySelector('.pl-bottom');
+    const st = document.getElementById('pl-stage');
     if (!pk) return { missing: true };
-    const pr = pk.getBoundingClientRect(), br = bar.getBoundingClientRect();
-    return { hidden: pk.hidden, h: Math.round(pr.height), gapToBarTop: Math.round(pr.bottom - br.top),
+    const pr = pk.getBoundingClientRect(), sr = st.getBoundingClientRect();
+    return { hidden: pk.hidden, h: Math.round(pr.height), gapBottom: Math.round(sr.bottom - pr.bottom),
       visible: getComputedStyle(pk).opacity };
   });
-  check('topo do card de sessões espia na HUD (12 px)', peek.hidden === false && peek.h === 12 && Math.abs(peek.gapToBarTop) <= 2, peek);
+  check('pé do painel de sessões na borda de baixo (12 px)',
+    peek.hidden === false && peek.h === 12 && Math.abs(peek.gapBottom) <= 1, peek);
   await p.evaluate(() => window.LPChrome.hide());
   await sleep(500);
   const peekIdle = await p.evaluate(() => getComputedStyle(document.getElementById('seek-peek')).opacity);

@@ -323,6 +323,11 @@ video::-webkit-media-text-track-container {
 /* idle: controls fade out while the video plays */
 .pl-stage.is-idle .pl-top { opacity: 0; transform: translateY(-8px); }
 .pl-stage.is-idle .pl-bottom { opacity: 0; transform: translateY(8px); }
+
+/* Com o menu de legendas aberto a barra inteira sobe de camada: o menu é filho
+   dela, e as pills (.seek-pills, z-index 6) moram em outro contexto — sem isto
+   elas pintariam por cima da lista. */
+.pl.is-menu-open .pl-bottom { z-index: 30; }
 .pl-stage.is-idle .pl-scrim { opacity: 0; }
 .pl-stage.is-idle { cursor: none; opacity: 1; }
 .pl-stage.is-idle .pl-top,
