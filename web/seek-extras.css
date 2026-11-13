@@ -599,8 +599,13 @@
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 116px;
-  height: 12px;
+  bottom: 0;
+  /* 20 px de respiro (16 do painel + 4 do trilho) + 12 px de thumb: o pé é uma
+     fatia fiel do topo do painel. */
+  height: 32px;
+  box-sizing: border-box;
+  padding-top: 20px;
+  overflow: hidden;
   border-radius: 12px 12px 0 0;
   background: linear-gradient(to top,
     rgba(10, 11, 13, 0.92) 0%,
@@ -612,19 +617,18 @@
   transition: opacity 160ms ease, transform 160ms ease;
 }
 
-/* A alça saiu: agora o que se vê são os topos das thumbs. */
-
-.seek-peek {
-  overflow: hidden;
-  padding-top: 2px;
-}
-
 .seek-peek-rail {
   display: flex;
   gap: 16px;
-  padding: 0 44px;
+  /* 44 px do painel + 2 px do trilho: a mesma caixa que a faixa aberta usa, para
+     a thumb não pular 2 px ao abrir. */
+  padding: 0 46px;
   height: 100%;
   align-items: stretch;
+  /* Mesma regra da faixa aberta: centrado quando cabe, encostado à esquerda
+     quando não cabe. Antes ficava sempre à esquerda e as thumbs "pulavam" de
+     lugar ao abrir o painel. */
+  justify-content: safe center;
 }
 
 /* Cada tira = topo da thumb do cartão correspondente da faixa. */

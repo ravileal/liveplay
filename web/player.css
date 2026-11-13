@@ -768,8 +768,10 @@ video::-webkit-media-text-track-container {
    keep the bar on screen for the rest of the film. */
 .pl-vol-pop {
   position: absolute;
-  left: 50%;
-  bottom: calc(100% + 10px);
+  /* À direita do botão, centrado na altura dele: o slider cresce para o lado
+     onde há espaço, em vez de subir por cima da barra. */
+  left: calc(100% + 10px);
+  bottom: 50%;
   z-index: 3;
   display: flex;
   align-items: center;
@@ -782,7 +784,7 @@ video::-webkit-media-text-track-container {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transform: translate(-50%, 6px);
+  transform: translateY(50%) translateX(-6px);
   transition:
     opacity 140ms ease,
     transform 140ms ease,
@@ -794,7 +796,7 @@ video::-webkit-media-text-track-container {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
-  transform: translate(-50%, 0);
+  transform: translateY(50%) translateX(0);
   transition:
     opacity 140ms ease,
     transform 140ms ease,
@@ -809,7 +811,7 @@ video::-webkit-media-text-track-container {
     opacity: 1;
     visibility: visible;
     pointer-events: auto;
-    transform: translate(-50%, 0);
+    transform: translateY(50%) translateX(0);
     transition:
       opacity 140ms ease,
       transform 140ms ease,

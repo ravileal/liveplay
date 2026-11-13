@@ -176,8 +176,9 @@ de progresso com trecho já baixado, tempos e botões redondos de −10 s / play
   diferentes de propósito: a coluna é uma escada, não um elevador.
 - **Pé do painel de sessões na borda**: com capítulos no arquivo, os 12 px da base do painel (≈5 % de um
   cartão) aparecem colados na **borda de baixo da tela**, dentro dos 30 px de folga da barra. O pé é uma
-  **tira por sessão**, alinhada com os cartões da faixa e mostrando o **topo da thumb** de cada uma — a gaveta
-  entreaberta. Volta sempre que a faixa fecha. Some com a HUD oculta.
+  **tira por sessão**, alinhada com os cartões da faixa (mesma caixa, centrada quando cabe) e mostrando o
+  **topo da thumb** de cada uma, com o mesmo respiro de 20 px que o painel aberto deixa acima da thumb — a
+  gaveta entreaberta. Volta sempre que a faixa fecha. Some com a HUD oculta.
 - **A faixa é uma gaveta**: abre subindo (`translateY(100%)` → 0, 260 ms ease-out) com os cartões em cascata
   de 34 ms, e fecha descendo em 210 ms ease-in — o nó só é removido quando a animação acaba.
 - **A coluna do controle remoto** (de cima para baixo): **pill** de pular abertura/próximo episódio →
@@ -199,7 +200,8 @@ de progresso com trecho já baixado, tempos e botões redondos de −10 s / play
   centrado** — numa lista de dez faixas o foco sairia da janela na quarta seta.
 - **Pill de pular abertura / próximo episódio**: quando aparece, ela **recebe o foco** — basta um OK para
   confirmar. Vale só com a HUD na tela e sem o menu de legendas aberto.
-- **Volume**: o ícone de mudo é um alto-falante com **X**; o botão de volume fica na linha e o slider abre num popover — escondido por padrão, aparece
+- **Volume**: o ícone de mudo é um alto-falante com **X**; o botão de volume fica na linha e o slider abre num
+  popover **à direita do botão**, centrado na altura dele — escondido por padrão, aparece
   só ao clicar no botão por 3 s (e no hover onde existe ponteiro de verdade), com um balão mostrando a
   porcentagem escolhida. O botão **zera** o nível (slider em 0 e som mudo) e o próximo clique restaura o
   nível anterior; se não houver anterior, entra em 20 %. No controle remoto o botão é **só um interruptor**:

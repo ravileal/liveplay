@@ -83,7 +83,7 @@ const CH = [{ start: 0, end: 90, title: 'Abertura' }, { start: 300, end: 900, ti
       cards: pk.querySelectorAll('.seek-peek-card').length };
   });
   check('o pé volta depois de abrir e fechar a faixa',
-    back.hidden === false && back.h === 12 && Math.abs(back.gapBottom) <= 1 && back.cards === 3, back);
+    back.hidden === false && back.h === 32 && Math.abs(back.gapBottom) <= 1 && back.cards === 3, back);
 
   /* e volta também na segunda vez */
   await p.evaluate(() => { window.LPStrip.open(); });

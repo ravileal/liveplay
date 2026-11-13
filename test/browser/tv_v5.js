@@ -51,11 +51,14 @@ const CH = [{ start: 0, end: 90, title: 'Abertura' }, { start: 600, end: 1200, t
     const st = document.getElementById('pl-stage');
     if (!pk) return { missing: true };
     const pr = pk.getBoundingClientRect(), sr = st.getBoundingClientRect();
+    const card = pk.querySelector('.seek-peek-card');
     return { hidden: pk.hidden, h: Math.round(pr.height), gapBottom: Math.round(sr.bottom - pr.bottom),
+      cardH: card ? Math.round(card.getBoundingClientRect().height) : 0,
       visible: getComputedStyle(pk).opacity };
   });
-  check('pé do painel de sessões na borda de baixo (12 px)',
-    peek.hidden === false && peek.h === 12 && Math.abs(peek.gapBottom) <= 1, peek);
+  // 32 px = 20 px de respiro (como no painel aberto) + 12 px de thumb.
+  check('pé do painel de sessões na borda de baixo (respiro + 12 px de thumb)',
+    peek.hidden === false && peek.h === 32 && peek.cardH >= 10 && peek.cardH <= 13 && Math.abs(peek.gapBottom) <= 1, peek);
   await p.evaluate(() => window.LPChrome.hide());
   await sleep(500);
   const peekIdle = await p.evaluate(() => getComputedStyle(document.getElementById('seek-peek')).opacity);
