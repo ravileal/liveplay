@@ -20,6 +20,7 @@ node tv_v7.js                    # gaveta animada, thumbs no pé do painel e o p
 node tv_v8.js                    # modal de configurações de legenda: pausa, aplica, presets e persiste
 node tv_v9.js                    # alinhamento do pé das sessões e slider de volume à direita
 node tv_v10.js                   # modal: presets no carrossel, HUD escondida, fontes do host, degradês
+node tv_v11.js                   # painel sem borda, reset na linha dos presets, X só fora da TV
 ```
 
 `smoke.js` mocka `/markers` para ter capítulos previsíveis; `home_add.js` mocka

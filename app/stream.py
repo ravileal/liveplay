@@ -19,6 +19,7 @@ import re
 import subprocess
 import threading
 import time
+from urllib.parse import quote
 from typing import TYPE_CHECKING, Iterator
 
 try:
@@ -379,11 +380,16 @@ class _SubProc:
 class StreamEngine:
     """Piece-aware reader over a live Transmission download + HLS session manager."""
 
-    def __init__(self, rpc: "Transmission", download_dir: str, hls_dir: str, self_url: str):
+    def __init__(self, rpc: "Transmission", download_dir: str, hls_dir: str, self_url: str,
+                 self_token: str = ""):
         self.rpc = rpc
         self.download_dir = os.path.abspath(download_dir)
         self.hls_dir = os.path.abspath(hls_dir)
         self.self_url = self_url.rstrip("/")
+        # PLAYER_TOKEN of this instance: ffmpeg fetches the source over HTTP
+        # from SELF_URL, so the guard would answer 401 to our own remuxer and
+        # no segment would ever exist. Empty keeps the URL byte-identical.
+        self.self_token = str(self_token or "").strip()
         self.stream_timeout = STREAM_WAIT_TIMEOUT
 
         self._lock = threading.RLock()
@@ -428,6 +434,18 @@ class StreamEngine:
         self._stop = threading.Event()
 
     # ------------------------------------------------------------------ meta
+    def _stream_url(self, hash_str: str, file_index: int) -> str:
+        """SELF_URL address of the raw stream, carrying the token when set.
+
+        ffmpeg is the only consumer; with ``PLAYER_TOKEN`` configured the guard
+        would answer 401 to it and every remux would fail, so the token rides
+        in the query, which ffmpeg/HTTP handles natively.
+        """
+        url = f"{self.self_url}/stream/{hash_str}/{file_index}"
+        if self.self_token:
+            url += "?token=" + quote(self.self_token, safe="")
+        return url
+
     def _torrent(self, hash_str: str) -> dict:
         """One ``torrent-get`` snapshot (raises KeyError if the torrent is gone)."""
         return self.rpc.torrent(hash_str)
@@ -1708,7 +1726,7 @@ class StreamEngine:
             "-loglevel", "error",
             "-nostdin",
             "-y",
-            "-i", f"{self.self_url}/stream/{hash_str}/{file_index}",
+            "-i", self._stream_url(hash_str, file_index),
             "-map", "0:%d" % int(stream_index),
             "-c:s", "webvtt",
             "-f", "webvtt",
@@ -1914,7 +1932,7 @@ class StreamEngine:
             "-hide_banner",
             "-loglevel", "warning",
             "-nostdin",
-            "-i", f"{self.self_url}/stream/{hash_str}/{file_index}",
+            "-i", self._stream_url(hash_str, file_index),
             "-map", "0:%d" % sub["index"],
             "-c:s", "webvtt",
             "-f", "segment",
@@ -2006,7 +2024,7 @@ class StreamEngine:
             "-loglevel", "warning",
             "-nostdin",
             *input_args,
-            "-i", f"{self.self_url}/stream/{hash_str}/{file_index}",
+            "-i", self._stream_url(hash_str, file_index),
             "-map", "0:v:0",
             "-map", "0:a:0?",
             *video_args,

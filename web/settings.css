@@ -99,7 +99,10 @@
 
 .cfg-section { display: flex; flex-direction: column; gap: 8px; }
 .cfg-section-label { font-size: 0.76rem; letter-spacing: 0.08em; text-transform: uppercase; color: rgba(255, 255, 255, 0.5); }
-.cfg-presets { display: flex; flex-wrap: wrap; gap: 8px; }
+.cfg-presets { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+/* O reset mora na mesma linha dos presets, empurrado para a extrema direita. */
+.cfg-reset { margin-left: auto; }
 
 .cfg-btn {
   padding: 9px 16px;
@@ -168,13 +171,15 @@
 .cfg-value { font-size: 0.94rem; color: rgba(255, 255, 255, 0.7); min-width: 96px; text-align: right; }
 .cfg-arrow { font-size: 1.1rem; color: rgba(255, 255, 255, 0.4); }
 
-.cfg-foot { display: flex; justify-content: flex-end; }
-
 /* TV: alvos maiores, uma coluna só. */
 .pl.is-tv .cfg-modal { width: min(880px, 100%); }
 .pl.is-tv .cfg-btn { padding: 12px 20px; font-size: 1rem; }
 .pl.is-tv .cfg-row { padding: 14px 16px; }
 .pl.is-tv .cfg-x { padding: 0; }
+
+/* Na TV o cabeçalho não existe: sem X (fecha no voltar) e sem título — o próprio
+   controle já diz onde está. */
+.pl.is-tv .cfg-head { display: none; }
 
 @media (max-width: 560px) {
   .cfg-modal { padding: 14px 14px 12px; gap: 10px; }

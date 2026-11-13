@@ -236,6 +236,9 @@ prefers an English track, then any non-forced one.
 
 The front reads the token from its own URL (`/?token=…`) and appends it to `/api`, `/hls` and `/stream` requests,
 including the hls.js playlists and segments; with no `?token=` every URL is byte-for-byte what it was before.
+The player's own ffmpeg (video remux and subtitle segmenter) fetches `SELF_URL/stream/{hash}/{index}`, so it
+receives the same token in the query — otherwise the guard would answer 401 to the remuxer and no segment would
+ever be produced.
 
 Tests: `python3 test/test_translate_http.py` — no network, no ffmpeg, no Transmission. It covers the VTT rewrite
 (timing/settings/id/cue-count preservation, inline markup) and the fallback (dead service, exhausted retries,

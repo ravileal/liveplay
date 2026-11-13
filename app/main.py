@@ -820,7 +820,7 @@ def main():
         os.environ.get("TRANSMISSION_USER", ""),
         os.environ.get("TRANSMISSION_PASS", ""),
     )
-    ENGINE = StreamEngine(RPC, DOWNLOAD_DIR, HLS_DIR, SELF_URL)
+    ENGINE = StreamEngine(RPC, DOWNLOAD_DIR, HLS_DIR, SELF_URL, PLAYER_TOKEN)
 
     # Best effort: make sequential download the session default as well, so
     # torrents added outside this app still download from the start.

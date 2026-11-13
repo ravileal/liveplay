@@ -149,16 +149,17 @@ delas**, e faz parte do anel do controle remoto. Abrir o modal **pausa o filme**
 
 - **Presets** num carrossel: **←/→ andam entre eles e já aplicam**; ↓ cai direto no primeiro item da lista.
   São quatro (Clássico, Contorno, Cinema, Suave) — não existe preset "automático", porque ele seria idêntico ao
-  **Restaurar padrão** do rodapé.
+  **Restaurar padrão**, que fica na ponta direita da mesma linha (←/→ param nele, OK restaura).
 - **Sete opções**: Tamanho (automático ou 18–52 px), Cor (5), Sombra (nenhuma/fraca/média/forte — forte vira
   contorno nos quatro lados), Posição da sombra (8 direções), Cor da sombra (4), Posição na tela (automático ou
   4–20 % da altura) e Fonte.
 - **As fontes são arquivos servidos pelo host** (`/static/fonts/*.ttf`, declarados em `settings.css`): a TV não
   tem Georgia, Verdana nem Trebuchet, e com pilhas de sistema o menu de fonte não mudava nada em webOS.
 - **Preview ao vivo** dentro do modal, com o mesmo estilo da legenda real — inclusive a **posição na tela**.
-- **Navegação**: ↑/↓ andam entre presets, linhas e botões; ←/→ mudam o valor da linha em foco; ↓ nos presets cai
-  no Tamanho; OK aplica; **X do cabeçalho** (ou voltar/Esc) fecha e devolve o foco ao botão de ajustes. Enquanto
-  o modal está aberto o teclado é dele e o player não responde a seta nem a voltar.
+- **Navegação**: ↑/↓ andam entre presets, linhas e botões; ←/→ mudam o valor da linha em foco (na linha de
+  presets, andam e aplicam); ↓ nos presets cai no Tamanho e ↑ sobe para o **X**; OK aplica; o X do cabeçalho (ou
+  voltar/Esc) fecha e devolve o foco ao botão de ajustes. **Na TV o cabeçalho não existe** — sem título e sem X,
+  porque lá quem fecha é o botão voltar. Enquanto o modal está aberto o teclado é dele e o player não responde.
 - Tudo em `localStorage` (`tp.subsStyle`). O `app.js` continua dono do estilo inline da camada de legenda; o
   modal só publica a configuração (`window.LPSubs.config()`) e chama `window.LPApplyCaptionStyle()`.
 
@@ -186,7 +187,8 @@ de progresso com trecho já baixado, tempos e botões redondos de −10 s / play
   **só quando a animação de fechar termina**, nunca durante. Some com a HUD oculta.
 - **A faixa é uma gaveta**: abre subindo (`translateY(100%)` → 0, 260 ms ease-out) com os cartões em cascata
   de 34 ms, e fecha descendo em 210 ms ease-in — o nó só é removido quando a animação acaba. O fundo é um
-  degradê que dissolve no vídeo na borda de cima (sem borda e sem blur).
+  degradê que dissolve no vídeo na borda de cima: **sem borda, sem sombra e sem blur**; os cartões também não têm
+  contorno em repouso — a única borda é a azul da seleção.
 - **A coluna do controle remoto** (de cima para baixo): **pill** de pular abertura/próximo episódio →
   **barra de progresso** → **fileira de botões**. ↑ da barra sobe para a pill; ↑ da pill (ou da barra, quando
   não há pill) **recolhe a HUD inteira**, pills incluídas; ↓ com a HUD oculta mostra tudo já com a pill

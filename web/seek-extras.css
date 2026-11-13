@@ -234,7 +234,9 @@
     rgba(10, 11, 13, 0.94) 72%,
     rgba(10, 11, 13, 0.97) 100%);
   border-top: 0;
-  box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.28);
+  /* Sem sombra: o degradê já separa o painel do vídeo e a sombra desenhava uma
+     faixa escura que parecia uma borda no topo. */
+  box-shadow: none;
   max-height: calc(100% - 168px);
   overflow: hidden;
   z-index: 12;
@@ -294,7 +296,9 @@
   width: 248px;
   display: block;
   padding: 0;
-  border: 2px solid rgba(255, 255, 255, 0.12);
+  /* Sem contorno em repouso: o cartão é a thumb. A borda existe só para a
+     seleção (azul), e transparente fora dela para o tamanho não mudar. */
+  border: 2px solid transparent;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.06);
   color: #fff;
@@ -365,7 +369,7 @@
    selection reads through the lighter plate, the lift and the accent bar. */
 .seek-strip-card.is-selected,
 .seek-strip-card:focus-visible {
-  border-color: rgba(255, 255, 255, 0.7);
+  border-color: rgba(78, 161, 255, 0.92);
   background: rgba(255, 255, 255, 0.2);
   outline: none;
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.6);

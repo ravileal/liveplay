@@ -44,6 +44,15 @@
     };
   })();
 
+  /* Deep link do stack: o iframe do anime-tracker abre
+     /?token=...&hash=<info_hash>&index=<file_index>&autoplay=1 e o player vai
+     direto no arquivo pedido. A decisão fica em web/deeplink.js (testável com
+     node --test); aqui a gente só executa o veredito. Sem `hash` nada muda:
+     DEEP.hash vazio e o resto do arquivo é o de sempre. */
+  var DEEP = (window.LPDeepLink && typeof window.LPDeepLink.target === 'function')
+    ? window.LPDeepLink.target(window.location.search)
+    : { hash: '', index: null, autoplay: false, badIndex: false };
+
   var POLL_MS = 1500;          // /api/torrents
   var PIECES_MS = 3000;        // /api/torrents/<hash>/pieces
   var RETRY_MS = 2000;         // hls.js retry
@@ -115,7 +124,10 @@
     subsRetry: null,       // pending 503 retry timer
     subsRetryCount: 0,
     hint: '',
-    notice: ''
+    notice: '',
+    autoplay: true,       // false só num deep link sem autoplay=1
+    deepDone: !DEEP.hash, // deep link já resolvido (abriu ou desistiu)
+    deepAt: 0             // primeiro /api/torrents deste load: o relógio dos 30 s
   };
 
   var cards = {};     // hash -> card refs
@@ -360,6 +372,7 @@
         var list = data && Array.isArray(data.torrents) ? data.torrents : [];
         renderTorrents(list);
         setOffline(false);
+        resolveDeepLink(list);
       })
       .catch(function () {
         setOffline(true);
@@ -367,6 +380,35 @@
       .then(function () {
         state.inflight = false;
       });
+  }
+
+  /* Deep link: o torrent pode não estar na lista ainda (o stack acabou de
+     adicionar o magnet), então cada poll reavalia a decisão — a UI continua
+     normal e utilizável o tempo todo. Passados ~30 s sem o torrent (ou sem os
+     metadados), desiste com uma linha discreta e devolve a tela ao estado de
+     sempre. O veredito vem de web/deeplink.js. */
+  function resolveDeepLink(list) {
+    if (state.deepDone || !DEEP.hash) return;
+    var api = window.LPDeepLink;
+    if (!api || typeof api.decide !== 'function') { state.deepDone = true; return; }
+    if (!state.deepAt) state.deepAt = Date.now();
+
+    var verdict = api.decide(DEEP, list, Date.now() - state.deepAt);
+    if (verdict.action === 'wait') return;
+
+    state.deepDone = true;
+    if (verdict.action === 'open') {
+      openPlayer(verdict.hash, verdict.file, String(verdict.name || ''),
+        verdict.autoplay);
+      return;
+    }
+    missDeepLink();
+  }
+
+  /* Aviso discreto sob o formulário: nada de diálogo nem de bloquear a lista. */
+  function missDeepLink() {
+    dom.formError.textContent = 'torrent não encontrado nesta sessão';
+    dom.formError.hidden = false;
   }
 
   /* ---------------------------------------------------------- lista/cards */
@@ -1108,7 +1150,10 @@
     };
   }
 
-  function openPlayer(hash, file, name) {
+  /* `autoplay` só é false no deep link sem autoplay=1: aí o vídeo carrega
+     pausado e espera o dedo. Clique em cartão/arquivo continua dando play. */
+  function openPlayer(hash, file, name, autoplay) {
+    state.autoplay = autoplay !== false;
     state.open = { hash: hash, index: file.index, name: name };
     state.notice = '';
     state.hint = '';
@@ -1982,10 +2027,26 @@
   }
 
   function tryPlay() {
+    if (!state.autoplay) return;   // deep link sem autoplay=1: espera o dedo
     var p = dom.video.play();
     if (p && typeof p.catch === 'function') {
-      p.catch(function () { /* autoplay pode ser bloqueado */ });
+      p.catch(function (err) {
+        // Iframe sem gesto nem allow="autoplay": o navegador só libera mudo.
+        // Toca mudo e devolve o som no primeiro toque/tecla — melhor que uma
+        // tela parada num deep link que prometeu autoplay.
+        if (!err || err.name !== 'NotAllowedError' || dom.video.muted) return;
+        dom.video.muted = true;
+        var again = dom.video.play();
+        if (again && typeof again.catch === 'function') again.catch(function () { /* noop */ });
+        try { window.addEventListener('pointerdown', unmuteOnce, { once: true }); } catch (e) { /* noop */ }
+        try { window.addEventListener('keydown', unmuteOnce, { once: true }); } catch (e) { /* noop */ }
+      });
     }
+  }
+
+  function unmuteOnce() {
+    dom.video.muted = false;
+    state.autoplay = true;
   }
 
   function startDirect(token) {

@@ -378,8 +378,7 @@
     for (var d = 0; d < defs.length; d++) box.appendChild(buildRow(defs[d][0], defs[d][1]));
     modal.appendChild(box);
 
-    var foot = el('footer', 'cfg-foot');
-    var reset = el('button', 'cfg-btn');
+    var reset = el('button', 'cfg-btn cfg-reset');
     reset.type = 'button';
     reset.id = 'cfg-reset';
     reset.textContent = 'Restaurar padrão';
@@ -387,8 +386,7 @@
       state.cfg = clone(DEFAULT);
       apply();
     });
-    foot.appendChild(reset);
-    modal.appendChild(foot);
+    presets.appendChild(reset);      // mesma linha, encostado à direita
 
     root.appendChild(scrim);
   }
@@ -461,14 +459,24 @@
 
   /* ------------------------------------------------------- carrossel de presets */
 
-  function presetButtons() {
+  /* Tudo o que a linha de presets oferece como parada, incluindo o reset na
+     extrema direita. */
+  function presetStops() {
     var box = document.getElementById('cfg-presets');
     return box ? Array.prototype.slice.call(box.querySelectorAll('.cfg-btn')) : [];
   }
 
+  function presetButtons() {
+    return presetStops().filter(function (b) { return b.hasAttribute('data-preset'); });
+  }
+
+  function isPresetStop(node) {
+    return !!(node && node.hasAttribute && node.hasAttribute('data-preset'));
+  }
+
   /* ←/→ andam pelos presets (e já aplicam: o preview conta a história na hora). */
   function stepPreset(delta) {
-    var list = presetButtons();
+    var list = presetStops();
     if (!list.length) return;
     var cur = current();
     var i = list.indexOf(cur);
@@ -477,10 +485,15 @@
     if (i < 0) i = list.length - 1;
     if (i >= list.length) i = 0;
     var btn = list[i];
-    if (btn) {
-      applyPreset(btn.getAttribute('data-preset'));
-      focusNode(btn);
-    }
+    if (!btn) return;
+    // Parar no reset não muda nada (o OK é quem restaura); nos presets, sim.
+    if (btn.hasAttribute('data-preset')) applyPreset(btn.getAttribute('data-preset'));
+    focusNode(btn);
+  }
+
+  function closeButton() {
+    var btn = document.getElementById('cfg-close');
+    return btn && btn.offsetParent !== null ? btn : null;
   }
 
   function firstRow() {
@@ -500,7 +513,8 @@
     var code = evt.keyCode;
     var handled = true;
     var node = current();
-    var onPreset = !!(node && node.getAttribute('data-preset'));
+    var onPreset = !!(node && (node.getAttribute('data-preset') || node.id === 'cfg-reset'));
+    var onClose = !!(node && node.id === 'cfg-close');
     var onFirstRow = !!(node && rows().indexOf(node) === 0);
 
     if (code === 461 || key === 'Escape') close();
@@ -510,7 +524,11 @@
       // Do carrossel para dentro da lista: o primeiro item é o Tamanho.
       focusNode(firstRow());
     } else if (onPreset && key === 'ArrowUp') {
-      focusNode(activePreset());          // nada acima: fica no carrossel
+      // Acima do carrossel está o X. Na TV o X não existe, então não há para onde ir.
+      var x = closeButton();
+      if (x) focusNode(x);
+    } else if (onClose && key === 'ArrowDown') {
+      focusNode(activePreset());
     } else if (onFirstRow && key === 'ArrowUp') {
       focusNode(activePreset());
     } else if (key === 'ArrowDown' || key === 'Tab') move(evt.shiftKey && key === 'Tab' ? -1 : 1);
