@@ -24,6 +24,15 @@ node tv_v11.js                   # painel sem borda, reset na linha dos presets,
 node tv_v12.js                   # modal navegável em modo TV (sem cabeçalho, foco no primeiro preset)
 node tv_v13.js                   # pé das sessões atrás da HUD, só a faixa aberta passa na frente
 node deeplink_v1.js              # deep link ?hash=&index=&autoplay=1: abre no arquivo, espera ~30 s
+node local_v1.js                 # arquivo da biblioteca (?local=<ref>) e o Fechar escondido no iframe
+
+`local_v1.js` precisa de um player com `LIBRARY_ROOT` apontando para uma biblioteca
+que tenha o arquivo (`LOCAL_PATH`, padrão: o episódio de Tokyo Revengers do sandbox)
+e do token do sandbox:
+
+```bash
+PLAYER_BASE=http://127.0.0.1:8498 PLAYER_TOKEN=<token> node local_v1.js
+```
 ```
 
 `smoke.js` mocka `/markers` para ter capítulos previsíveis; `home_add.js` mocka

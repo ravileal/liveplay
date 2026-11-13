@@ -30,12 +30,12 @@ const TORRENT = {
 
 test('completo: hash + index + autoplay=1', () => {
   const t = deeplink.target(`?token=abc&hash=${HASH}&index=1&autoplay=1`);
-  assert.deepEqual(t, { hash: HASH, index: 1, autoplay: true, badIndex: false });
+  assert.deepEqual(t, { hash: HASH, local: '', index: 1, autoplay: true, badIndex: false });
 });
 
 test('só hash: index fica nulo e o autoplay desligado', () => {
   const t = deeplink.target(`?token=abc&hash=${HASH}`);
-  assert.deepEqual(t, { hash: HASH, index: null, autoplay: false, badIndex: false });
+  assert.deepEqual(t, { hash: HASH, local: '', index: null, autoplay: false, badIndex: false });
 });
 
 test('index inválido vira badIndex, nunca um NaN silencioso', () => {
@@ -142,4 +142,29 @@ test('elapsedMs inválido não desiste cedo', () => {
   const t = deeplink.target(`?hash=${HASH}&index=1`);
   assert.equal(deeplink.decide(t, [], NaN).action, 'wait');
   assert.equal(deeplink.decide(t, [], undefined).action, 'wait');
+});
+
+/* -------------------------------------------------------- arquivo local */
+
+const REF = Buffer.from('/animes/Show/Season 4/Ep 06.mkv', 'utf8').toString('base64url');
+
+test('local: o ref chega inteiro e não vira hash', () => {
+  const t = deeplink.target(`?token=abc&local=${REF}&autoplay=1`);
+  assert.equal(t.local, REF);
+  assert.equal(t.hash, '');
+  assert.equal(t.autoplay, true);
+});
+
+test('local: abre na hora, sem esperar /api/torrents', () => {
+  assert.deepEqual(deeplink.decide(deeplink.target(`?local=${REF}&autoplay=1`), [], 0),
+    { action: 'open-local', local: REF, autoplay: true });
+  // lista vazia, passado o prazo, ainda abre: arquivo local não depende de torrent
+  assert.deepEqual(deeplink.decide(deeplink.target(`?local=${REF}`), [], 60000),
+    { action: 'open-local', local: REF, autoplay: false });
+});
+
+test('local vence hash se os dois vierem na mesma URL', () => {
+  const verdict = deeplink.decide(deeplink.target(`?hash=${HASH}&local=${REF}`), [TORRENT], 0);
+  assert.equal(verdict.action, 'open-local');
+  assert.equal(verdict.local, REF);
 });

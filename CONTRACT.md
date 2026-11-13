@@ -143,6 +143,11 @@ Rules:
 | GET | `/hls/{hash}/{index}/index_vtt_pt.m3u8` | the same playlist with `vttNNNNN.pt.vtt` URIs, served only while translation is active; also a legal empty EVENT playlist before the first segment |
 | GET | `/hls/{hash}/{index}/vttNNNNN.pt.vtt` | translated WebVTT segment (`text/vtt; charset=utf-8`), 404 when translation is inactive or the segment is not ready |
 | GET | `/hls/{hash}/{index}/{segment}` | segment bytes (`video/mp4`; `.vtt` as `text/vtt; charset=utf-8`), 404 if not produced yet |
+| GET | `/hls/local/{ref}/{name}` | the same three artefacts (`master.m3u8`, `index.m3u8`, segments/`init.mp4`) for a **library file**: `{ref}` is the absolute path in base64url (no padding), validated against `LIBRARY_ROOT`. 403 `{"error":"outside_library"}` for a path outside the root (also through a symlink), 404 `{"error":"not_found"}` for a missing file or undecodable ref; a file still being remuxed answers the usual 503 + `Retry-After` |
+| GET | `/api/local/subtitles?ref=…` | `{"tracks":[…]}` of that library file — same shape as `/api/torrents/{hash}/{index}/subtitles` |
+| GET | `/api/local/subtitles.vtt?ref=…&id=…` | one complete WebVTT document of that library file (`text/vtt; charset=utf-8`) |
+| GET | `/api/local/subtitle-info?ref=…` | `{"tracks","ptbr","source"}` probe of that library file |
+| POST | `/api/local/translate` | body `{"ref":"…"}` (or `{"path":"…"}`, encoded here) → switches live pt-BR on for that file; same 409/503 answers as the torrent pair route |
 Errors as JSON `{"error":"..."}` with proper status. CORS `*` on `/api/*`, or only the `ALLOWED_ORIGINS` list when that env is set (see below).
 
 ## Front — `web/`
@@ -219,6 +224,7 @@ above: no auth, CORS `*`, local Argos model, no extra requests.
 | `PLAYER_TOKEN` | *(empty)* | When set, `/api/*`, `/hls/*` and `/stream/*` require `?token=<PLAYER_TOKEN>` **or** the `X-Player-Token` header; wrong/absent → 401 `{"error":"unauthorized"}`. `/api/health` and the page/static files stay open. |
 | `ALLOWED_ORIGINS` | *(empty)* | Comma-separated CORS allow-list. Empty keeps `*`; when set, `Access-Control-Allow-Origin` echoes only a listed `Origin` (plus `Vary: Origin`). |
 | `PLAYER_VERSION` | `0.1` | Value reported by `/api/session` and in `Server:`. |
+| `LIBRARY_ROOT` | `/animes` | Root of the read-only library the `?local=<ref>` routes may serve. A decoded path outside it (after `realpath`) is refused with 403 — the library mount is the only tree the player can be talked into reading. |
 
 **Translator contract** (agreed with the translator service, use it verbatim):
 
@@ -249,6 +255,34 @@ Tests: `python3 test/test_translate_http.py` — no network, no ffmpeg, no Trans
 (timing/settings/id/cue-count preservation, inline markup) and the fallback (dead service, exhausted retries,
 unusable answer → original segment), plus the explicit-translation switch and the token gate.
 
+## Local library file (no torrent, `?local=<ref>`)
+
+An episode the tracker imported is already on disk and there is no torrent to stream. That file plays
+through the **same** HLS pipeline: `StreamEngine` registers it as a synthetic single-file, fully
+downloaded "torrent" (`local` + a SHA-1 digest of the path), so the piece-aware reader sees nothing to
+wait for, the video plan probes the same file, and the one remuxer/subtitle-segmenter code path runs
+unchanged. The only difference is ffmpeg's input: the file itself instead of `SELF_URL/stream/…`.
+
+- `<ref>` is the **absolute path in base64url without padding** (`/animes/Show/S04E06.mkv` →
+  `L2FuaW1lcy9TaG93L1MwNEUwNi5ta3Y`). The path is `realpath`-resolved and must sit inside
+  `LIBRARY_ROOT` (default `/animes`); anything else is 403 `outside_library`, and a path that is not a
+  regular file is 404 `not_found`. The token gate is the same as every other `/hls/*` route.
+- Playlists and segments are identical to the torrent case (`index.m3u8` is the filtered EVENT
+  playlist, `init.mp4` the fMP4 init), so `hls.js` cannot tell the two apart.
+- Subtitles work from the same file: `/api/local/subtitles`, `/api/local/subtitles.vtt` and
+  `/api/local/subtitle-info` take `?ref=` instead of `{hash}/{index}`, and `POST /api/local/translate`
+  switches live pt-BR on for it. The master playlist therefore declares the subtitle group exactly like
+  a torrent's.
+- UI: `/?local=<ref>&autoplay=1` opens the player straight on the file, hides the magnet form and the
+  torrent shelf (`body.pl-local`) and never shows the "Aguardando dados" overlay — that message is
+  about missing pieces, and a library file has none. The title is the file name decoded from the ref.
+- Env: `LIBRARY_ROOT` (default `/animes`). Mount the library **read-only**; the player never writes it.
+
+Tests: `pytest test/test_local_library.py -q` builds a real fixture episode with ffmpeg (H.264 + AAC +
+one SubRip track), serves `master.m3u8`, `index.m3u8` and a real segment through the HTTP handler, and
+pins the 403/404 answers (outside root, `..` traversal, symlink out of the library, missing file,
+undecodable ref) plus the local subtitle routes and the token gate.
+
 ## Deep link (embedding)
 
 `/?token=…&hash={info_hash}&index={file_index}&autoplay=1` opens the player straight on that file instead of the
@@ -260,8 +294,21 @@ standalone POC. The decision is pure and lives in `web/deeplink.js`, executed by
 `play()` with the source and, in an iframe with no gesture, falls back to muted playback that unmutes on the first
 tap/key.
 
+A **library file** deep link is the same page with `local` instead of `hash`/`index`:
+`/?token=…&local=<ref>&autoplay=1` (see "Local library file" above). It opens on the first load, with no
+poll and no waiting window — there is no torrent to appear.
+
+**Close button in an iframe.** Inside the tracker's modal the player must not offer "Fechar": closing
+from inside the iframe cannot close the tracker's overlay, so the button would be a control with no
+effect. The rule is `window.self === window.top` (a cross-origin frame counts as embedded, since the
+comparison throws and is treated as `true`): top-level → the button is shown and wired to `closePlayer`;
+embedded → `body.pl-embedded` and `#player-close` hidden (`display:none`, no click handler). Closing is
+the embedder's job — the tracker modal has its own close.
+
 Tests: `node --test test/deeplink.test.mjs` — no network, no browser; covers the complete link, only `hash`,
-invalid index and no params, plus the 30 s window.
+invalid index and no params, the 30 s window, and that `local` opens immediately (list empty, deadline
+passed) and wins over a stray `hash`. `node test/browser/local_v1.js` — real Chromium against a running
+player: top-level shows the close button with `?local=`, an iframe hides it.
 
 ## Waiting for data (torrent at 0%)
 
