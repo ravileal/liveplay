@@ -227,6 +227,14 @@
   function posKey(hash, index) { return 'tp.pos.' + hash + ':' + index; }
   function pctKey(hash, index) { return 'tp.pct.' + hash + ':' + index; }
 
+  /* Identidade da retomada: o ref do arquivo local, senão o hash do torrent. Sem
+     isso todo arquivo da biblioteca cairia na mesma chave ":0" e um episódio
+     retomaria na posição de outro. */
+  function posHash() {
+    if (!state.open) return '';
+    return state.open.local ? 'local:' + state.open.local : state.open.hash;
+  }
+
   function readStore(key) {
     try { return window.localStorage.getItem(key); } catch (e) { return null; }
   }
@@ -261,17 +269,17 @@
     var d = Number(v.duration);
     if (isFinite(d) && d > 0) {
       if (t >= d * RESUME_END) {                         // chegou ao fim
-        writeStore(posKey(state.open.hash, state.open.index), null);
-        writeStore(pctKey(state.open.hash, state.open.index), null);
+        writeStore(posKey(posHash(), state.open.index), null);
+        writeStore(pctKey(posHash(), state.open.index), null);
         return;
       }
-      writeStore(posKey(state.open.hash, state.open.index), Math.round(t));
-      writeStore(pctKey(state.open.hash, state.open.index), (t / d).toFixed(4));
+      writeStore(posKey(posHash(), state.open.index), Math.round(t));
+      writeStore(pctKey(posHash(), state.open.index), (t / d).toFixed(4));
       return;
     }
     // Duração infinita (EVENT crescendo): guarda o segundo e mantém a fração
     // que já existia, para a barra do cartão não regredir.
-    writeStore(posKey(state.open.hash, state.open.index), Math.round(t));
+    writeStore(posKey(posHash(), state.open.index), Math.round(t));
   }
 
   function clearPosition(hash, index) {
@@ -2136,7 +2144,7 @@
     state.retries = 0;
     state.resumeAt = 0;
     try {
-      var saved = savedPosition(state.open.hash, state.open.index);
+      var saved = savedPosition(posHash(), state.open.index);
       if (saved > 0) state.resumeAt = saved;
     } catch (e) { state.resumeAt = 0; }
     state.subsChoice = null;
@@ -2493,7 +2501,7 @@
     });
     dom.video.addEventListener('pause', savePosition);
     dom.video.addEventListener('ended', function () {
-      if (state.open) clearPosition(state.open.hash, state.open.index);
+      if (state.open) clearPosition(posHash(), state.open.index);
     });
     window.addEventListener('pagehide', savePosition);
     window.addEventListener('beforeunload', savePosition);
