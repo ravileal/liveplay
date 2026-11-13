@@ -1260,7 +1260,18 @@
   // legenda ganha um degrau. Medido pela area do palco, nao pela janela.
   var CAPTION_FONT_BIG = 'clamp(24px, 3.4vh, 52px)';
 
+  /* Estilo escolhido em Configurações > Legendas (settings.js). O app.js é o
+     dono do estilo inline da camada, então lê a config por aqui. */
+  function subsCfg() {
+    try {
+      if (window.LPSubs && typeof window.LPSubs.config === 'function') return window.LPSubs.config();
+    } catch (e) { /* noop */ }
+    return null;
+  }
+
   function captionFont() {
+    var cfg = subsCfg();
+    if (cfg && cfg.size > 0) return cfg.size + 'px';
     var h = stageProbeH();
     var w = window.innerWidth || 0;
     if (w >= 1200 || h >= 700) return CAPTION_FONT_BIG;
@@ -1345,6 +1356,24 @@
   // no lugar antigo até o próximo repaint de texto.
   try { window.LPPlaceCaptions = function () { placeCaptions(); }; } catch (e) { /* noop */ }
 
+  try { window.LPApplyCaptionStyle = function () { applyCaptionStyle(); }; } catch (e) { /* noop */ }
+
+  /* Reaplica o estilo (cor/fonte/sombra) e volta a medir a posição. Chamado pelo
+     settings.js sempre que algo muda no modal. */
+  function applyCaptionStyle() {
+    var layer = ensureCaptions();
+    if (!layer) return;
+    var cfg = subsCfg();
+    if (cfg) {
+      layer.style.color = cfg.color || '#ffffff';
+      if (cfg.font) layer.style.fontFamily = cfg.font;
+      layer.style.textShadow = cfg.textShadow || 'none';
+    }
+    captionFontSaved = null;          // volta ao tamanho da config/tela
+    layer.style.fontSize = captionFont();
+    placeCaptions();
+  }
+
   function placeCaptions() {
     if (!state.open) return;
     var layer = ensureCaptions();
@@ -1414,6 +1443,11 @@
       // distância, ela some no rodapé do aparelho.
       else if (stageW >= 1200 || stageH >= 700) bottom = Math.max(6, Math.round(stageH * 0.075));
       else bottom = 6;
+    }
+
+    var manual = subsCfg();
+    if (manual && manual.bottomPct !== null && manual.bottomPct !== undefined && stageH > 0) {
+      bottom = Math.round((stageH * Number(manual.bottomPct)) / 100);
     }
 
     if (pillTop > 0 && pillLeft > 0 && stageW > 0) {

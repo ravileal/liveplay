@@ -17,6 +17,7 @@ node tv_v4.js                    # coluna do controle: pill <-> barra <-> botõe
 node tv_v5.js                    # descida até o play, peek das sessões, barra da thumb e menu centrado
 node tv_v6.js                    # pé do painel na borda e menu de legendas acima da HUD
 node tv_v7.js                    # gaveta animada, thumbs no pé do painel e o pé voltando
+node tv_v8.js                    # modal de configurações de legenda: pausa, aplica, presets e persiste
 ```
 
 `smoke.js` mocka `/markers` para ter capítulos previsíveis; `home_add.js` mocka

@@ -1039,6 +1039,7 @@
   /* ------------------------------------------------------------ fullscreen */
 
   var btnFull = $('pl-full');
+  var btnCfg = $('pl-cfg');
   var icoExpand = btnFull && btnFull.querySelector ? btnFull.querySelector('.pl-ico-expand') : null;
   var icoCompress = btnFull && btnFull.querySelector ? btnFull.querySelector('.pl-ico-compress') : null;
 
@@ -1942,7 +1943,7 @@
      the mute button owns the level on a remote, and the bar is a mouse/touch
      popover. */
   function focusRing() {
-    return [btnBack, btnPlay, btnFwd, btnMute, subsBtn, btnFull, btnClose].filter(function (el) {
+    return [btnBack, btnPlay, btnFwd, btnMute, subsBtn, btnCfg, btnFull, btnClose].filter(function (el) {
       return el && !el.hidden && !el.disabled && el.offsetParent !== null;
     });
   }
@@ -1972,6 +1973,9 @@
 
   document.addEventListener('keydown', function (evt) {
     if (!isOpen()) return;
+    // O modal de configurações tem o teclado (e já pausou o filme): nada aqui
+    // pode reagir a setas nem ao voltar.
+    try { if (window.LPSettings && window.LPSettings.isOpen()) return; } catch (e) { /* noop */ }
 
     var key = evt.key;
     var code = evt.keyCode;

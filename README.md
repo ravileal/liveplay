@@ -142,6 +142,22 @@ ou o user agent `Web0S/webOS` travam o modo, escondem o seletor e o campo de
 magnet, e o **X do canto do player não existe** — sai-se pelo voltar do
 controle.
 
+## Configurações (legendas)
+
+O botão de ajustes no topo do player (`.pl-icon`, entre legendas e tela cheia no anel do controle) abre um
+modal que **pausa o filme** e, hoje, só mexe em legenda:
+
+- **Tamanho** (automático ou 18–52 px), **Cor** (5 opções), **Sombra** (nenhuma/fraca/média/forte — forte vira
+  contorno nas quatro direções), **Posição da sombra** (8 direções), **Cor da sombra** (4), **Posição na tela**
+  (automático ou 4–20 % da altura) e **Fonte** (5 pilhas seguras, sem webfont).
+- **Preview ao vivo** dentro do modal, desenhado com o mesmo estilo aplicado na legenda real.
+- **Presets**: Clássico, Contorno, Cinema, Suave e Automático; o aplicado fica marcado.
+- Tudo é gravado em `localStorage` (`tp.subsStyle`) e reaplicado na abertura seguinte. O `app.js` continua dono
+  do estilo inline da camada de legenda — o modal só publica a configuração (`window.LPSubs.config()`).
+- **Controle remoto**: ↑/↓ andam entre presets, linhas e botões; ←/→ mudam o valor da linha em foco; OK aplica;
+  **voltar/Esc** fecham e devolvem o foco ao botão de ajustes. Com o modal aberto o teclado é dele (o player não
+  responde a seta nem a voltar).
+
 ## Player
 
 A reprodução abre em tela cheia ocupando toda a viewport (o `body` trava o scroll) com chrome própria
