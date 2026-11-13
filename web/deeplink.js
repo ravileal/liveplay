@@ -44,6 +44,7 @@
 
   /* Lê a query string e devolve o alvo do deep link.
      - `hash` ausente/vazio  -> {hash:'', ...}, nada a fazer
+     - `local` presente      -> arquivo da biblioteca (base64url do caminho), sem torrent
      - `index` ausente       -> {index:null}, abre o vídeo principal
      - `index` inválido      -> {badIndex:true}, não abre nada
      - `autoplay`            -> true com 1/true/yes */
@@ -55,9 +56,10 @@
       params = null;
     }
 
-    if (!params) return { hash: '', index: null, autoplay: false, badIndex: false };
+    if (!params) return { hash: '', local: '', index: null, autoplay: false, badIndex: false };
 
     var hash = String(params.get('hash') || '').trim();
+    var local = String(params.get('local') || '').trim();
     var flag = String(params.get('autoplay') || '').trim().toLowerCase();
     var autoplay = flag === '1' || flag === 'true' || flag === 'yes';
 
@@ -70,7 +72,7 @@
       else badIndex = true;
     }
 
-    return { hash: hash, index: index, autoplay: autoplay, badIndex: badIndex };
+    return { hash: hash, local: local, index: index, autoplay: autoplay, badIndex: badIndex };
   }
 
   function findFile(files, index) {
@@ -104,11 +106,21 @@
   /* Decide o que fazer numa leitura de /api/torrents.
      `elapsedMs` é o tempo desde que o deep link começou a esperar.
        {action:'none'}                  sem hash: comportamento normal
+       {action:'open-local', local}     arquivo da biblioteca: abre já, nada a esperar
        {action:'wait'}                  torrent (ou metadados) ainda não chegou
        {action:'open', hash, index, name, file, autoplay}
        {action:'miss', reason:'torrent'|'index'}  desistiu: só a linha discreta */
   function decide(target_, list, elapsedMs) {
-    if (!target_ || !target_.hash) return { action: 'none' };
+    if (!target_ || (!target_.hash && !target_.local)) return { action: 'none' };
+    // A library file needs no torrent and no metadata: there is nothing to wait
+    // for, so it opens on the first call whatever /api/torrents says.
+    if (target_.local) {
+      return {
+        action: 'open-local',
+        local: String(target_.local),
+        autoplay: !!target_.autoplay
+      };
+    }
     if (target_.badIndex) return { action: 'miss', reason: 'index' };
 
     var ms = Number(elapsedMs);

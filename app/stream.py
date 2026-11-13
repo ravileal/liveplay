@@ -11,6 +11,7 @@ Standard library only. ``ffmpeg`` must be on PATH.
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import logging
 import math
@@ -418,6 +419,10 @@ class StreamEngine:
         # POST /api/torrents/{hash}/{index}/translate — the plan then counts as
         # translating even when a Portuguese track exists.
         self._forced: set[tuple[str, int]] = set()
+        # Library files played without a torrent, keyed by their synthetic hash
+        # ("local" + digest): path + size, so the same pipeline can treat one as
+        # a single-file, fully-downloaded torrent.
+        self._local: dict[str, dict] = {}
         self._translator = None
         if SUB_TRANSLATE_MODE != "off":
             if TRANSLATOR_MODE == "http":
@@ -446,9 +451,76 @@ class StreamEngine:
             url += "?token=" + quote(self.self_token, safe="")
         return url
 
+    def source_input(self, hash_str: str, file_index: int) -> str:
+        """ffmpeg's ``-i``: the HTTP stream for a torrent, the file itself for a library entry.
+
+        A library file is complete on disk, so the piece-aware reader would only
+        add a hop (and a token round trip) between ffmpeg and the bytes.
+        """
+        local = self._local.get(str(hash_str).lower())
+        if local is not None:
+            return local["path"]
+        return self._stream_url(hash_str, file_index)
+
     def _torrent(self, hash_str: str) -> dict:
-        """One ``torrent-get`` snapshot (raises KeyError if the torrent is gone)."""
+        """One ``torrent-get`` snapshot, or the synthetic one of a library file.
+
+        A library file is described exactly like a finished single-file torrent so
+        every consumer below (waits, plan, playlists, subtitles) keeps one code
+        path: same downloadDir/name resolution, ``bytesCompleted == length`` and
+        no piece bitfield, which is what ``_available_until`` reads as "nothing
+        to wait for".
+        """
+        local = self._local.get(str(hash_str).lower())
+        if local is not None:
+            return self._local_torrent(local)
         return self.rpc.torrent(hash_str)
+
+    # -------------------------------------------------------- local library
+    @staticmethod
+    def local_hash(path: str) -> str:
+        """Synthetic hash of one library file: hex, stable, one per absolute path."""
+        digest = hashlib.sha1(os.path.abspath(path).encode("utf-8")).hexdigest()
+        return "local" + digest[:24]
+
+    def register_local(self, path: str, length: int | None = None) -> str:
+        """Register a library file and return the hash that plays it.
+
+        The caller has already validated the path against ``LIBRARY_ROOT``; this
+        only records the size (once, or when it changed on disk) and hands back
+        the key the ``/hls/local/…`` routes use.
+        """
+        target = os.path.abspath(path)
+        key = self.local_hash(target)
+        known = self._local.get(key)
+        if known is None or (length is not None and known["length"] != length):
+            if length is None:
+                length = os.stat(target).st_size
+            self._local[key] = {"path": target, "length": int(length)}
+        return key
+
+    def _local_torrent(self, local: dict) -> dict:
+        directory, name = os.path.split(local["path"])
+        length = int(local["length"])
+        return {
+            "hashString": self.local_hash(local["path"]),
+            "downloadDir": directory,
+            "name": name,
+            "pieceSize": 0,
+            "pieceCount": 0,
+            "pieces": "",
+            "percentDone": 1.0,
+            "peersConnected": 0,
+            "sequential_download": True,
+            "files": [{
+                "index": 0,
+                "name": name,
+                "length": length,
+                "offset": 0,
+                "bytesCompleted": length,
+                "wanted": True,
+            }],
+        }
 
     @staticmethod
     def _files(torrent: dict) -> list:
@@ -1726,7 +1798,7 @@ class StreamEngine:
             "-loglevel", "error",
             "-nostdin",
             "-y",
-            "-i", self._stream_url(hash_str, file_index),
+            "-i", self.source_input(hash_str, file_index),
             "-map", "0:%d" % int(stream_index),
             "-c:s", "webvtt",
             "-f", "webvtt",
@@ -1932,7 +2004,7 @@ class StreamEngine:
             "-hide_banner",
             "-loglevel", "warning",
             "-nostdin",
-            "-i", self._stream_url(hash_str, file_index),
+            "-i", self.source_input(hash_str, file_index),
             "-map", "0:%d" % sub["index"],
             "-c:s", "webvtt",
             "-f", "segment",
@@ -2024,7 +2096,7 @@ class StreamEngine:
             "-loglevel", "warning",
             "-nostdin",
             *input_args,
-            "-i", self._stream_url(hash_str, file_index),
+            "-i", self.source_input(hash_str, file_index),
             "-map", "0:v:0",
             "-map", "0:a:0?",
             *video_args,

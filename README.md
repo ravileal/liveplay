@@ -181,7 +181,8 @@ de progresso com trecho já baixado, tempos e botões redondos de −10 s / play
   diferentes de propósito: a coluna é uma escada, não um elevador.
 - **Pé do painel de sessões na borda**: com capítulos no arquivo, os 12 px da base do painel (≈5 % de um
   cartão) aparecem colados na **borda de baixo da tela**, dentro dos 30 px de folga da barra. O pé é uma
-  **tira por sessão**, alinhada com os cartões da faixa (mesma caixa, centrada quando cabe) e mostrando o
+  **tira por sessão** que fica **atrás da HUD** (z-index 2 contra 3 da barra; só a faixa aberta, 20, passa na
+  frente), alinhada com os cartões da faixa (mesma caixa, centrada quando cabe) e mostrando o
   **topo da thumb** de cada uma, com o mesmo respiro de 20 px que o painel aberto deixa acima da thumb — a
   gaveta entreaberta. Sem borda branca e com o mesmo degradê do painel (transparente na borda de cima). Nasce
   **só quando a animação de fechar termina**, nunca durante. Some com a HUD oculta.

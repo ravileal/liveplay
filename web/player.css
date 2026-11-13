@@ -1443,3 +1443,14 @@ video::-webkit-media-text-track-container {
   transform: translateY(-50%) scale(1);
   box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.45), 0 2px 10px rgba(0, 0, 0, 0.6);
 }
+
+/* Um arquivo da biblioteca (?local=…) não é um torrent: a página fica só com o
+   player. Some o cabeçalho do PoC, o formulário de magnet e a estante, para não
+   sobrar nenhuma referência a download em volta do vídeo. */
+body.pl-local .header,
+body.pl-local #magnet-form,
+body.pl-local .section { display: none; }
+
+/* Embutido num iframe, fechar daqui não fecha o overlay de quem embute (o modal
+   do tracker tem o próprio botão), então o botão não existe. */
+body.pl-embedded #player-close { display: none; }

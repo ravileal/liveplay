@@ -51,7 +51,7 @@
      DEEP.hash vazio e o resto do arquivo é o de sempre. */
   var DEEP = (window.LPDeepLink && typeof window.LPDeepLink.target === 'function')
     ? window.LPDeepLink.target(window.location.search)
-    : { hash: '', index: null, autoplay: false, badIndex: false };
+    : { hash: '', local: '', index: null, autoplay: false, badIndex: false };
 
   /* Overlay "Aguardando dados…": o texto vem de web/waiting.js (testado com
      node, sem DOM). Aqui só entregamos o estado do torrent e pintamos a string. */
@@ -111,7 +111,7 @@
     timer: null,
     inflight: false,
     online: true,
-    open: null,       // {hash, index, name}
+    open: null,       // {hash, index, name} — plus `local` (ref) for a library file
     order: [],        // torrent hashes in the order the server listed them
     view: 'grid',     // 'grid' = miniatura grande (padrao), 'list' = ficha tecnica
     highlight: '',    // hash recem-adicionado, para trazer o cartao a' vista
@@ -135,7 +135,7 @@
     hint: '',
     notice: '',
     autoplay: true,       // false só num deep link sem autoplay=1
-    deepDone: !DEEP.hash, // deep link já resolvido (abriu ou desistiu)
+    deepDone: !DEEP.hash && !DEEP.local, // deep link já resolvido (abriu ou desistiu)
     deepAt: 0,            // primeiro /api/torrents deste load: o relógio dos 30 s
     torrents: [],         // último /api/torrents, fonte do overlay de espera
     waitTimer: null,      // relógio de 1 s do overlay (só com player aberto)
@@ -415,6 +415,10 @@
     if (verdict.action === 'wait') return;
 
     state.deepDone = true;
+    if (verdict.action === 'open-local') {
+      openLocalPlayer(verdict.local, verdict.autoplay);
+      return;
+    }
     if (verdict.action === 'open') {
       openPlayer(verdict.hash, verdict.file, String(verdict.name || ''),
         verdict.autoplay);
@@ -1093,6 +1097,9 @@
      Pausa manual e fim do vídeo nunca mostram overlay. */
   function tickWaiting() {
     if (!state.open) { hideWaiting(); return; }
+    // Arquivo local não espera peça nenhuma: o aviso "Aguardando dados" é
+    // vocabulário de torrent e não aparece aqui.
+    if (isLocalOpen()) { hideWaiting(); return; }
     var video = dom.video;
     var now = Date.now();
     var pos = 0;
@@ -1116,7 +1123,7 @@
   }
 
   function startWaitingClock() {
-    if (state.waitTimer) return;
+    if (state.waitTimer || isLocalOpen()) return;
     resetWaitingClock();
     state.waitTimer = window.setInterval(tickWaiting, WAIT_TICK_MS);
   }
@@ -1277,6 +1284,66 @@
     };
   }
 
+  /* Embutido num iframe (o player do anime-tracker)? Fechar de dentro do
+     iframe não fecha o overlay de quem embute, então o botão "Fechar" só existe
+     em página cheia — em iframe quem fecha é o modal do tracker. */
+  function isEmbedded() {
+    try {
+      return window.self !== window.top;
+    } catch (e) {
+      return true;   // origem cruzada: daqui não dá para saber, então é iframe
+    }
+  }
+
+  function isLocalOpen() {
+    return !!(state.open && state.open.local);
+  }
+
+  /* Nome legível de um `<ref>` (base64url do caminho absoluto). Só para o
+     título: quem valida o caminho é o servidor, contra LIBRARY_ROOT. */
+  function localName(ref) {
+    var text = String(ref || '');
+    var base = text.replace(/-/g, '+').replace(/_/g, '/');
+    while (base.length % 4) base += '=';
+    var path = '';
+    try { path = window.atob(base); } catch (e) { path = ''; }
+    if (!path) return 'arquivo local';
+    try {
+      // atob entrega latin1: redecodifica os bytes como UTF-8 quando há acento.
+      var bytes = new Uint8Array(path.length);
+      for (var i = 0; i < path.length; i++) bytes[i] = path.charCodeAt(i) & 0xff;
+      if (typeof window.TextDecoder === 'function') {
+        path = new window.TextDecoder('utf-8').decode(bytes);
+      }
+    } catch (e2) { /* fica o latin1: um nome torto não impede de assistir */ }
+    var parts = String(path).split(/[\\/]/);
+    return parts[parts.length - 1] || 'arquivo local';
+  }
+
+  /* Arquivo da biblioteca que já está no disco (?local=<ref>): a mesma pipeline
+     HLS do torrent, com o arquivo como fonte. Sem cartão, sem progresso de
+     download e sem o aviso "Aguardando dados", que só faz sentido para peça
+     faltando. */
+  function openLocalPlayer(ref, autoplay) {
+    var label = localName(ref);
+    state.autoplay = autoplay !== false;
+    state.open = { hash: '', index: 0, name: label, local: String(ref) };
+    state.notice = '';
+    state.hint = '';
+
+    dom.playerTitle.textContent = label;
+    dom.playerTitle.title = label;
+    dom.player.hidden = false;
+    document.body.classList.add('pl-open', 'pl-local');
+
+    placeCaptions();
+    clearCaptions();
+    stopPieces();
+
+    emit('open', currentFile());
+    loadPlayer();
+  }
+
   /* `autoplay` só é false no deep link sem autoplay=1: aí o vídeo carrega
      pausado e espera o dedo. Clique em cartão/arquivo continua dando play. */
   function openPlayer(hash, file, name, autoplay) {
@@ -1324,7 +1391,7 @@
     dom.video.removeAttribute('src');
     try { dom.video.load(); } catch (e) { /* noop */ }
     dom.player.hidden = true;
-    document.body.classList.remove('pl-open');
+    document.body.classList.remove('pl-open', 'pl-local');
     dom.playerTitle.textContent = '—';
     resetSubtitleSelect();
     state.subsTracks = [];
@@ -1350,6 +1417,23 @@
     if (!state.open) return '';
     return '/api/torrents/' + hashUrl(state.open.hash) + '/' +
       state.open.index + '/subtitles';
+  }
+
+  /* A lista e o documento da legenda do arquivo local: mesmo formato do par
+     torrent, endereçado pelo `<ref>` do caminho. */
+  function localSubsUrl(suffix) {
+    return '/api/local/subtitles' + suffix +
+      '?ref=' + encodeURIComponent(String(state.open.local || ''));
+  }
+
+  function subsListUrl() {
+    if (!state.open) return '';
+    return isLocalOpen() ? localSubsUrl('') : subsBase();
+  }
+
+  function subsDocUrl(id) {
+    var base = isLocalOpen() ? localSubsUrl('.vtt') : subsBase() + '.vtt';
+    return base + (base.indexOf('?') >= 0 ? '&' : '?') + 'id=' + encodeURIComponent(id);
   }
 
   function subsKey(track) {
@@ -1434,7 +1518,7 @@
      falha, então uma falha aqui nunca esconde o vídeo. */
   function loadSubtitleTracks(token) {
     if (!state.open) return;
-    var url = subsBase();
+    var url = subsListUrl();
     fetch(url, {
       cache: 'no-store',
       headers: { Accept: 'application/json' }
@@ -2012,7 +2096,7 @@
     var opts = { cache: 'no-store' };
     if (ac) opts.signal = ac.signal;
 
-    fetch(subsBase() + '.vtt?id=' + encodeURIComponent(id), opts)
+    fetch(subsDocUrl(id), opts)
       .then(function (res) {
         if (res.status === 503) {
           var ra = parseInt(res.headers.get('Retry-After'), 10);
@@ -2083,8 +2167,10 @@
       return;
     }
 
-    var url = withToken('/hls/' + hashUrl(state.open.hash) + '/' +
-      state.open.index + '/master.m3u8');
+    var url = isLocalOpen()
+      ? withToken('/hls/local/' + encodeURIComponent(state.open.local) + '/master.m3u8')
+      : withToken('/hls/' + hashUrl(state.open.hash) + '/' +
+        state.open.index + '/master.m3u8');
     var hls = new Hls({
       enableWorker: true,
       lowLatencyMode: false,
@@ -2183,6 +2269,11 @@
 
   function startDirect(token) {
     if (token !== state.token || !state.open) return;
+    // Um arquivo da biblioteca só é servido por HLS: não há /stream para ele.
+    if (isLocalOpen()) {
+      setHint('este navegador não reproduz HLS.');
+      return;
+    }
     state.fallback = true;
     dom.video.src = withToken('/stream/' + hashUrl(state.open.hash) + '/' + state.open.index);
     try { dom.video.load(); } catch (e) { /* noop */ }
@@ -2365,7 +2456,14 @@
       loadPlayer();
     });
 
-    dom.playerClose.addEventListener('click', closePlayer);
+    // Embutido o botão "Fechar" não tem efeito (quem fecha é o modal do
+    // tracker), então ele não aparece — nem por teclado, nem por CSS.
+    if (isEmbedded()) {
+      document.body.classList.add('pl-embedded');
+      if (dom.playerClose) dom.playerClose.hidden = true;
+    } else {
+      dom.playerClose.addEventListener('click', closePlayer);
+    }
 
     dom.subsSelect.addEventListener('change', function () {
       var id = String(dom.subsSelect.value || '');
@@ -2423,6 +2521,11 @@
       // network stumble is retried by the browser and must not cover the video.
       if (code === 3 || code === 4) setHint('erro ao carregar o stream.');
     });
+
+    // Arquivo da biblioteca (?local=…): abre já, sem esperar /api/torrents, e a
+    // página fica só com o player — o formulário de magnet e a estante de
+    // torrents não aparecem.
+    if (DEEP.local) openLocalPlayer(DEEP.local, DEEP.autoplay);
 
     startPolling();
 

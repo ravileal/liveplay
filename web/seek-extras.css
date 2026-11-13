@@ -621,7 +621,9 @@
     rgba(10, 11, 13, 0.8) 100%);
   border-top: 0;
   box-shadow: none;
-  z-index: 4;                 /* acima do .pl-bottom, abaixo da faixa aberta */
+  /* Atrás da HUD: o pé é um convite, não um controle. Só a faixa aberta
+     (.seek-strip, z-index 20) passa na frente da barra. */
+  z-index: 2;
   pointer-events: none;
   transition: opacity 160ms ease, transform 160ms ease;
 }

@@ -8,6 +8,8 @@ them to HTTP.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import hmac
 import logging
@@ -50,11 +52,20 @@ ALLOWED_ORIGINS = tuple(origin.strip() for origin in
                         os.environ.get("ALLOWED_ORIGINS", "").split(",")
                         if origin.strip())
 VERSION = os.environ.get("PLAYER_VERSION", "0.1").strip() or "0.1"
+# Root of the read-only library the "play a file already on disk" routes serve.
+# A decoded path outside it is refused (403): the player must never be talked
+# into reading /etc or another mount by an encoded ref.
+LIBRARY_ROOT = os.path.abspath(os.environ.get("LIBRARY_ROOT", "/animes").strip() or "/animes")
 # Paths the token gate covers, besides /api/health (always open).
 PROTECTED_PREFIXES = ("/api/", "/hls/", "/stream/")
 
 STREAM_CHUNK = 256 * 1024
 MAX_BODY = 1024 * 1024
+# Subtitle routes of a library file (query `ref`): the same three answers the
+# torrent pair routes give, addressed by path instead of hash/index.
+LOCAL_API_PATHS = ("/api/local/subtitles", "/api/local/subtitles.vtt",
+                   "/api/local/subtitle-info")
+LOCAL_TRANSLATE_PATH = "/api/local/translate"
 
 HASH_RE = r"[0-9a-zA-Z]{32,64}"
 VIDEO_TYPES = {
@@ -137,6 +148,49 @@ def parse_range(header: str, total: int):
     if start >= total or start > end:
         return "invalid"
     return (start, end)
+
+
+class LocalPathError(Exception):
+    """A `/hls/local/…` ref that cannot be served: bad base64url or unusable path."""
+
+
+class OutsideLibrary(LocalPathError):
+    """The decoded path is not inside `LIBRARY_ROOT` (403 outside_library)."""
+
+
+class LocalNotFound(LocalPathError):
+    """The decoded path does not name a regular file on disk (404 not_found)."""
+
+
+def decode_local_ref(ref: str) -> str:
+    """base64url (no padding) → absolute path of a library file.
+
+    Padding is rebuilt because the ref travels in a URL path segment, where `=`
+    is awkward. Anything that is not decodable UTF-8 raises `LocalPathError`.
+    """
+    text = str(ref or "").strip()
+    if text == "":
+        raise LocalNotFound(ref)
+    try:
+        raw = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+        return raw.decode("utf-8")
+    except (binascii.Error, ValueError, UnicodeDecodeError) as exc:
+        raise LocalPathError(str(exc)) from None
+
+
+def library_file(path: str) -> str:
+    """Real path of `path` when it is a regular file inside `LIBRARY_ROOT`.
+
+    `realpath` first, so a symlink cannot be used to walk out of the library
+    (the sandbox mounts it read-only; this is the second lock).
+    """
+    target = os.path.realpath(os.path.abspath(str(path or "")))
+    root = os.path.realpath(LIBRARY_ROOT)
+    if target != root and not target.startswith(root + os.sep):
+        raise OutsideLibrary(target)
+    if not os.path.isfile(target):
+        raise LocalNotFound(target)
+    return target
 
 
 def authorized(path: str, query, headers) -> bool:
@@ -292,6 +346,15 @@ class Handler(BaseHTTPRequestHandler):
             if m:
                 return self._hls(m.group(1), int(m.group(2)), m.group(3))
 
+            # Library file already on disk: the same HLS pipeline with a local
+            # source, addressed by the absolute path in base64url.
+            m = re.fullmatch(r"/hls/local/([A-Za-z0-9_=-]+)/([^/]+)", path)
+            if m:
+                return self._hls_local(m.group(1), m.group(2))
+
+            if path in LOCAL_API_PATHS:
+                return self._local_api(path)
+
             return self._json(404, {"error": "not found"})
         except (BrokenPipeError, ConnectionResetError):
             return
@@ -333,6 +396,9 @@ class Handler(BaseHTTPRequestHandler):
             m = re.fullmatch(r"/api/torrents/(%s)/(\d+)/translate" % HASH_RE, path)
             if m:
                 return self._translate(m.group(1), int(m.group(2)))
+
+            if path == LOCAL_TRANSLATE_PATH:
+                return self._local_translate(raw)
 
             return self._json(404, {"error": "not found"})
         except KeyError:
@@ -748,7 +814,7 @@ class Handler(BaseHTTPRequestHandler):
                     "peers": peers},
                    extra_headers={"Retry-After": str(retry_after)})
 
-    def _hls(self, hash_str: str, index: int, name: str):
+    def _hls(self, hash_str: str, index: int, name: str, local: bool = False):
         assert ENGINE is not None
         if (not name or "/" in name or "\\" in name
                 or ".." in name or name.startswith(".")):
@@ -793,6 +859,16 @@ class Handler(BaseHTTPRequestHandler):
             # ffmpeg to produce them instead of answering 404 immediately.
             path = ENGINE.hls_ready_file(hash_str, index, name)
         except (FileNotFoundError, KeyError):
+            if local:
+                # A library file that is still there is just being remuxed
+                # (503 + retry); one that vanished is a permanent 404.
+                try:
+                    path = ENGINE.file_path(hash_str, index)
+                except (KeyError, IndexError):
+                    return self._json(404, {"error": "not_found"})
+                if not os.path.isfile(path):
+                    return self._json(404, {"error": "not_found"})
+                return self._segment_not_ready()
             # Tell "this torrent/file does not exist" (404, permanent) from
             # "ffmpeg has not produced it yet" (503, retry). The check costs one
             # RPC and only runs on the failing path.
@@ -822,6 +898,102 @@ class Handler(BaseHTTPRequestHandler):
         if name.endswith(".vtt"):
             return self._send_file(path, "text/vtt; charset=utf-8", cache="no-store")
         return self._send_file(path, "video/mp4", cache="no-store")
+
+    # ------------------------------------------------------- local library
+    def _local_source(self, ref: str):
+        """Register the ref's file in the engine → (hash, 0) or a JSON error."""
+        assert ENGINE is not None
+        try:
+            target = library_file(decode_local_ref(ref))
+            return ENGINE.register_local(target), None
+        except OutsideLibrary as exc:
+            return None, lambda exc=str(exc): self._json(403, {"error": "outside_library",
+                                                               "path": exc})
+        except LocalNotFound:
+            return None, lambda: self._json(404, {"error": "not_found"})
+        except LocalPathError:
+            return None, lambda: self._json(404, {"error": "not_found"})
+        except OSError:
+            return None, lambda: self._json(404, {"error": "not_found"})
+
+    def _hls_local(self, ref: str, name: str):
+        """`/hls/local/<ref>/…`: the torrent HLS route over a library file."""
+        key, error = self._local_source(ref)
+        if error is not None:
+            return error()
+        assert key is not None
+        return self._hls(key, 0, name, local=True)
+
+    def _local_api(self, path: str):
+        """Subtitle answers for a library file (`?ref=<base64url>`).
+
+        Same three shapes the torrent pair routes give — the list the menu
+        draws, the whole WebVTT document, and the probe a stack caller reads.
+        """
+        assert ENGINE is not None
+        query = parse_qs(urlsplit(self.path).query)
+        ref = (query.get("ref") or [""])[0]
+        key, error = self._local_source(ref)
+        if error is not None:
+            return error()
+        assert key is not None
+
+        if path == "/api/local/subtitles":
+            try:
+                tracks = ENGINE.subtitle_tracks(key, 0)
+            except Exception as exc:  # noqa: BLE001 - a probe must not break playback
+                sys.stderr.write("local subtitle list failed for %s: %s: %s\n"
+                                 % (key, type(exc).__name__, exc))
+                sys.stderr.flush()
+                tracks = []
+            return self._json(200, {"tracks": tracks})
+
+        if path == "/api/local/subtitles.vtt":
+            track_id = (query.get("id") or [""])[0].strip()
+            if not track_id:
+                return self._json(404, {"error": "subtitle not found"})
+            try:
+                body = ENGINE.subtitle_vtt_document(key, 0, track_id)
+            except SubtitleTrackNotFound:
+                return self._json(404, {"error": "subtitle not found"})
+            except SubtitleNotReady as exc:
+                return self._subtitle_not_ready(exc)
+            return self._send_bytes(body, "text/vtt; charset=utf-8", cache="no-store")
+
+        # /api/local/subtitle-info
+        try:
+            return self._json(200, ENGINE.subtitle_info(key, 0))
+        except SubtitleNotReady as exc:
+            return self._subtitle_not_ready(exc)
+        except (KeyError, IndexError, FileNotFoundError):
+            return self._json(404, {"error": "file not found"})
+
+    def _local_translate(self, raw: bytes):
+        """`POST /api/local/translate` body `{"ref": "<base64url>"}` (or `{"path": …}`)."""
+        assert ENGINE is not None
+        try:
+            payload = json.loads(raw.decode("utf-8")) if raw else {}
+        except (ValueError, UnicodeDecodeError):
+            return self._json(400, {"error": "invalid json"})
+        if not isinstance(payload, dict):
+            return self._json(400, {"error": "invalid body"})
+        ref = payload.get("ref")
+        if not isinstance(ref, str) or ref.strip() == "":
+            ref = base64.urlsafe_b64encode(
+                str(payload.get("path") or "").encode("utf-8")).decode("ascii").rstrip("=")
+        key, error = self._local_source(ref)
+        if error is not None:
+            return error()
+        assert key is not None
+        try:
+            playlist = ENGINE.enable_translation(key, 0)
+        except TranslatorUnavailable:
+            return self._json(409, {"error": "translator_unavailable"})
+        except NoTextSubtitleTrack:
+            return self._json(409, {"error": "no_text_track"})
+        except SubtitleNotReady as exc:
+            return self._subtitle_not_ready(exc)
+        return self._json(200, {"enabled": True, "playlist": playlist})
 
     # ------------------------------------------------------------------ log
     def log_request(self, code="-", size="-"):

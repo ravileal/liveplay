@@ -22,6 +22,7 @@ node tv_v9.js                    # alinhamento do pé das sessões e slider de v
 node tv_v10.js                   # modal: presets no carrossel, HUD escondida, fontes do host, degradês
 node tv_v11.js                   # painel sem borda, reset na linha dos presets, X só fora da TV
 node tv_v12.js                   # modal navegável em modo TV (sem cabeçalho, foco no primeiro preset)
+node tv_v13.js                   # pé das sessões atrás da HUD, só a faixa aberta passa na frente
 node deeplink_v1.js              # deep link ?hash=&index=&autoplay=1: abre no arquivo, espera ~30 s
 ```
 

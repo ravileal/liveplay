@@ -34,6 +34,9 @@ services:
     environment:
       TRANSMISSION_URL: http://transmission:9091/transmission/rpc
       DOWNLOAD_DIR: /downloads
+      # Library root of the "file already on disk" routes (`/hls/local/<ref>/…`):
+      # a path outside it is refused, so the mount below is the only way in.
+      LIBRARY_ROOT: "${LIBRARY_ROOT:-/animes}"
       SELF_URL: http://127.0.0.1:8080
       HLS_DIR: /tmp/hls
       LISTEN_PORT: "8080"
@@ -54,6 +57,8 @@ services:
     volumes:
       - ./data/downloads:/downloads
       - ./data/hls:/tmp/hls
+      # read-only: the player serves library files, it never writes them
+      - ./data/animes:/animes:ro
     ports:
       - "8099:8080"
     healthcheck:
