@@ -42,6 +42,15 @@ services:
       SUB_TRANSLATE: "${SUB_TRANSLATE:-auto}"
       SUB_SOURCE_LANG: "${SUB_SOURCE_LANG:-}"
       ARGOS_MODEL_DIR: /app/models/translate-en_pb-1_9
+      # Translation backend: "local" (model inside this image, default) or
+      # "http" (the stack's translator service; no model is loaded here).
+      TRANSLATOR_MODE: "${TRANSLATOR_MODE:-local}"
+      TRANSLATOR_URL: "${TRANSLATOR_URL:-}"
+      TRANSLATOR_TIMEOUT: "${TRANSLATOR_TIMEOUT:-8}"
+      # Optional session guard and CORS allow-list. Empty keeps both off, i.e.
+      # the standalone behaviour.
+      PLAYER_TOKEN: "${PLAYER_TOKEN:-}"
+      ALLOWED_ORIGINS: "${ALLOWED_ORIGINS:-}"
     volumes:
       - ./data/downloads:/downloads
       - ./data/hls:/tmp/hls

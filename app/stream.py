@@ -22,9 +22,9 @@ import time
 from typing import TYPE_CHECKING, Iterator
 
 try:
-    from translate import SubtitleTranslator
+    from translate import HttpTranslator, SubtitleTranslator
 except ImportError:  # pragma: no cover - package-style import
-    from app.translate import SubtitleTranslator
+    from app.translate import HttpTranslator, SubtitleTranslator
 
 
 if TYPE_CHECKING:  # pragma: no cover - typing only, never executed
@@ -72,6 +72,13 @@ SUB_LANG_PREFERENCE = ("pt-br", "pt", "por", "pb")
 SUB_TRANSLATE_MODE = os.environ.get("SUB_TRANSLATE", "auto").strip().lower()
 # Debug knob: force the embedded source track by language tag (e.g. "en").
 SUB_SOURCE_LANG = os.environ.get("SUB_SOURCE_LANG", "").strip().lower()
+# Where translation happens: "local" loads the Argos model in this process
+# (the historical behaviour); "http" calls the stack's translator service
+# (``POST {TRANSLATOR_URL}/cues``) and loads no model at all.
+TRANSLATOR_MODE = os.environ.get("TRANSLATOR_MODE", "local").strip().lower()
+TRANSLATOR_URL = os.environ.get("TRANSLATOR_URL", "").strip()
+# Short on purpose: a subtitle segment is worth nothing if it delays playback.
+TRANSLATOR_TIMEOUT = float(os.environ.get("TRANSLATOR_TIMEOUT", "8"))
 TRANSLATED_SUFFIX = ".pt.vtt"
 TRANSLATED_PLAYLIST = "index_vtt_pt.m3u8"
 # The source subtitle rendition is produced by a dedicated, subtitle-only
@@ -138,6 +145,14 @@ SUB_TITLE_WORDS_LOWER = {key.lower() for key in SUB_TITLE_WORDS.values()}
 
 class SubtitleTrackNotFound(FileNotFoundError):
     """The requested subtitle id does not exist for this file (404)."""
+
+
+class NoTextSubtitleTrack(Exception):
+    """The file has no embedded text subtitle track to translate (409)."""
+
+
+class TranslatorUnavailable(Exception):
+    """This instance has no translator: SUB_TRANSLATE=off or no service URL."""
 
 
 class SubtitleNotReady(Exception):
@@ -393,12 +408,22 @@ class StreamEngine:
         # reader has consumed each file, used to nudge the right region.
         self._waits: dict[tuple, _WaitSlot] = {}
         self._frontier: dict[tuple[str, int], int] = {}
+        # (hash, index) pairs whose translation was switched on explicitly by
+        # POST /api/torrents/{hash}/{index}/translate — the plan then counts as
+        # translating even when a Portuguese track exists.
+        self._forced: set[tuple[str, int]] = set()
         self._translator = None
         if SUB_TRANSLATE_MODE != "off":
-            self._translator = SubtitleTranslator()
-            # Load the model off the request path: the first master playlist
-            # must not pay the one-time model load.
-            threading.Thread(target=self._translator.warmup, daemon=True).start()
+            if TRANSLATOR_MODE == "http":
+                # No model in this container: every segment is translated by
+                # the stack's translator service.
+                self._translator = HttpTranslator(TRANSLATOR_URL, TRANSLATOR_TIMEOUT)
+                self._translator.warmup()
+            else:
+                self._translator = SubtitleTranslator()
+                # Load the model off the request path: the first master playlist
+                # must not pay the one-time model load.
+                threading.Thread(target=self._translator.warmup, daemon=True).start()
         self._reaper: threading.Thread | None = None
         self._stop = threading.Event()
 
@@ -1251,7 +1276,9 @@ class StreamEngine:
         if not candidates:
             return None
 
+        forced = key in self._forced
         chosen = None
+        translate = False
         if SUB_SOURCE_LANG:  # debug: force the source track
             matches = [cand for cand in candidates
                        if cand["lang"].lower().startswith(SUB_SOURCE_LANG)
@@ -1263,12 +1290,17 @@ class StreamEngine:
                 chosen = plain[0]
             elif matches:
                 chosen = matches[0]
+        if chosen is None and forced:
+            # Asked for explicitly by POST .../translate: translate a text
+            # track even when the file already carries a Portuguese one.
+            chosen = self._translation_source(candidates)
+            translate = chosen is not None
         if chosen is None:
             for cand in candidates:  # (1) Portuguese
                 if self._is_portuguese(cand):
                     chosen = cand
                     break
-        translate = False
+
         if chosen is None and self._translator is not None \
                 and self._translator.available():
             # (2) English track, translated to pt-BR while it is served
@@ -1326,6 +1358,80 @@ class StreamEngine:
         title = str(cand.get("title") or "").lower()
         return any(tag in lang for tag in SUB_LANG_PREFERENCE) \
             or "portug" in title or "brazil" in title
+
+    @staticmethod
+    def _translation_source(candidates: list[dict]) -> dict | None:
+        """Pick the track an explicit translation request should translate.
+
+        English first (that is what the translator model understands), then
+        any non-forced track, then whatever exists — the request itself already
+        said "translate this file", so a Portuguese track does not veto it.
+        """
+        for cand in candidates:
+            lang = str(cand.get("lang") or "").lower()
+            title = str(cand.get("title") or "").lower()
+            if lang.startswith("en") and "forced" not in title and "sdh" not in title:
+                return cand
+        for cand in candidates:
+            if "forced" not in str(cand.get("title") or "").lower():
+                return cand
+        return candidates[0] if candidates else None
+
+    # ------------------------------------------- explicit translation switch
+    def subtitle_info(self, hash_str: str, file_index: int) -> dict:
+        """Embedded subtitle tracks of one file, as a stack caller asks for them.
+
+        Uses the same ffprobe the segmenter uses; the absolute stream index is
+        reported so a caller can talk about the same track the player sees.
+        Raises ``SubtitleNotReady`` when the probe has not succeeded yet and
+        ``KeyError``/``IndexError`` when the torrent or the file does not exist.
+        """
+        torrent = self._torrent(hash_str)          # KeyError: torrent is gone
+        self._file_entry(torrent, file_index)      # IndexError: no such file
+        probed = self._probe_subtitle_streams(hash_str, file_index)
+        if probed is None:
+            raise SubtitleNotReady("subtitle probe failed", SUBTITLE_FULL_RETRY_AFTER)
+        candidates, _duration = probed
+        tracks = [{
+            "index": int(cand["index"]),
+            "lang": str(cand.get("lang") or ""),
+            "title": str(cand.get("title") or ""),
+            "text": str(cand.get("codec") or "") in SUB_TITLE_CODECS,
+        } for cand in candidates]
+        return {
+            "tracks": tracks,
+            "ptbr": any(self._is_portuguese(cand) for cand in candidates),
+            "source": "embedded" if tracks else "none",
+        }
+
+    def enable_translation(self, hash_str: str, file_index: int) -> str:
+        """Turn live translation on for one (torrent, file) pair; idempotent.
+
+        Returns the playlist the caller should load. Raises
+        ``TranslatorUnavailable`` when this instance has no translator at all,
+        ``NoTextSubtitleTrack`` when there is nothing to translate, and
+        ``SubtitleNotReady``/``KeyError``/``IndexError`` like ``subtitle_info``.
+        """
+        if self._translator is None or not self._translator.available():
+            raise TranslatorUnavailable("no translator configured")
+        torrent = self._torrent(hash_str)
+        self._file_entry(torrent, file_index)
+        probed = self._probe_subtitle_streams(hash_str, file_index)
+        if probed is None:
+            raise SubtitleNotReady("subtitle probe failed", SUBTITLE_FULL_RETRY_AFTER)
+        candidates, _duration = probed
+        if not candidates:
+            raise NoTextSubtitleTrack("no text track")
+        key = (str(hash_str).lower(), int(file_index))
+        with self._lock:
+            self._forced.add(key)
+            self._subs.pop(key, None)       # recompute with the new choice
+        plan = self._sub_plan(hash_str, file_index)
+        if plan is None or not plan.get("translate"):
+            raise NoTextSubtitleTrack("no translatable track")
+        log.info("translation enabled explicitly for %s/%s (track %s)",
+                 hash_str, file_index, plan.get("index"))
+        return TRANSLATED_PLAYLIST
 
     # ----------------------------------------- per-track subtitle list / VTT
     @staticmethod

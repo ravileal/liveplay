@@ -19,6 +19,7 @@ node tv_v6.js                    # pé do painel na borda e menu de legendas aci
 node tv_v7.js                    # gaveta animada, thumbs no pé do painel e o pé voltando
 node tv_v8.js                    # modal de configurações de legenda: pausa, aplica, presets e persiste
 node tv_v9.js                    # alinhamento do pé das sessões e slider de volume à direita
+node tv_v10.js                   # modal: presets no carrossel, HUD escondida, fontes do host, degradês
 ```
 
 `smoke.js` mocka `/markers` para ter capítulos previsíveis; `home_add.js` mocka

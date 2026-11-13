@@ -129,6 +129,9 @@ Rules:
 | POST | `/api/torrents/{hash}/pause` \| `/resume` | `{"ok":true}` |
 | DELETE | `/api/torrents/{hash}` | no body; stops its HLS remuxers, `torrent-remove` with `delete-local-data`, drops `{hash}_*` from `HLS_DIR` → `{"ok":true,"deleted":true}`; 404 if unknown |
 | GET | `/api/torrents/{hash}/pieces` | `{"pieceCount","pieceSize","bitfield"}` (base64) for the buffer map |
+| GET | `/api/session` | `{"ok":true,"sub_translate":"auto","translator_mode":"http","version":"..."}` — what another service checks before embedding the player |
+| GET | `/api/torrents/{hash}/{index}/subtitle-info` | `{"tracks":[{"index":2,"lang":"en","title":"English","text":true}],"ptbr":false,"source":"embedded"\|"none"}` — the segmenter's own probe; no text track → `"tracks":[],"ptbr":false,"source":"none"` |
+| POST | `/api/torrents/{hash}/{index}/translate` | switches live pt-BR translation on for that pair, idempotent → `{"enabled":true,"playlist":"index_vtt_pt.m3u8"}`; 404 unknown torrent/file, 409 `{"error":"no_text_track"}` (or `translator_unavailable`), 503 while the probe has not succeeded |
 | GET | `/stream/{hash}/{index}` | raw bytes; honours `Range` (`bytes=a-b`, `bytes=a-`) → 206 + `Content-Range`, else 200; `Content-Length` = full file length; blocks until bytes exist |
 | GET | `/hls/{hash}/{index}/index.m3u8` | playlist (`application/vnd.apple.mpegurl`, `Cache-Control: no-store`), starts ffmpeg |
 | GET | `/hls/{hash}/{index}/master.m3u8` | synthetic HLS master playlist declaring the subtitle group (`application/vnd.apple.mpegurl`, `Cache-Control: no-store`), starts ffmpeg |
@@ -136,7 +139,7 @@ Rules:
 | GET | `/hls/{hash}/{index}/index_vtt_pt.m3u8` | the same playlist with `vttNNNNN.pt.vtt` URIs, served only while translation is active; also a legal empty EVENT playlist before the first segment |
 | GET | `/hls/{hash}/{index}/vttNNNNN.pt.vtt` | translated WebVTT segment (`text/vtt; charset=utf-8`), 404 when translation is inactive or the segment is not ready |
 | GET | `/hls/{hash}/{index}/{segment}` | segment bytes (`video/mp4`; `.vtt` as `text/vtt; charset=utf-8`), 404 if not produced yet |
-Errors as JSON `{"error":"..."}` with proper status. CORS `*` on `/api/*`.
+Errors as JSON `{"error":"..."}` with proper status. CORS `*` on `/api/*`, or only the `ALLOWED_ORIGINS` list when that env is set (see below).
 
 ## Front — `web/`
 Single page, no build step, no framework. hls.js from `https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js`.
@@ -197,6 +200,46 @@ Single page, no build step, no framework. hls.js from `https://cdn.jsdelivr.net/
 - Env: `SUB_TRANSLATE=auto|off` (default `auto`), `ARGOS_MODEL_DIR` (default `/app/models/translate-en_pb-1_9`),
   `SUB_SOURCE_LANG` (debug knob: force the source track by tag, e.g. `en`). Without the model, or with `off`,
   the master playlist keeps a single rendition and both translated endpoints answer 404.
+
+## Running inside the stack (opt-in; no env = the old standalone PoC)
+
+Everything below is **off by default**. With none of these envs set the player behaves exactly as described
+above: no auth, CORS `*`, local Argos model, no extra requests.
+
+| Env | Default | Effect |
+|---|---|---|
+| `TRANSLATOR_MODE` | `local` | `local` = Argos/CTranslate2 inside this process (historical). `http` = no model loaded at all; each VTT segment is translated by `POST {TRANSLATOR_URL}/cues`. |
+| `TRANSLATOR_URL` | *(empty)* | Service base URL, e.g. `http://translator:8080`. Required for `http`; without it translation stays off and the original track is served. |
+| `TRANSLATOR_TIMEOUT` | `8` | Seconds per `/cues` call. One retry, then the **original segment** is returned with 200 (the reason is logged) — a dead translator never breaks playback. |
+| `PLAYER_TOKEN` | *(empty)* | When set, `/api/*`, `/hls/*` and `/stream/*` require `?token=<PLAYER_TOKEN>` **or** the `X-Player-Token` header; wrong/absent → 401 `{"error":"unauthorized"}`. `/api/health` and the page/static files stay open. |
+| `ALLOWED_ORIGINS` | *(empty)* | Comma-separated CORS allow-list. Empty keeps `*`; when set, `Access-Control-Allow-Origin` echoes only a listed `Origin` (plus `Vary: Origin`). |
+| `PLAYER_VERSION` | `0.1` | Value reported by `/api/session` and in `Server:`. |
+
+**Translator contract** (agreed with the translator service, use it verbatim):
+
+```
+POST {TRANSLATOR_URL}/cues
+{"cues":[{"id":"0","start":"00:00:01.000","end":"00:00:03.500","text":"Hello\nworld"}]}
+→ {"cues":[{"id":"0","start":"00:00:01.000","end":"00:00:03.500","text":"Olá\nmundo"}],"model":"argos-en-pt"}
+```
+
+Same cue count and order, `start`/`end` echoed, `<i>`/`<b>` preserved. The client rewrites only the cue payloads:
+the `WEBVTT` header, cue identifiers, timing lines (including cue settings such as `line:90%`) and the block order
+of the source segment survive untouched. An answer with a different cue count is treated as a failure (original
+segment served) rather than shuffled onto the wrong timings. Translation cache stays keyed by file version
+(`mtime` + `size`), same as the local mode.
+
+With `TRANSLATOR_MODE=http` and `SUB_TRANSLATE=auto` the `Português (auto)` rendition is announced exactly like
+in local mode (`SUB_TRANSLATE=off` still disables everything). `POST /api/torrents/{hash}/{index}/translate`
+additionally forces translation for one pair, even when the file already carries a Portuguese track; the choice
+prefers an English track, then any non-forced one.
+
+The front reads the token from its own URL (`/?token=…`) and appends it to `/api`, `/hls` and `/stream` requests,
+including the hls.js playlists and segments; with no `?token=` every URL is byte-for-byte what it was before.
+
+Tests: `python3 test/test_translate_http.py` — no network, no ffmpeg, no Transmission. It covers the VTT rewrite
+(timing/settings/id/cue-count preservation, inline markup) and the fallback (dead service, exhausted retries,
+unusable answer → original segment), plus the explicit-translation switch and the token gate.
 
 ## Acceptance (E2E)
 

@@ -14,10 +14,12 @@ from "You're not getting away! Don't you dare!"). Inline markup (``<i>``,
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
 import threading
+import urllib.request
 
 log = logging.getLogger(__name__)
 
@@ -29,6 +31,18 @@ _SPACE = "\u2581"                     # sentencepiece word marker
 _TAG_SPLIT = re.compile(r"(<[^>]*>)")
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?\u2026])\s+")
 _TIMING = "-->"
+# WebVTT timestamps, as accepted by the translator contract ("00:00:01.000").
+_TIMING_RE = re.compile(
+    r"^(?P<start>(?:\d{1,3}:)?\d{1,2}:\d{2}[.,]\d{2,3})"
+    r"\s*-->\s*"
+    r"(?P<end>(?:\d{1,3}:)?\d{1,2}:\d{2}[.,]\d{2,3})"
+)
+# Service-side translation (the stack's translator container) instead of the
+# local CTranslate2 model. Short timeout: a subtitle segment is worth nothing
+# if it delays playback, so a failure falls back to the original cue text.
+DEFAULT_HTTP_TIMEOUT = 8.0
+HTTP_RETRIES = 1
+CUES_PATH = "/cues"
 
 DEFAULT_MODEL_DIR = "/app/models/translate-en_pb-1_9"
 DEFAULT_THREADS = 2
@@ -170,3 +184,191 @@ class SubtitleTranslator:
         # sentence would otherwise produce a broken translation per line. The
         # player wraps the resulting single line to the video width.
         return block[:timing + 1] + [self.translate_line(text)]
+
+
+# --------------------------------------------------------------------------
+# Service-side translation: POST {TRANSLATOR_URL}/cues (see CONTRACT.md)
+# --------------------------------------------------------------------------
+def _iter_blocks(text: str) -> list[list[str]]:
+    """Split a WebVTT document into blocks of non-blank lines."""
+    blocks: list[list[str]] = []
+    current: list[str] = []
+    for line in text.split("\n"):
+        if line.strip() == "":
+            if current:
+                blocks.append(current)
+                current = []
+            continue
+        current.append(line)
+    if current:
+        blocks.append(current)
+    return blocks
+
+
+def _cue_from_block(block: list[str], ordinal: int) -> dict | None:
+    """Describe one cue block, or ``None`` when the block is not a cue.
+
+    ``id`` is the cue identifier when the segment carries one, else the cue
+    ordinal — the translator only echoes it back, it never reaches the player.
+    """
+    head = block[0].strip()
+    if head.startswith(("WEBVTT", "NOTE", "STYLE", "REGION")):
+        return None
+    timing = next((n for n, line in enumerate(block) if _TIMING in line), None)
+    if timing is None:
+        return None
+    match = _TIMING_RE.match(block[timing].strip())
+    if match is None:
+        return None
+    payload = block[timing + 1:]
+    while payload and not payload[-1].strip():
+        payload.pop()
+    if not payload:
+        return None
+    return {
+        "id": head if timing > 0 else str(ordinal),
+        "start": match.group("start"),
+        "end": match.group("end"),
+        "text": "\n".join(payload),
+        "timing": timing,
+    }
+
+
+def _http_post(url: str, payload: dict, timeout: float) -> dict:
+    """One JSON POST; the default transport (tests inject their own)."""
+    data = json.dumps(payload).encode("utf-8")
+    request = urllib.request.Request(
+        url, data=data, method="POST",
+        headers={"Content-Type": "application/json",
+                 "Accept": "application/json"},
+    )
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        body = response.read()
+    return json.loads(body.decode("utf-8"))
+
+
+def _answer_texts(answer: dict, cues: list[dict]) -> list[str] | None:
+    """Pick the translated text out of a ``/cues`` answer, in request order.
+
+    Returns ``None`` when the answer cannot be trusted (wrong shape or wrong
+    number of cues): the caller then serves the original segment instead of
+    guessing.
+    """
+    if not isinstance(answer, dict):
+        return None
+    out = answer.get("cues")
+    if not isinstance(out, list) or len(out) != len(cues):
+        return None
+    by_id = {}
+    for item in out:
+        if not isinstance(item, dict):
+            return None
+        if "id" in item:
+            by_id[str(item["id"])] = item
+    texts: list[str] = []
+    for position, cue in enumerate(cues):
+        item = by_id.get(str(cue["id"]))
+        if item is None:
+            item = out[position]
+            if not isinstance(item, dict):
+                return None
+            if str(item.get("id")) != str(cue["id"]):
+                return None        # order is not the one we sent: do not guess
+        text = item.get("text")
+        if text is None:
+            return None
+        texts.append(str(text))
+    return texts
+
+
+class HttpTranslator:
+    """Translates cues by calling the stack's translator service.
+
+    Same interface as :class:`SubtitleTranslator` (``available``, ``warmup``,
+    ``translate_vtt``) so ``stream.py`` does not care which mode is active.
+    No model is loaded here: the whole point of ``TRANSLATOR_MODE=http`` is
+    keeping this container small. A failing service never breaks playback —
+    the original segment is returned unchanged and the reason is logged.
+    """
+
+    def __init__(self, url: str, timeout: float = DEFAULT_HTTP_TIMEOUT,
+                 retries: int = HTTP_RETRIES, poster=None):
+        self.url = str(url or "").strip().rstrip("/")
+        self.timeout = max(0.1, float(timeout))
+        self.retries = max(0, int(retries))
+        self._post = poster or _http_post
+
+    # ------------------------------------------------------------------ model
+    def available(self) -> bool:
+        """True when a translator URL is configured (no model to load)."""
+        return bool(self.url)
+
+    def warmup(self) -> None:
+        if not self.available():
+            log.warning("TRANSLATOR_MODE=http without TRANSLATOR_URL: "
+                        "translation stays off and the original track is served")
+        else:
+            log.info("subtitle translator: %s%s (timeout %.1fs)",
+                     self.url, CUES_PATH, self.timeout)
+
+    @property
+    def endpoint(self) -> str:
+        return (self.url + CUES_PATH) if self.url else ""
+
+    # ------------------------------------------------------------ translation
+    def _send(self, cues: list[dict]) -> dict:
+        """POST the cues, retrying once; the last failure is raised."""
+        last: Exception | None = None
+        for attempt in range(self.retries + 1):
+            try:
+                return self._post(self.endpoint, {"cues": cues}, self.timeout)
+            except Exception as exc:  # noqa: BLE001 - fallback is the design
+                last = exc
+                if attempt < self.retries:
+                    log.info("translator %s failed (%s), retrying once",
+                             self.endpoint, exc)
+        raise last if last is not None else RuntimeError("translator failed")
+
+    def translate_vtt(self, body: str) -> str:
+        """Translate every cue of a WebVTT segment, timing lines untouched.
+
+        The translator sees ``{id,start,end,text}`` per cue and echoes the
+        timing back; inline ``<i>``/``<b>`` markup is preserved by the service.
+        On any failure the *original* body is returned, so the player receives
+        a valid segment with 200 instead of a broken rendition.
+        """
+        if not self.available():
+            return body
+        text = body.replace("\r\n", "\n").replace("\r", "\n")
+        blocks = _iter_blocks(text)
+        cues: list[dict] = []
+        slots: list[int] = []
+        for position, block in enumerate(blocks):
+            cue = _cue_from_block(block, len(cues))
+            if cue is None:
+                continue
+            cues.append(cue)
+            slots.append(position)
+        if not cues:
+            return body
+        payload = [{"id": cue["id"], "start": cue["start"],
+                    "end": cue["end"], "text": cue["text"]} for cue in cues]
+        try:
+            answer = self._send(payload)
+        except Exception as exc:  # noqa: BLE001 - never break the player
+            log.warning("translator %s unavailable (%s): serving the original "
+                        "cue text", self.endpoint, exc)
+            return body
+        texts = _answer_texts(answer, cues)
+        if texts is None:
+            log.warning("translator %s answered an unusable cue list: serving "
+                        "the original cue text", self.endpoint)
+            return body
+        rebuilt = [list(block) for block in blocks]
+        for cue, slot, translated in zip(cues, slots, texts):
+            block = rebuilt[slot]
+            head = block[:cue["timing"] + 1]
+            lines = translated.split("\n") if translated.strip() else cue["text"].split("\n")
+            rebuilt[slot] = head + lines
+        log.debug("translated %d cue(s) for %s", len(cues), self.endpoint)
+        return "\n\n".join("\n".join(block) for block in rebuilt) + "\n"

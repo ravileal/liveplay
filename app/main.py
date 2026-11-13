@@ -9,6 +9,7 @@ them to HTTP.
 from __future__ import annotations
 
 import json
+import hmac
 import logging
 import math
 import mimetypes
@@ -19,15 +20,38 @@ import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from stream import (SEGMENT_RETRY_AFTER, SUBTITLE_FULL_RETRY_AFTER, StreamEngine,
-                    SubtitleNotReady, SubtitleTrackNotFound)
+from stream import (SEGMENT_RETRY_AFTER, SUB_TRANSLATE_MODE, SUBTITLE_FULL_RETRY_AFTER,
+                    TRANSLATOR_MODE, NoTextSubtitleTrack, StreamEngine, SubtitleNotReady,
+                    SubtitleTrackNotFound, TranslatorUnavailable)
 from transmission import Transmission, TransmissionError
 
+_FONT_TYPES = {".ttf": "font/ttf", ".otf": "font/otf",
+               ".woff": "font/woff", ".woff2": "font/woff2"}
+
+
+def _font_type(path: str) -> str:
+    # mimetypes nem sempre conhece fonte: sem o tipo certo o Chrome ainda baixa,
+    # mas o prefetch do browser reclama e o cache fica estranho.
+    return _FONT_TYPES.get(os.path.splitext(path)[1].lower(), "")
+
+
+_STATIC_NAME_RE = re.compile(r"^(?:[A-Za-z0-9._-]+/)*[A-Za-z0-9._-]+$")
 WEB_DIR = os.environ.get("WEB_DIR", "/app/web")
 DOWNLOAD_DIR = os.environ.get("DOWNLOAD_DIR", "/downloads")
 HLS_DIR = os.environ.get("HLS_DIR", "/tmp/hls")
 SELF_URL = os.environ.get("SELF_URL", "http://127.0.0.1:8080")
 LISTEN_PORT = int(os.environ.get("LISTEN_PORT", "8080"))
+# Optional shared secret: when set, /api/*, /hls/* and /stream/* require it as
+# ?token= or the X-Player-Token header. Empty (the default) keeps the old
+# behaviour: everything open, exactly as the standalone PoC always was.
+PLAYER_TOKEN = os.environ.get("PLAYER_TOKEN", "").strip()
+# Optional CORS allow-list (comma separated). Empty keeps the historical "*".
+ALLOWED_ORIGINS = tuple(origin.strip() for origin in
+                        os.environ.get("ALLOWED_ORIGINS", "").split(",")
+                        if origin.strip())
+VERSION = os.environ.get("PLAYER_VERSION", "0.1").strip() or "0.1"
+# Paths the token gate covers, besides /api/health (always open).
+PROTECTED_PREFIXES = ("/api/", "/hls/", "/stream/")
 
 STREAM_CHUNK = 256 * 1024
 MAX_BODY = 1024 * 1024
@@ -115,16 +139,61 @@ def parse_range(header: str, total: int):
     return (start, end)
 
 
+def authorized(path: str, query, headers) -> bool:
+    """Token gate for ``/api/*``, ``/hls/*`` and ``/stream/*``.
+
+    No ``PLAYER_TOKEN`` means no authentication at all (historical behaviour).
+    ``/api/health`` is always open so a healthcheck needs no secret. The token
+    is accepted as ``?token=`` or as the ``X-Player-Token`` header; a wrong or
+    missing one is a 401, never a redirect.
+    """
+    if not PLAYER_TOKEN:
+        return True
+    if path == "/api/health":
+        return True
+    if not path.startswith(PROTECTED_PREFIXES):
+        return True
+    supplied = ""
+    values = query.get("token") if hasattr(query, "get") else None
+    if values:
+        supplied = values[0] if not isinstance(values, str) else values
+    if not supplied:
+        supplied = headers.get("X-Player-Token") or ""
+    return hmac.compare_digest(str(supplied), PLAYER_TOKEN)
+
+
 class Handler(BaseHTTPRequestHandler):
-    server_version = "torrent-play-poc/0.1"
+    server_version = "torrent-play-poc/" + VERSION
     protocol_version = "HTTP/1.0"
 
     # ------------------------------------------------------------ responses
     def _cors_headers(self):
-        self.send_header("Access-Control-Allow-Origin", "*")
+        """CORS reply: ``*`` by default, or only the listed ``ALLOWED_ORIGINS``.
+
+        With an allow-list the header is echoed only for a matching ``Origin``
+        (and ``Vary: Origin`` is sent so a cache cannot mix the two answers);
+        any other origin gets no ``Access-Control-Allow-Origin`` at all, which
+        is what makes the browser block it.
+        """
+        if ALLOWED_ORIGINS:
+            origin = ""
+            try:
+                origin = (self.headers.get("Origin") or "").strip()
+            except AttributeError:
+                origin = ""
+            if origin and origin in ALLOWED_ORIGINS:
+                self.send_header("Access-Control-Allow-Origin", origin)
+                self.send_header("Vary", "Origin")
+        else:
+            self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Range")
+        self.send_header("Access-Control-Allow-Headers",
+                         "Content-Type, Range, X-Player-Token")
         self.send_header("Access-Control-Expose-Headers", "Content-Range, Content-Length")
+
+    def _unauthorized(self):
+        self._json(401, {"error": "unauthorized"},
+                   extra_headers={"WWW-Authenticate": "X-Player-Token"})
 
     def _json(self, status: int, obj: dict, extra_headers: dict | None = None):
         body = json.dumps(obj).encode("utf-8")
@@ -165,6 +234,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = unquote(urlsplit(self.path).path)
+        if not authorized(path, parse_qs(urlsplit(self.path).query), self.headers):
+            return self._unauthorized()
         try:
             if path in ("/", "/index.html"):
                 return self._send_file(
@@ -180,6 +251,15 @@ class Handler(BaseHTTPRequestHandler):
 
             if path == "/api/torrents":
                 return self._list_torrents()
+
+            # Session descriptor: lets another service check the token and the
+            # player's configuration before embedding it in an iframe.
+            if path == "/api/session":
+                return self._session()
+
+            m = re.fullmatch(r"/api/torrents/(%s)/(\d+)/subtitle-info" % HASH_RE, path)
+            if m:
+                return self._subtitle_info(m.group(1), int(m.group(2)))
 
             m = re.fullmatch(r"/api/torrents/(%s)/pieces" % HASH_RE, path)
             if m:
@@ -225,6 +305,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = unquote(urlsplit(self.path).path)
+        if not authorized(path, parse_qs(urlsplit(self.path).query), self.headers):
+            return self._unauthorized()
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
@@ -248,6 +330,10 @@ class Handler(BaseHTTPRequestHandler):
                     RPC.resume(hash_str)
                 return self._json(200, {"ok": True})
 
+            m = re.fullmatch(r"/api/torrents/(%s)/(\d+)/translate" % HASH_RE, path)
+            if m:
+                return self._translate(m.group(1), int(m.group(2)))
+
             return self._json(404, {"error": "not found"})
         except KeyError:
             return self._json(404, {"error": "torrent not found"})
@@ -264,6 +350,8 @@ class Handler(BaseHTTPRequestHandler):
     # --------------------------------------------------------------- delete
     def do_DELETE(self):
         path = unquote(urlsplit(self.path).path)
+        if not authorized(path, parse_qs(urlsplit(self.path).query), self.headers):
+            return self._unauthorized()
         try:
             m = re.fullmatch(r"/api/torrents/(%s)" % HASH_RE, path)
             if not m:
@@ -283,8 +371,12 @@ class Handler(BaseHTTPRequestHandler):
 
     # --------------------------------------------------------------- static
     def _serve_static(self, name: str):
-        if (not name or "/" in name or "\\" in name
-                or name in (".", "..") or name.startswith(".")):
+        # Um nível de pasta é permitido (/static/fonts/<arquivo>.ttf); qualquer
+        # outro segmento continua barrado, e o realpath abaixo prende o alvo
+        # dentro de WEB_DIR de qualquer jeito.
+        if (not name or "\\" in name or name.startswith(".")
+                or ".." in name.split("/")
+                or not _STATIC_NAME_RE.match(name)):
             return self._json(404, {"error": "not found"})
         base = os.path.realpath(WEB_DIR)
         target = os.path.realpath(os.path.join(base, name))
@@ -292,7 +384,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(404, {"error": "not found"})
         if not os.path.isfile(target):
             return self._json(404, {"error": "not found"})
-        self._send_file(target, guess_type(target), cache="no-cache")
+        self._send_file(target, _font_type(target) or guess_type(target), cache="no-cache")
 
     # ------------------------------------------------------------------ api
     def _add_torrent(self, raw: bytes):
@@ -386,6 +478,56 @@ class Handler(BaseHTTPRequestHandler):
             "pieceSize": t.get("pieceSize", 0),
             "bitfield": t.get("pieces", "") or "",
         })
+
+    def _session(self):
+        """What another service needs to know before embedding the player."""
+        self._json(200, {
+            "ok": True,
+            "sub_translate": SUB_TRANSLATE_MODE,
+            "translator_mode": TRANSLATOR_MODE,
+            "version": VERSION,
+        })
+
+    def _subtitle_not_ready(self, exc: SubtitleNotReady):
+        retry_after = getattr(exc, "retry_after", None) or SUBTITLE_FULL_RETRY_AFTER
+        try:
+            retry_after = int(retry_after)
+        except (TypeError, ValueError):
+            retry_after = 2
+        self._json(503, {"error": "subtitle not ready", "retryAfter": retry_after},
+                   extra_headers={"Retry-After": str(retry_after)})
+
+    def _subtitle_info(self, hash_str: str, index: int):
+        """Embedded tracks of one file: what a caller inspects before asking
+        for translation. Same probe the segmenter uses, so both agree."""
+        assert ENGINE is not None
+        try:
+            info = ENGINE.subtitle_info(hash_str, index)
+        except SubtitleNotReady as exc:
+            return self._subtitle_not_ready(exc)
+        except (KeyError, IndexError, FileNotFoundError):
+            return self._json(404, {"error": "file not found"})
+        self._json(200, info)
+
+    def _translate(self, hash_str: str, index: int):
+        """Switch live pt-BR translation on for this (torrent, file) pair.
+
+        Idempotent. 404 when the pair does not exist, 409 when there is no text
+        track (or no translator at all), 503 while the file is still being
+        probed — the caller can simply ask again.
+        """
+        assert ENGINE is not None
+        try:
+            playlist = ENGINE.enable_translation(hash_str, index)
+        except TranslatorUnavailable:
+            return self._json(409, {"error": "translator_unavailable"})
+        except NoTextSubtitleTrack:
+            return self._json(409, {"error": "no_text_track"})
+        except SubtitleNotReady as exc:
+            return self._subtitle_not_ready(exc)
+        except (KeyError, IndexError, FileNotFoundError):
+            return self._json(404, {"error": "file not found"})
+        self._json(200, {"enabled": True, "playlist": playlist})
 
     # --------------------------------------------------------------- stream
     def _file_meta(self, hash_str: str, index: int):
@@ -548,14 +690,7 @@ class Handler(BaseHTTPRequestHandler):
         except SubtitleTrackNotFound:
             return self._json(404, {"error": "subtitle not found"})
         except SubtitleNotReady as exc:
-            retry_after = getattr(exc, "retry_after", None) or SUBTITLE_FULL_RETRY_AFTER
-            try:
-                retry_after = int(retry_after)
-            except (TypeError, ValueError):
-                retry_after = 2
-            self._json(503, {"error": "subtitle not ready", "retryAfter": retry_after},
-                       extra_headers={"Retry-After": str(retry_after)})
-            return
+            return self._subtitle_not_ready(exc)
         except (KeyError, IndexError):
             return self._json(404, {"error": "file not found"})
         self._send_bytes(body, "text/vtt; charset=utf-8", cache="no-store")

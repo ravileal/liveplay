@@ -1335,6 +1335,11 @@
   }
 
   function showControls() {
+    // Com o modal de configurações aberto a HUD não tem vez: ele é o assunto e
+    // qualquer coisa reabrindo a barra por baixo aparecia como fantasma.
+    try {
+      if (window.LPSettings && window.LPSettings.isOpen()) return;
+    } catch (e) { /* noop */ }
     // Quem volta de uma HUD oculta é a coluna (↓) que decide o destino.
     stage.classList.remove('is-idle');
     placeCaptionsSoon();

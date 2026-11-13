@@ -6,12 +6,16 @@
   'use strict';
 
   var KEY = 'tp.subsStyle';
+  /* A TV (webOS) não tem nenhuma das pilhas de sistema do desktop: ali Georgia,
+     Verdana e Trebuchet caem todas na mesma fonte e o menu parecia quebrado.
+     Cada opção agora é um arquivo servido pelo host (settings.css declara os
+     @font-face), então a legenda muda de verdade em qualquer aparelho. */
   var FONTS = [
     { id: 'system', label: 'Padrão', css: 'system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif' },
-    { id: 'serif', label: 'Serifada', css: 'Georgia, "Times New Roman", serif' },
-    { id: 'mono', label: 'Monoespaçada', css: '"DejaVu Sans Mono", "Courier New", monospace' },
-    { id: 'round', label: 'Arredondada', css: '"Trebuchet MS", "Segoe UI", Verdana, sans-serif' },
-    { id: 'wide', label: 'Larga', css: 'Verdana, Tahoma, "DejaVu Sans", sans-serif' }
+    { id: 'serif', label: 'Serifada', css: '"LPSerif", Georgia, serif' },
+    { id: 'mono', label: 'Monoespaçada', css: '"LPMono", "DejaVu Sans Mono", monospace' },
+    { id: 'condensed', label: 'Condensada', css: '"LPCondensed", "DejaVu Sans Condensed", sans-serif' },
+    { id: 'round', label: 'Arredondada', css: '"LPRounded", "Adwaita Sans", sans-serif' }
   ];
   var SIZES = [0, 18, 22, 26, 30, 36, 44, 52];
   var COLORS = [
@@ -54,8 +58,7 @@
     { id: 'classico', name: 'Clássico', cfg: { size: 0, color: '#ffffff', shadow: 2, shadowDir: 'down', shadowColor: '#000000', bottomPct: null, font: 'system' } },
     { id: 'contorno', name: 'Contorno', cfg: { size: 0, color: '#ffffff', shadow: 3, shadowDir: 'down', shadowColor: '#000000', bottomPct: null, font: 'system' } },
     { id: 'cinema', name: 'Cinema', cfg: { size: 36, color: '#ffe680', shadow: 1, shadowDir: 'down', shadowColor: '#000000', bottomPct: null, font: 'serif' } },
-    { id: 'suave', name: 'Suave', cfg: { size: 26, color: '#e8eaed', shadow: 1, shadowDir: 'up', shadowColor: '#000000', bottomPct: 8, font: 'round' } },
-    { id: 'auto', name: 'Automático', cfg: null }
+    { id: 'suave', name: 'Suave', cfg: { size: 26, color: '#e8eaed', shadow: 1, shadowDir: 'up', shadowColor: '#000000', bottomPct: 8, font: 'round' } }
   ];
 
   var state = { cfg: clone(DEFAULT), open: false, rows: [], idx: 0 };
@@ -154,13 +157,23 @@
       var mid = evt.clientX >= r.left + r.width / 2;
       adjustKey(key, mid ? 1 : -1);
     });
-    // Índice na lista COMPLETA (presets vêm antes das linhas): usar o índice
-    // só das linhas fazia a seta seguinte agir na linha errada.
-    row.addEventListener('focus', function () {
-      var i = allFocusable().indexOf(row);
-      if (i >= 0) state.idx = i;
-    });
     return row;
+  }
+
+  /* Quem manda é o foco de verdade. Guardar um índice paralelo já causou um bug
+     (a seta agia no controle anterior); ler o activeElement elimina a classe. */
+  function current() {
+    var a = document.activeElement;
+    if (!a || !a.classList) return null;
+    if (a.classList.contains('cfg-row') || a.classList.contains('cfg-btn')) return a;
+    return null;
+  }
+
+  function focusNode(node) {
+    if (!node) return;
+    try { node.focus({ preventScroll: true }); } catch (e) {
+      try { node.focus(); } catch (e2) { /* noop */ }
+    }
   }
 
   function rows() {
@@ -259,13 +272,19 @@
 
   function paintPreview() {
     var text = document.getElementById('cfg-preview-text');
-    if (!text) return;
+    var stage = document.getElementById('cfg-preview-stage');
+    if (!text || !stage) return;
     var c = state.cfg;
     var size = Number(c.size) > 0 ? Number(c.size) : 28;
     text.style.color = c.color || '#fff';
     text.style.fontFamily = fontCss(c.font);
     text.style.fontSize = Math.max(12, Math.round(size * 0.62)) + 'px';
     text.style.textShadow = shadowCss(c);
+    /* A altura do preview é a mesma da tela em miniatura: o percentual vira
+       pixels aqui também, senão "Posição na tela" não mostrava nada. */
+    var h = stage.clientHeight || 128;
+    var pct = c.bottomPct === null || c.bottomPct === undefined ? 6 : Number(c.bottomPct);
+    stage.style.paddingBottom = Math.max(6, Math.round((h * pct) / 100)) + 'px';
   }
 
   function apply() {
@@ -307,10 +326,18 @@
     var title = el('h2', 'cfg-title');
     title.textContent = 'Legendas';
     head.appendChild(title);
+    var closeBtn = el('button', 'cfg-btn cfg-x');
+    closeBtn.type = 'button';
+    closeBtn.id = 'cfg-close';
+    closeBtn.setAttribute('aria-label', 'Fechar');
+    closeBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+    closeBtn.addEventListener('click', function () { close(); });
+    head.appendChild(closeBtn);
     modal.appendChild(head);
 
     var preview = el('div', 'cfg-preview');
     var stage = el('div', 'cfg-preview-stage');
+    stage.id = 'cfg-preview-stage';
     var text = el('span', 'cfg-preview-text');
     text.id = 'cfg-preview-text';
     text.textContent = 'É assim que a legenda vai aparecer no filme.';
@@ -360,13 +387,7 @@
       state.cfg = clone(DEFAULT);
       apply();
     });
-    var done = el('button', 'cfg-btn cfg-btn-primary');
-    done.type = 'button';
-    done.id = 'cfg-done';
-    done.textContent = 'Fechar';
-    done.addEventListener('click', function () { close(); });
     foot.appendChild(reset);
-    foot.appendChild(done);
     modal.appendChild(foot);
 
     root.appendChild(scrim);
@@ -377,10 +398,7 @@
     if (!list.length) return;
     if (index < 0) index = list.length - 1;
     if (index >= list.length) index = 0;
-    state.idx = index;
-    try { list[index].focus({ preventScroll: true }); } catch (e) {
-      try { list[index].focus(); } catch (e2) { /* noop */ }
-    }
+    focusNode(list[index]);
   }
 
   function open() {
@@ -392,7 +410,8 @@
     if (video && !video.paused) {
       try { video.pause(); } catch (e) { /* noop */ }
     }
-    try { if (window.LPChrome) window.LPChrome.show(); } catch (e2) { /* noop */ }
+    // A HUD inteira sai de cena: o modal é o assunto agora.
+    try { if (window.LPChrome) window.LPChrome.hide(); } catch (e2) { /* noop */ }
     state.open = true;
     scrim.hidden = false;
     document.getElementById('player').classList.add('is-cfg-open');
@@ -407,12 +426,13 @@
     state.open = false;
     if (scrim) scrim.hidden = true;
     try { document.getElementById('player').classList.remove('is-cfg-open'); } catch (e) { /* noop */ }
+    try { if (window.LPChrome) window.LPChrome.show(); } catch (e) { /* noop */ }
     var gear = document.getElementById('pl-cfg');
     if (gear) { try { gear.focus(); } catch (e2) { /* noop */ } }
   }
 
   function activate() {
-    var node = allFocusable()[state.idx];
+    var node = current();
     if (!node) return;
     if (node.classList.contains('cfg-btn')) {
       try { node.click(); } catch (e) { /* noop */ }
@@ -423,16 +443,55 @@
   }
 
   function adjust(delta) {
-    var node = allFocusable()[state.idx];
-    if (!node || !node.classList.contains('cfg-row')) return false;
-    adjustKey(node.getAttribute('data-key'), delta);
-    return true;
+    var node = current();
+    if (!node) return false;
+    if (node.classList.contains('cfg-row')) {
+      adjustKey(node.getAttribute('data-key'), delta);
+      return true;
+    }
+    return false;
   }
 
   function move(delta) {
     var list = allFocusable();
     if (!list.length) return;
-    focusAt(state.idx + delta);
+    var i = list.indexOf(current());
+    focusAt(i < 0 ? 0 : i + delta);
+  }
+
+  /* ------------------------------------------------------- carrossel de presets */
+
+  function presetButtons() {
+    var box = document.getElementById('cfg-presets');
+    return box ? Array.prototype.slice.call(box.querySelectorAll('.cfg-btn')) : [];
+  }
+
+  /* ←/→ andam pelos presets (e já aplicam: o preview conta a história na hora). */
+  function stepPreset(delta) {
+    var list = presetButtons();
+    if (!list.length) return;
+    var cur = current();
+    var i = list.indexOf(cur);
+    if (i < 0) i = 0;
+    i += delta;
+    if (i < 0) i = list.length - 1;
+    if (i >= list.length) i = 0;
+    var btn = list[i];
+    if (btn) {
+      applyPreset(btn.getAttribute('data-preset'));
+      focusNode(btn);
+    }
+  }
+
+  function firstRow() {
+    var list = rows();
+    return list.length ? list[0] : null;
+  }
+
+  function activePreset() {
+    var list = presetButtons();
+    for (var i = 0; i < list.length; i++) if (list[i].classList.contains('is-on')) return list[i];
+    return list[0];
   }
 
   function onKey(evt) {
@@ -440,8 +499,21 @@
     var key = evt.key;
     var code = evt.keyCode;
     var handled = true;
+    var node = current();
+    var onPreset = !!(node && node.getAttribute('data-preset'));
+    var onFirstRow = !!(node && rows().indexOf(node) === 0);
+
     if (code === 461 || key === 'Escape') close();
-    else if (key === 'ArrowDown' || key === 'Tab') move(evt.shiftKey && key === 'Tab' ? -1 : 1);
+    else if (onPreset && (key === 'ArrowLeft' || key === 'ArrowRight')) {
+      stepPreset(key === 'ArrowLeft' ? -1 : 1);
+    } else if (onPreset && key === 'ArrowDown') {
+      // Do carrossel para dentro da lista: o primeiro item é o Tamanho.
+      focusNode(firstRow());
+    } else if (onPreset && key === 'ArrowUp') {
+      focusNode(activePreset());          // nada acima: fica no carrossel
+    } else if (onFirstRow && key === 'ArrowUp') {
+      focusNode(activePreset());
+    } else if (key === 'ArrowDown' || key === 'Tab') move(evt.shiftKey && key === 'Tab' ? -1 : 1);
     else if (key === 'ArrowUp') move(-1);
     else if (key === 'ArrowLeft') adjust(-1);
     else if (key === 'ArrowRight') adjust(1);

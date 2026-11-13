@@ -1728,12 +1728,12 @@
     state.stripIndex = -1;
     state.stripOpener = null;
     state.stripClosedAt = Date.now();
-    syncPeek();          // o pé do painel volta assim que a faixa sai
 
     // Teardown (player closed, file switched) must not leave a timer behind.
     if (!panel || instant) {
       releaseStripThumbs(cards);
       removeNode(panel);
+      syncPeek();
       if (restoreFocus && hadFocus) restoreStripFocus(opener);
       return;
     }
@@ -1767,6 +1767,9 @@
     state.stripClosingCards = null;
     releaseStripThumbs(cards);
     removeNode(node);
+    // O pé só nasce quando a gaveta terminou de sair: antes disso ele aparecia
+    // por baixo do painel ainda animando e parecia estar "já lá".
+    syncPeek();
   }
 
   /* A re-open during the exit wins: the pending hide is cancelled and the

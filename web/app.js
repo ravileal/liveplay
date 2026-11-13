@@ -4,6 +4,46 @@
 (function () {
   'use strict';
 
+  // Token de sessão (PLAYER_TOKEN no servidor). O iframe do stack chega como
+  // /?token=...; sem token a variável fica vazia e toda URL sai exatamente como
+  // antes (o POC standalone não muda em nada). Com token, `/api/*`, `/hls/*` e
+  // `/stream/*` precisam levá-lo — o fetch abaixo e o xhrSetup do hls.js cuidam
+  // disso num lugar só.
+  var PLAYER_TOKEN = (function () {
+    try {
+      return new window.URLSearchParams(window.location.search).get('token') || '';
+    } catch (e) {
+      return '';
+    }
+  })();
+
+  function withToken(url) {
+    if (!PLAYER_TOKEN || !url) return url;
+    // O hls.js entrega URLs absolutas (http://host/hls/...); o resto do front
+    // usa caminho puro. A comparação é feita sobre o caminho nos dois casos.
+    var path = url;
+    try {
+      var origin = window.location.origin;
+      if (origin && url.indexOf(origin) === 0) path = url.slice(origin.length);
+    } catch (e) { path = url; }
+    if (!/^\/(?:api|hls|stream|markers|thumb)\//.test(path)) return url;
+    if (/[?&]token=/.test(url)) return url;
+    return url + (url.indexOf('?') >= 0 ? '&' : '?') + 'token=' +
+      encodeURIComponent(PLAYER_TOKEN);
+  }
+
+  (function () {
+    if (!PLAYER_TOKEN || typeof window.fetch !== 'function') return;
+    var rawFetch = window.fetch;
+    window.fetch = function (input, init) {
+      if (typeof input === 'string') return rawFetch.call(window, withToken(input), init);
+      if (input && typeof input.url === 'string') {
+        return rawFetch.call(window, withToken(input.url), init);
+      }
+      return rawFetch.call(window, input, init);
+    };
+  })();
+
   var POLL_MS = 1500;          // /api/torrents
   var PIECES_MS = 3000;        // /api/torrents/<hash>/pieces
   var RETRY_MS = 2000;         // hls.js retry
@@ -1866,10 +1906,16 @@
       return;
     }
 
-    var url = '/hls/' + hashUrl(state.open.hash) + '/' + state.open.index + '/master.m3u8';
+    var url = withToken('/hls/' + hashUrl(state.open.hash) + '/' +
+      state.open.index + '/master.m3u8');
     var hls = new Hls({
       enableWorker: true,
       lowLatencyMode: false,
+      // Com PLAYER_TOKEN cada playlist e cada segmento precisa carregar o token
+      // também: o hls.js resolve as URIs do master e perde a query.
+      xhrSetup: function (xhr, xhrUrl) {
+        if (PLAYER_TOKEN) xhr.open('GET', withToken(xhrUrl), true);
+      },
       // A legenda é desenhada por nós a partir de video.currentTime: o hls.js
       // não deve pedir nem mostrar a rendition nativa por conta própria.
       subtitleDisplay: false,
@@ -1945,7 +1991,7 @@
   function startDirect(token) {
     if (token !== state.token || !state.open) return;
     state.fallback = true;
-    dom.video.src = '/stream/' + hashUrl(state.open.hash) + '/' + state.open.index;
+    dom.video.src = withToken('/stream/' + hashUrl(state.open.hash) + '/' + state.open.index);
     try { dom.video.load(); } catch (e) { /* noop */ }
     // A lista já veio do /subtitles: nada de TextTrack nativo nem de hls.js
     // neste caminho, a legenda continua sendo desenhada pelo relógio.

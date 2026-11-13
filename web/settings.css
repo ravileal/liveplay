@@ -1,6 +1,32 @@
 /* Modal de configurações do player. Vive dentro de #player para herdar o modo
    tela cheia e fica acima de tudo (a barra com o menu de legendas vai a 30). */
 
+/* As fontes de legenda vêm do host: a TV não tem Georgia nem Verdana, e sem
+   arquivo próprio o menu de fontes não mudava nada em webOS. */
+@font-face {
+  font-family: 'LPSerif';
+  src: url('/static/fonts/serif.ttf') format('truetype');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'LPMono';
+  src: url('/static/fonts/mono.ttf') format('truetype');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'LPCondensed';
+  src: url('/static/fonts/condensed.ttf') format('truetype');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'LPRounded';
+  src: url('/static/fonts/rounded.ttf') format('truetype');
+  font-display: swap;
+}
+
 .cfg-scrim {
   position: absolute;
   inset: 0;
@@ -9,40 +35,57 @@
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: rgba(4, 5, 7, 0.72);
+  /* Sem backdrop-filter: sobre o <video> o compositor pinta quadrados pretos. */
+  background: rgba(6, 7, 9, 0.62);
 }
 
 .cfg-scrim[hidden] { display: none; }
 
+/* Mesmo idioma do resto do player: vidro escuro, anel de 1 px por dentro e
+   sombra funda; nada de borda sólida nem de outro cinza. */
 .cfg-modal {
   width: min(760px, 100%);
   max-height: 100%;
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 22px 26px 20px;
+  padding: 20px 24px 18px;
   border-radius: 18px;
-  background: #14161b;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: 0 26px 70px rgba(0, 0, 0, 0.65);
+  background: linear-gradient(to bottom, rgba(16, 18, 20, 0.97) 0%, rgba(10, 11, 13, 0.99) 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+    0 24px 60px rgba(0, 0, 0, 0.6);
   color: #fff;
   overflow: auto;
 }
 
-.cfg-head { display: flex; align-items: baseline; justify-content: space-between; }
-.cfg-title { margin: 0; font-size: 1.05rem; letter-spacing: 0.02em; }
+.cfg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: -2px;
+}
+
+.cfg-title {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: rgba(255, 255, 255, 0.92);
+}
 
 /* Preview: um "quadro" escuro com a legenda desenhada com o estilo atual. */
 .cfg-preview { border-radius: 12px; overflow: hidden; }
+
 .cfg-preview-stage {
   position: relative;
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  min-height: 128px;
-  padding: 0 12px 16px;
-  background:
-    radial-gradient(120% 90% at 50% 0%, #2a3446 0%, #131722 55%, #0a0c11 100%);
+  min-height: 150px;
+  padding: 0 14px 16px;
+  background: radial-gradient(120% 90% at 50% 0%, #2a3446 0%, #131722 55%, #0a0c11 100%);
 }
 
 .cfg-preview-text {
@@ -55,32 +98,55 @@
 }
 
 .cfg-section { display: flex; flex-direction: column; gap: 8px; }
-.cfg-section-label { font-size: 0.78rem; letter-spacing: 0.08em; text-transform: uppercase; color: rgba(255, 255, 255, 0.55); }
-
+.cfg-section-label { font-size: 0.76rem; letter-spacing: 0.08em; text-transform: uppercase; color: rgba(255, 255, 255, 0.5); }
 .cfg-presets { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .cfg-btn {
-  padding: 10px 16px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  padding: 9px 16px;
+  border: 0;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
   color: #fff;
   font: inherit;
-  font-size: 0.92rem;
+  font-size: 0.9rem;
   cursor: pointer;
-  transition: background 140ms ease, border-color 140ms ease, transform 140ms ease;
+  transition: background 140ms ease, box-shadow 140ms ease, transform 140ms ease;
 }
 
-.cfg-btn.is-on { border-color: var(--accent); background: rgba(78, 161, 255, 0.22); }
+.cfg-btn.is-on {
+  background: rgba(78, 161, 255, 0.26);
+  box-shadow: inset 0 0 0 1px rgba(120, 190, 255, 0.8);
+}
 
+.cfg-x {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.cfg-x svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+/* Foco no idioma da HUD: fundo mais claro + escala, nunca uma moldura. */
 .cfg-btn:focus,
 .cfg-btn:focus-visible,
 .cfg-row:focus,
 .cfg-row:focus-visible {
   outline: none;
-  background: rgba(255, 255, 255, 0.22);
-  border-color: rgba(255, 255, 255, 0.6);
-  transform: scale(1.02);
+  background: rgba(255, 255, 255, 0.24);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.5);
+  transform: scale(1.03);
 }
 
 .cfg-rows { display: flex; flex-direction: column; gap: 4px; }
@@ -91,29 +157,29 @@
   align-items: center;
   gap: 10px;
   padding: 11px 14px;
-  border: 1px solid transparent;
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
   cursor: pointer;
 }
 
 .cfg-row.is-off { opacity: 0.42; }
-.cfg-label { font-size: 0.95rem; }
-.cfg-value { font-size: 0.95rem; color: rgba(255, 255, 255, 0.72); min-width: 92px; text-align: right; }
-.cfg-arrow { font-size: 1.1rem; color: rgba(255, 255, 255, 0.45); }
+.cfg-label { font-size: 0.94rem; }
+.cfg-value { font-size: 0.94rem; color: rgba(255, 255, 255, 0.7); min-width: 96px; text-align: right; }
+.cfg-arrow { font-size: 1.1rem; color: rgba(255, 255, 255, 0.4); }
 
-.cfg-foot { display: flex; justify-content: space-between; gap: 10px; }
-.cfg-btn-primary { background: var(--accent); border-color: var(--accent); color: #06121f; font-weight: 600; }
+.cfg-foot { display: flex; justify-content: flex-end; }
 
-/* TV: alvos maiores e uma coluna só. */
+/* TV: alvos maiores, uma coluna só. */
 .pl.is-tv .cfg-modal { width: min(880px, 100%); }
-.pl.is-tv .cfg-btn { padding: 13px 20px; font-size: 1rem; }
+.pl.is-tv .cfg-btn { padding: 12px 20px; font-size: 1rem; }
 .pl.is-tv .cfg-row { padding: 14px 16px; }
+.pl.is-tv .cfg-x { padding: 0; }
 
 @media (max-width: 560px) {
-  .cfg-modal { padding: 16px 14px 14px; gap: 10px; }
-  .cfg-preview-stage { min-height: 96px; }
+  .cfg-modal { padding: 14px 14px 12px; gap: 10px; }
+  .cfg-preview-stage { min-height: 110px; }
   .cfg-presets { gap: 6px; }
-  .cfg-btn { padding: 8px 12px; font-size: 0.85rem; }
-  .cfg-value { min-width: 78px; }
+  .cfg-btn { padding: 8px 12px; font-size: 0.84rem; }
+  .cfg-value { min-width: 80px; }
 }
