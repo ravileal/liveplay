@@ -43,6 +43,8 @@ node tv_v13.js                   # pé das sessões atrás da HUD, só a faixa a
 PLAYER_BASE=http://127.0.0.1:8099 PLAYER_LOCAL_PATH=/animes/<arquivo>.mkv node hud_v1.js
                                  # ícones únicos, sem mapa de peças, menu de legendas acima das pills,
                                  # pé + gaveta de sessões e modo TV sem X/tela cheia com setas navegando
+node nav_v1.js                   # &tv=1: ↓ da fileira de baixo abre a gaveta e um ↓ só foca o slider;
+                                 # telefone: arrastar abre/fecha a gaveta e 20 px não abrem
 node deeplink_v1.js              # deep link ?hash=&index=&autoplay=1: abre no arquivo, espera ~30 s
 node local_v1.js                 # arquivo da biblioteca (?local=<ref>) e o Fechar escondido no iframe
 node report_v1.js                # &report= (POST a cada 15 s, pause, pagehide) e &translate=1 + OK alternando
