@@ -231,6 +231,17 @@ class StubNode {
     return all.length ? all[0] : null;
   }
   getElementById(id) { return this.querySelector('#' + id); }
+  /* The gesture code asks "did this press start on a control?" with a
+     comma-separated selector; the nearest element that matches answers. */
+  closest(selector) {
+    const parts = String(selector).split(',').map((part) => part.trim()).filter(Boolean);
+    let cursor = this;
+    while (cursor && cursor.nodeType === 1) {
+      if (parts.some((part) => matches(cursor, part))) return cursor;
+      cursor = cursor.parentNode;
+    }
+    return null;
+  }
 }
 
 function matches(node, part) {
@@ -327,7 +338,32 @@ class StubDocument {
   querySelectorAll(selector) { return this.body.querySelectorAll(selector); }
   getElementById(id) { return this.body.querySelector('#' + id); }
   addEventListener(type, fn, opts) { this.listeners.push({ type, fn, opts }); }
-  removeEventListener() {}
+  removeEventListener(type, fn) {
+    const at = this.listeners.findIndex((entry) => entry.type === type && entry.fn === fn);
+    if (at >= 0) this.listeners.splice(at, 1);
+  }
+  /* A pointer that starts on the stage may end anywhere: the document is the
+     only place that sees the end of the gesture, so it has to dispatch too. */
+  dispatchEvent(event) {
+    const evt = event || {};
+    const listeners = this.listeners.slice();
+    for (let i = 0; i < listeners.length; i++) {
+      const entry = listeners[i];
+      if (entry.type !== evt.type) continue;
+      entry.fn.call(this, Object.assign({
+        type: evt.type,
+        target: evt.target || this,
+        currentTarget: this,
+        clientX: 0,
+        button: 0,
+        pointerType: 'mouse',
+        pointerId: 1,
+        preventDefault() {},
+        stopPropagation() {},
+      }, evt));
+    }
+    return true;
+  }
   exitFullscreen() { this.fullscreenElement = null; }
 }
 

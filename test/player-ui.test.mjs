@@ -354,15 +354,20 @@ test('translate opts in before the track list, so the pt-BR rendition is there',
 
 /* -------------------------------------------------------------- destroy */
 
-test('destroy removes the DOM, the listeners and leaves the document alone', async () => {
+test('destroy removes the DOM, the listeners, and adds nothing else to the document', async () => {
   const env = setup({ mount: { onClose() {} } });
   const video = env.wrap.querySelector('video');
   assert.ok(video.listenerCount('timeupdate') > 0, 'the engine listens while mounted');
-  assert.equal(env.doc.listeners.length, 0, 'nothing is registered on the document');
+  // The swipe is the one piece that lives on the document: a gesture starts on
+  // the stage and may end anywhere, so `pointerup` follows the finger and
+  // `pointercancel` drops it. Nothing else of the player belongs there.
+  assert.deepEqual(env.doc.listeners.map((entry) => entry.type).sort(),
+    ['pointercancel', 'pointerup'], 'only the swipe listens on the document');
   env.player.destroy();
   assert.equal(env.container.children.length, 0, 'the subtree is gone');
   assert.equal(video.listenerCount(), 0, 'every media listener was taken back');
   assert.equal(env.wrap.parentNode, null, 'the wrapper is detached from the host');
+  assert.equal(env.doc.listeners.length, 2, 'destroy added nothing to the document');
   env.player.destroy(); // idempotent
   assert.equal(env.container.children.length, 0);
 });

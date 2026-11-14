@@ -315,6 +315,73 @@ test('no chapters in the answer: nothing appears instead of erroring', async () 
 });
 
 
+/* ----------------------------------------- the remote and gesture doors */
+
+test('on the TV, down from the bottom row opens the sessions drawer', async () => {
+  const env = setup({ routes: [['/markers/', MARKERS]], mount: { tv: true } });
+  try {
+    await settle();
+    const play = env.$('#pl-play');
+    play.focus();
+    assert.equal(env.doc.activeElement, play, 'a button of the bottom row holds the focus');
+    const before = env.video.currentTime;
+
+    // The bottom row is the end of the column, so down from it is the drawer
+    // and not a volume step: on a ten-foot screen the sessions have to be one
+    // press away from the buttons the user is already on.
+    assert.equal(env.player.handleKey('ArrowDown'), true, 'the press is consumed');
+    assert.ok(env.root.querySelector('.seek-strip'), 'the drawer came down');
+    assert.equal(env.video.currentTime, before, 'and the playhead did not move');
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('on the TV, down with nothing focused lands on the slider on the first press', async () => {
+  const env = setup({ routes: [['/markers/', MARKERS]], mount: { tv: true } });
+  try {
+    await settle();
+    // The test is about ONE press, so it starts from an awake HUD and says so
+    // instead of silently accepting a first press that only wakes the bar.
+    assert.equal(env.$('.pl-stage').classList.contains('is-idle'), false, 'the HUD starts awake');
+    const active = env.doc.activeElement;
+    if (active && active.blur) active.blur();
+    assert.equal(env.doc.activeElement, null, 'nothing holds the focus');
+
+    assert.equal(env.player.handleKey('ArrowDown'), true, 'the press is consumed');
+    assert.equal(env.doc.activeElement, env.$('#pl-seek'), 'the slider has the focus after one press');
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('a swipe up over the picture opens the drawer and a swipe down closes it', async () => {
+  const env = setup({ routes: [['/markers/', MARKERS]] });
+  const stage = env.$('.pl-stage');
+  // A press on the picture plus its release on the document: the gesture is
+  // followed across elements, like a real pointer that leaves the stage.
+  const swipe = (fromY, toY) => {
+    stage.dispatchEvent({ type: 'pointerdown', pointerType: 'touch', clientX: 300, clientY: fromY, bubbles: true });
+    env.doc.dispatchEvent({ type: 'pointerup', pointerType: 'touch', clientX: 300, clientY: toY, bubbles: true });
+  };
+  try {
+    await settle();
+    // Twenty pixels is a tap with a shake, not a flick: the drawer stays shut.
+    swipe(600, 580);
+    assert.equal(env.root.querySelector('.seek-strip'), null, 'a short drag opens nothing');
+
+    swipe(600, 400);
+    assert.ok(env.root.querySelector('.seek-strip'), 'a swipe up brings the sessions');
+    assert.ok(stage.classList.contains('is-strip-open'), 'and the stage knows it is open');
+
+    swipe(400, 600);
+    assert.equal(stage.classList.contains('is-strip-open'), false, 'a swipe down puts them away');
+    assert.equal(env.root.querySelector('.seek-strip.is-in'), null, 'the panel is not the visible one any more');
+  } finally {
+    env.player.destroy();
+  }
+});
+
 /* ------------------------------------------------------------------ modal */
 
 test('the gear and `s` open the caption settings, Escape closes them', async () => {
