@@ -14,7 +14,16 @@ const ICONS = {
   pause: '<path d="M9 5v14M15 5v14"/>',
   back: '<path d="M11 6L5 12l6 6M19 6l-6 6 6 6"/>',
   fwd: '<path d="M13 6l6 6-6 6M5 6l6 6-6 6"/>',
+  gear: '<circle cx="12" cy="12" r="3.2"/>' +
+    '<path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3' +
+    ' 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1' +
+    'a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1' +
+    'a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3' +
+    'h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1' +
+    'a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1' +
+    'a1.7 1.7 0 0 0-1.5 1z"/>',
 };
+
 
 const SUB_ICON = '<rect class="pl-subs-frame" x="3.5" y="5" width="17" height="14" rx="3"/>' +
   '<path class="pl-subs-line" d="M7.5 14.5h3.5M13 14.5h3.5"/>';
@@ -30,9 +39,14 @@ const RING_CIRC = 2 * Math.PI * RING_RADIUS;
 
 /* `withClose` is false when the host gave no `onClose`: a close button that
    cannot close anything is worse than no button (and on the TV the remote's
-   back key is the host's). */
+   back key is the host's).
+
+   `withPieces` is true for a torrent target only: a library file has no pieces
+   to map, and an empty map would read as "0% downloaded" over a file that is
+   entirely on disk. */
 export function playerMarkup(options = {}) {
   const withClose = options.withClose !== false;
+  const withPieces = options.withPieces === true;
   return `
 <section id="player" class="pl" hidden aria-label="Player">
   <div id="pl-stage" class="pl-stage">
@@ -70,8 +84,17 @@ export function playerMarkup(options = {}) {
     </div>
 
     <footer class="pl-bottom">
+      <div id="pl-pills" class="pl-pills">
+        <button id="seek-skip-intro" class="pl-pill" type="button" hidden>Pular abertura</button>
+        <button id="seek-next-episode" class="pl-pill pl-pill-accent" type="button" hidden>Próximo episódio</button>
+      </div>
+
       <div id="pl-seek" class="pl-seek" role="slider" tabindex="0"
            aria-label="Progresso" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div id="pl-chapters" class="pl-chapters" role="group" aria-label="Capítulos" hidden>
+          <div id="pl-chapters-rail" class="pl-chapters-rail"></div>
+        </div>
+        ${withPieces ? '<div id="pl-pieces" class="pl-pieces" aria-hidden="true" hidden></div>' : ''}
         <div class="pl-seek-track">
           <div id="pl-seek-buffer" class="pl-seek-buffer"></div>
           <div id="pl-seek-played" class="pl-seek-played"></div>
@@ -81,6 +104,7 @@ export function playerMarkup(options = {}) {
           <span id="pl-time-now">0:00</span>
           <span id="pl-time-total">--:--</span>
         </div>
+        <div id="pl-chapter-peek" class="pl-chapter-peek" hidden aria-hidden="true"></div>
         <div id="seek-preview" class="seek-preview" hidden aria-hidden="true">
           <img id="seek-preview-img" alt="" draggable="false" hidden>
         </div>
@@ -128,6 +152,11 @@ export function playerMarkup(options = {}) {
             <ul id="subs-menu" class="pl-menu pl-subs-menu" role="listbox" aria-label="Faixas de legenda" hidden></ul>
           </div>
         </div>
+
+        <button id="pl-cfg" class="pl-icon pl-cfg-btn" type="button"
+                aria-label="Configurações de legendas" aria-haspopup="dialog" aria-expanded="false">
+          <svg class="pl-ico-gear" viewBox="0 0 24 24" aria-hidden="true">${ICONS.gear}</svg>
+        </button>
       </div>
 
       <p id="player-hint" class="pl-hint hint" hidden></p>
@@ -135,6 +164,28 @@ export function playerMarkup(options = {}) {
         <button id="player-retry" class="btn small pl-retry" type="button" hidden>Tentar de novo</button>
       </div>
     </footer>
+  </div>
+
+  <div id="cfg-scrim" class="cfg-scrim" hidden>
+    <div id="cfg-modal" class="cfg-modal" role="dialog" aria-modal="true"
+         aria-label="Configurações de legendas">
+      <header class="cfg-head">
+        <h2 class="cfg-title">Legendas</h2>
+        <button id="cfg-close" class="cfg-btn cfg-x" type="button" aria-label="Fechar">
+          <svg viewBox="0 0 24 24" aria-hidden="true">${ICONS.close}</svg>
+        </button>
+      </header>
+      <div class="cfg-preview">
+        <div id="cfg-preview-stage" class="cfg-preview-stage">
+          <span id="cfg-preview-text" class="cfg-preview-text">É assim que a legenda vai aparecer no filme.</span>
+        </div>
+      </div>
+      <div class="cfg-section">
+        <span class="cfg-section-label">Presets</span>
+        <div id="cfg-presets" class="cfg-presets"></div>
+      </div>
+      <div id="cfg-rows" class="cfg-rows"></div>
+    </div>
   </div>
 </section>`;
 }
@@ -168,6 +219,13 @@ export function collectNodes(root) {
     preview: $('seek-preview'),
     previewImg: $('seek-preview-img'),
     previewTime: $('seek-preview-time'),
+    pills: $('pl-pills'),
+    skipIntro: $('seek-skip-intro'),
+    nextEpisode: $('seek-next-episode'),
+    chapters: $('pl-chapters'),
+    chaptersRail: $('pl-chapters-rail'),
+    chapterPeek: $('pl-chapter-peek'),
+    pieces: $('pl-pieces'),
     play: $('pl-play'),
     back: $('pl-back'),
     fwd: $('pl-fwd'),
@@ -181,6 +239,14 @@ export function collectNodes(root) {
     subsToggle: $('subs-toggle'),
     subsMenu: $('subs-menu'),
     subsCurrent: $('subs-current'),
+    cfg: $('pl-cfg'),
+    cfgScrim: $('cfg-scrim'),
+    cfgModal: $('cfg-modal'),
+    cfgClose: $('cfg-close'),
+    cfgPresets: $('cfg-presets'),
+    cfgRows: $('cfg-rows'),
+    cfgPreviewStage: $('cfg-preview-stage'),
+    cfgPreviewText: $('cfg-preview-text'),
     hint: $('player-hint'),
     retry: $('player-retry'),
   };

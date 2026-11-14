@@ -4,13 +4,23 @@ Puppeteer contra o app de verdade em `http://127.0.0.1:8099` (o mesmo Chromium
 do host, sem download de browser). Eles provam o que o teste de unidade não
 alcança: gesto de dedo, layout medido, miniatura servida, HUD e legendas.
 
-# O player é um pacote desde a 0.3.0: `lib_mount.js` é o harness atual (monta a lib na
-# página real, num documento em branco e dentro de um iframe). Os scripts abaixo são a
-# história da UI anterior (globais window.LP/LPChrome, faixa de capítulos, modal de
-# configurações) e não valem mais como prova.
+# O player é um pacote desde a 0.3.0: `lib_mount.js` é o harness do pacote (monta a lib na
+# página real, num documento em branco e dentro de um iframe) e `lib_chrome.js` é a prova das
+# quatro peças que voltaram na 0.3.1 (pills de abertura/próximo, faixa de capítulos, mapa de
+# peças e modal de legenda). Os scripts abaixo são a história da UI anterior (globais
+# window.LP/LPChrome, faixa de capítulos, modal de configurações) e não valem mais como prova.
 ```bash
 cd test/browser
 npm install puppeteer-core@23     # uma vez; node_modules fica no .gitignore
+
+# a lib: página real + documento em branco + iframe
+PLAYER_BASE=http://127.0.0.1:8501 PLAYER_TOKEN=<token> LOCAL_REF=<base64url> node lib_mount.js
+
+# o chrome novo: arquivo real da biblioteca, com os markers que o engine devolve
+PLAYER_BASE=http://127.0.0.1:8501 PLAYER_TOKEN=<token> \
+  PLAYER_LOCAL_PATH="/mnt/hdd/animes/Show/Season 1/Ep.mkv" \
+  PLAYER_HASH=<hash de um torrent em /api/torrents> node lib_chrome.js
+
 node smoke.js                    # invariantes do player (15 checagens)
 node home_v1.js                  # vitrine: grade, miniatura, play, modo lista
 node home_add.js                 # colar magnet -> cartão na grade (API mockada)

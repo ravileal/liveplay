@@ -16,6 +16,7 @@
 
 import './styles/player.css';
 import './styles/extras.css';
+import './styles/settings.css';
 import './styles/lib.css';
 
 import { createApi } from './api.js';
@@ -23,8 +24,10 @@ import { playerMarkup, collectNodes } from './template.js';
 import { createChrome } from './chrome.js';
 import { createEngine, localName, targetKey } from './engine.js';
 import { createSubs } from './subs.js';
+import { createExtras } from './extras.js';
+import { createSettings } from './settings.js';
 
-export const VERSION = '0.1.0';
+export const VERSION = '0.3.1';
 
 function normalizeTarget(target) {
   if (!target || typeof target !== 'object') {
@@ -61,7 +64,12 @@ export function mount(container, options = {}) {
 
   const wrap = doc.createElement('div');
   wrap.className = 'lp-root';
-  wrap.innerHTML = playerMarkup({ withClose: typeof opts.onClose === 'function' }).trim();
+  wrap.innerHTML = playerMarkup({
+    withClose: typeof opts.onClose === 'function',
+    // A library file has no pieces to map: the strip is not even rendered, so
+    // there is no way to read "0% downloaded" over a file that is all on disk.
+    withPieces: target.kind === 'torrent',
+  }).trim();
   const root = wrap.querySelector('#player');
   const nodes = collectNodes(root);
   container.appendChild(wrap);
@@ -81,6 +89,11 @@ export function mount(container, options = {}) {
   ctx.ui = createChrome(ctx);
   ctx.eng = createEngine(ctx);
   ctx.subs = createSubs(ctx);
+  // The seek extras and the caption settings come last: both read the engine
+  // and the caption layer, and the chrome reaches them through `ctx` at the
+  // moment a key or a click arrives (nothing is bound before it exists).
+  ctx.extras = createExtras(ctx);
+  ctx.settings = createSettings(ctx);
   // The seek preview URL belongs to the engine (it knows the target), the chrome only asks.
   ctx.thumbs = ctx.eng.thumbs;
 
@@ -128,6 +141,8 @@ export function mount(container, options = {}) {
       ctx.destroyed = true;
       try { ctx.eng.destroy(); } catch (e) { /* noop */ }
       try { ctx.subs.destroy(); } catch (e) { /* noop */ }
+      try { ctx.extras.destroy(); } catch (e) { /* noop */ }
+      try { ctx.settings.destroy(); } catch (e) { /* noop */ }
       try { ctx.ui.destroy(); } catch (e) { /* noop */ }
       if (wrap.parentNode) wrap.parentNode.removeChild(wrap);
       // Nothing of ours stays bound to the media element.

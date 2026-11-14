@@ -13,6 +13,8 @@ import { parseVtt, cueAt } from './vtt.js';
 const SUBS_TICK_MS = 250;
 const CAPTION_FONT = 'clamp(17px, 2.4vh, 34px)';
 const CAPTION_FONT_BIG = 'clamp(24px, 3.4vh, 52px)';
+const CAPTION_SHADOW = '0 0 3px #000, 0 0 7px rgba(0, 0, 0, 0.85), ' +
+  '2px 2px 3px #000, -2px 2px 3px #000, 2px -2px 3px #000, -2px -2px 3px #000';
 
 export function createSubs(ctx) {
   const api = ctx.api;
@@ -34,6 +36,8 @@ export function createSubs(ctx) {
     layer: null,
     painted: null,
     translation: false,
+    // The caption style as the settings modal left it (null: the built-in one).
+    style: null,
   };
 
   /* Listeners are tracked so `destroy()` can take every one of them back. */
@@ -84,12 +88,23 @@ export function createSubs(ctx) {
     return null;
   }
 
+  /* ISO 639-1 is `pt`, but the tracks people actually ship are tagged with the
+     639-2 and regional codes: `por` is what mkvmerge writes for "Português
+     (Brazilian)", `pob` turns up on Blu-rays, `pb`/`br`/`bra` in hand-tagged
+     rips. Matching only the `pt` prefix left the default on the English track
+     and the TV played the original language. */
+  function isPortuguese(lang) {
+    const v = String(lang || '').toLowerCase().replace(/[^a-z]/g, '');
+    return v.slice(0, 2) === 'pt' || v === 'por' || v === 'pob' || v === 'pb' ||
+      v === 'br' || v === 'bra';
+  }
+
   /* Translation first (the server publishes it alongside the original), then a
      Portuguese track, then the first one. */
   function defaultId(tracks) {
     for (let i = 0; i < tracks.length; i++) if (tracks[i].translated) return String(tracks[i].id);
     for (let i = 0; i < tracks.length; i++) {
-      if (String(tracks[i].lang || '').toLowerCase().indexOf('pt') === 0) return String(tracks[i].id);
+      if (isPortuguese(tracks[i].lang)) return String(tracks[i].id);
     }
     return tracks.length ? String(tracks[0].id) : '';
   }
@@ -305,9 +320,31 @@ export function createSubs(ctx) {
   }
 
   function captionFont() {
+    const cfg = state.style;
     const h = stageHeight();
     const w = ctx.win.innerWidth || 0;
+    if (cfg && Number(cfg.size) > 0) {
+      // An explicit size is a TV size: the same number reads smaller on a
+      // 1080p panel, so it scales with the stage instead of being absolute.
+      const scale = (h >= 700 || w >= 1200) ? 1.35 : 1;
+      return Math.round(Number(cfg.size) * scale) + 'px';
+    }
     return (w >= 1200 || h >= 700) ? CAPTION_FONT_BIG : CAPTION_FONT;
+  }
+
+  /* The style the viewer chose in the settings modal: colour, font, shadow and
+     the plate behind the text. Applied to the layer itself, so a repaint never
+     has to know about it. */
+  function styleLayer(layer) {
+    const cfg = state.style || {};
+    layer.style.color = cfg.color || '#fff';
+    if (cfg.font) layer.style.fontFamily = cfg.font;
+    layer.style.textShadow = cfg.textShadow || CAPTION_SHADOW;
+    const bg = String(cfg.bg || 'none');
+    layer.style.background = bg === 'none' ? 'transparent'
+      : (bg === 'solid' ? 'rgba(0, 0, 0, 0.72)' : 'rgba(0, 0, 0, 0.42)');
+    layer.style.padding = bg === 'none' ? '0 8px' : '2px 12px';
+    layer.style.borderRadius = bg === 'none' ? '0' : '8px';
   }
 
   function ensureLayer() {
@@ -338,14 +375,14 @@ export function createSubs(ctx) {
     s.whiteSpace = 'pre-line';
     s.wordWrap = 'break-word';
     s.fontSize = captionFont();
-    s.textShadow = '0 0 3px #000, 0 0 7px rgba(0, 0, 0, 0.85), ' +
-      '2px 2px 3px #000, -2px 2px 3px #000, 2px -2px 3px #000, -2px -2px 3px #000';
+    s.textShadow = CAPTION_SHADOW;
     s.display = 'none';
     // Before the chrome: over the picture, under the HUD and the menus.
     const hud = stage.querySelector('.pl-top');
     if (hud && hud.parentNode === stage) stage.insertBefore(layer, hud);
     else stage.appendChild(layer);
     state.layer = layer;
+    styleLayer(layer);
     return layer;
   }
 
@@ -358,16 +395,25 @@ export function createSubs(ctx) {
     const bar = nodes.bottom;
     const stage = video.parentNode;
     let bottom = 96;
+    let stageHeightPx = 0;
     try {
       const stageRect = stage.getBoundingClientRect();
       const barRect = bar.getBoundingClientRect();
+      stageHeightPx = stageRect.height;
       if (stageRect.height > 0 && barRect.height > 0) {
         const gap = stageRect.height < 480 ? 2 : 4;
         bottom = Math.max(12, Math.round(stageRect.bottom - barRect.top + gap));
       }
     } catch (e) { /* keep the fallback */ }
+    // "Posição na tela" in the settings modal overrides the bar anchor: the
+    // viewer asked for a fraction of the picture, not for a gap under the HUD.
+    const pct = state.style ? state.style.bottomPct : null;
+    if (pct !== null && pct !== undefined && stageHeightPx > 0) {
+      bottom = Math.max(12, Math.round((stageHeightPx * Number(pct)) / 100));
+    }
     layer.style.bottom = bottom + 'px';
     layer.style.fontSize = captionFont();
+    styleLayer(layer);
   }
 
   function clear() {
@@ -426,5 +472,15 @@ export function createSubs(ctx) {
   listen(video, 'pause', () => { paint(); stopClock(); });
   listen(video, 'ended', stopClock);
 
-  return { state, load, choose, cycle, togglePair, activeId, enableTranslation, paint, place, destroy, pair };
+  /* The caption style comes from the settings modal and is a style, not a
+     document: it is applied to the layer we already own, and a null config
+     restores the built-in one. */
+  function setStyle(style) {
+    state.style = style || null;
+    place();
+  }
+
+  return {
+    state, load, choose, cycle, togglePair, activeId, enableTranslation, paint, place, setStyle, destroy, pair,
+  };
 }

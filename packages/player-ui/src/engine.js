@@ -6,6 +6,7 @@
 
 import Hls from '../vendor/hls.min.cjs';
 import { waitingLabel, WAIT_MS } from './waiting.js';
+import { sanitizeMarkers } from './markers.js';
 
 const RETRY_MS = 2000;
 const MAX_RETRIES = 60;
@@ -16,6 +17,10 @@ const RESUME_MIN = 20;
 const RESUME_END = 0.93;
 const REPORT_EVERY_MS = 15000;
 const RING_MIN_S = 0.5;
+// The first play of a library file can hit the probe while it is still running
+// (the route answers 404 until ffprobe finishes): ask again a few times.
+const MARKERS_TRIES = 4;
+const MARKERS_RETRY_MS = 1500;
 
 export function targetKey(target) {
   if (!target) return '';
@@ -57,10 +62,12 @@ export function createEngine(ctx) {
     duration: 0,
     localDuration: 0,
     torrent: null,
+    markers: sanitizeMarkers(null),
     pollTimer: null,
     waitTimer: null,
     waitPos: 0,
     waitAt: 0,
+    markersTimer: null,
     waiting: false,
     loading: false,
     downloadPct: 0,
@@ -260,6 +267,9 @@ export function createEngine(ctx) {
         if (h === want) { found = t; break; }
       }
       state.torrent = found;
+      // The piece map needs the file's offset inside the torrent: hand the
+      // whole entry over instead of making the extras fetch it again.
+      if (ctx.extras) ctx.extras.setTorrent(found);
       const pct = Number(found && found.percentDone);
       state.downloadPct = Number.isFinite(pct) ? pct * 100 : 0;
       if (state.waiting) showWaiting();
@@ -356,17 +366,37 @@ export function createEngine(ctx) {
     state.waitTimer = null;
     if (state.pollTimer) clearInterval(state.pollTimer);
     state.pollTimer = null;
+    if (state.markersTimer) clearTimeout(state.markersTimer);
+    state.markersTimer = null;
   }
 
-  function loadDuration(token) {
+  /* The probe answers the duration AND the timeline (chapters, intro, credits):
+     one request feeds the times row, the chapter bar and the pills. A crooked
+     or missing answer leaves the extras hidden instead of raising. */
+  function loadMarkers(token, attempt) {
+    const tries = Number(attempt) || 0;
     api.json(markersPath()).then((data) => {
       if (token !== state.gen) return;
-      const d = Number(data && data.duration);
-      if (Number.isFinite(d) && d > 0) {
+      const clean = sanitizeMarkers(data);
+      state.markers = clean;
+      const d = clean.duration;
+      if (d > 0) {
         state.duration = d;
         ctx.ui.setDuration(d);
       }
-    }).catch(() => { /* no probe yet: video.duration is the fallback */ });
+      if (ctx.extras) ctx.extras.setMarkers(clean);
+    }).catch(() => {
+      if (token !== state.gen) return;
+      // A torrent still waiting for data, or a library file whose ffprobe has
+      // not finished: ask again before giving up on the chapter bar. The
+      // video's own duration is the fallback meanwhile.
+      if (tries + 1 < MARKERS_TRIES) {
+        if (state.markersTimer) clearTimeout(state.markersTimer);
+        state.markersTimer = setTimeout(() => loadMarkers(token, tries + 1), MARKERS_RETRY_MS);
+        return;
+      }
+      if (ctx.extras) ctx.extras.setMarkers(null);
+    });
   }
 
   /* A library file has no torrent UI, but its real duration still has to come
@@ -483,7 +513,7 @@ export function createEngine(ctx) {
     state.gen++;
     const token = state.gen;
     state.resumeAt = savedPosition();
-    loadDuration(token);
+    loadMarkers(token);
     ctx.ui.setName(isLocal ? localName(target.ref) : ctx.name);
     ctx.nodes.root.hidden = false;
     if (!isLocal) {

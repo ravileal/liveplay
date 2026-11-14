@@ -9,11 +9,11 @@ Duas versões, dois arquivos na raiz, e cada uma responde a uma pergunta diferen
 
 | Arquivo | Valor hoje | O que é | Quem olha |
 |---|---|---|---|
-| `VERSION` | `0.3.0` | a release da imagem (SemVer `X.Y.Z`) | tag git `vX.Y.Z`, tag da imagem no GHCR, campo `version` em `/api/health` |
+| `VERSION` | `0.3.1` | a release da imagem (SemVer `X.Y.Z`) | tag git `vX.Y.Z`, tag da imagem no GHCR, campo `version` em `/api/health` |
 | `CONTRACT` | `1` | revisão inteira da superfície HTTP que outros repos consomem — `/api/torrents`, `/hls/…`, `/thumb/…`, `/api/session`, `/markers/…` | campo `contract` em `/api/health`, e quem integra o player |
 
 Os dois são lidos do disco no boot (`app/main.py`), não são constante no código: `/api/health`
-responde `{"ok":true,"version":"0.3.0","contract":1}`, então a imagem que está rodando diz de onde
+responde `{"ok":true,"version":"0.3.1","contract":1}`, então a imagem que está rodando diz de onde
 veio sem ninguém adivinhar pela data do build.
 
 A regra é uma só, aplicada nos dois sentidos:
@@ -199,7 +199,7 @@ Rules:
 | GET | `/` | serve `web/index.html` |
 | GET | `/static/{file}` | serve `web/{file}` (js/css) |
 | GET | `/static/liveplay/{file}` | serve `packages/player-ui/dist/{file}` — o bundle da lib (`PLAYER_UI_DIR`); mesma checagem de nome e o mesmo realpath jail de `/static/`, com CORS porque é um módulo ES importado por um host de outra origem |
-| GET | `/api/health` | `{"ok":true,"version":"0.3.0","contract":1}` — liveness plus the two versions (see Versionamento); also used by healthcheck |
+| GET | `/api/health` | `{"ok":true,"version":"0.3.1","contract":1}` — liveness plus the two versions (see Versionamento); also used by healthcheck |
 | POST | `/api/torrents` | body `{"magnet":"..."}` → `{"hash","id","name"}`; 400 on bad input |
 | GET | `/api/torrents` | `{"torrents":[{hash,id,name,percentDone,rateDownload,rateUpload,eta,status,sizeWhenDone,leftUntilDone,peersConnected,sequentialDownload,files:[...]}]}` |
 | POST | `/api/torrents/{hash}/pause` \| `/resume` | `{"ok":true}` |

@@ -1,9 +1,10 @@
 # @ravileal/liveplay-player
 
 The liveplay player UI as a mountable ES module: HLS playback (hls.js bundled, no CDN), seek bar with
-frame preview, subtitle menu with the server's renditions (including the machine-translated
-`Português (auto)`), a caption layer that also works on a phone, the "waiting for data" overlay, OSD
-feedback and a TV-ready chrome with auto-hide.
+frame preview and the torrent piece map, chapter bar with the title under the pointer, skip-intro and
+next-episode pills, subtitle menu with the server's renditions (including the machine-translated
+`Português (auto)`), a caption layer that also works on a phone, the caption settings modal, the
+"waiting for data" overlay, OSD feedback and a TV-ready chrome with auto-hide.
 
 It is the same UI the PoC page and the TV use: the host decides where it goes and who owns the remote.
 
@@ -34,6 +35,7 @@ const p = mount(containerElement, {
   translate: false,                  // turn pt-BR on before the track list is read
   onClose: () => {},                 // X / Esc: the host decides where to go; no callback, no button
   onReport: ({ position, duration }) => {},   // every 15 s of playback and on pause/ended
+  onNext: () => {},                  // the "Próximo episódio" pill; without it the pill never appears
 });
 
 p.handleKey('ArrowDown');   // true when the player consumed the key
@@ -49,20 +51,42 @@ artifact — the player never fetches a script from a CDN.
 
 | key | action |
 |---|---|
-| `Space` / `Enter` / `k` | play-pause |
-| `ArrowLeft` / `ArrowRight` | −10 s / +10 s (with OSD) |
+| `Space` / `Enter` / `k` | play-pause (on a focused button, `Enter` activates that button) |
+| `ArrowLeft` / `ArrowRight` | −10 s / +10 s; with a pill focused, moves the focus pill ↔ OSD instead |
 | `ArrowUp` / `ArrowDown` | volume +10 % / −10 % |
 | `m` | mute (level zero, second press restores) |
 | `f` | fullscreen |
-| `s` | subtitles: original ↔ pt-BR pair, else next track |
-| `Escape` / back | closes the menu, else calls `onClose` |
+| `c` | subtitles: original ↔ pt-BR pair, else next track |
+| `s` | caption settings (opens/closes the modal; the gear does the same) |
+| `Escape` / back | closes the caption settings, else the subtitle menu, else calls `onClose` |
 | anything else | returns `false` (the host keeps it) |
+
+### What it reads from the engine
+
+| route | what it feeds |
+|---|---|
+| `/markers/<hash>/<index>`, `/markers/local/<ref>` | duration, chapter bar, intro/credits spans (the pills) |
+| `/api/torrents` | the title and where the file starts inside the torrent |
+| `/api/torrents/<hash>/pieces` | the 200-cell piece map (torrent targets only) |
+
+A missing answer is never an error: the bar, the pills and the map stay hidden. The probe is retried a
+few times at boot, because the first play of a library file can hit the route while ffprobe is still
+running.
+
+### Caption settings
+
+The modal writes the same key the standalone player used — `tp.subsStyle` in `localStorage`, a JSON
+object of `size`, `color`, `bg` (`none`/`soft`/`solid`), `shadow`, `shadowDir`, `shadowColor`,
+`bottomPct` and `font`. `storage: false` does not disable it (it is a view preference, not a resume
+position), and a host that wants a clean slate can clear the key.
 
 ### What it does not touch
 
 No `window.fetch` patch (an internal `api()` applies `baseUrl`/`token`), no `location`/`history` reads
-(`target` and `onClose` carry that), no listener on `window`, and the CSS is entirely inside `.lp-root`
-— the host's theme wins through `--accent` (every use is `var(--accent, #4ea1ff)`).
+(`target` and `onClose` carry that), no listener on `window` or `document` (keys are heard on the
+player's own root element, which is what makes the settings modal navigable without host glue), and the
+CSS is entirely inside `.lp-root` — the host's theme wins through `--accent` (every use is
+`var(--accent, #4ea1ff)`).
 
 ### TV
 

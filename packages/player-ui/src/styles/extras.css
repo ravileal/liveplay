@@ -1,13 +1,12 @@
-/* Scoped copy of web/seek-extras.css — see scripts/scope-css.mjs. */
-
 /* Seek bar extras — layered on top of player.css. Dark translucent chrome,
    accent #4ea1ff, pill radii 999px to match the existing round buttons.
-   Owns only the nodes injected by seek-extras.js. */
+   Owns only the nodes src/extras.js touches.
+
+   Everything here is scoped to `.lp-root`, the wrapper `mount()` puts around
+   its own tree: the host's page keeps its own seek bars, pills and modals. */
 
 /* .pl-seek is position:static in player.css; this anchor lets the preview
-   card, its timecode and the chapter ticks sit properly. The pill stack lives
-   on #pl-stage (it must stay visible while the chrome is idle) and is
-   positioned by seek-extras.js. */
+   card, its timecode, the chapter bar and the pills sit properly. */
 .lp-root .pl-seek { position: relative; }
 
 /* ------------------------------------------------------- download ring */
@@ -110,11 +109,7 @@
 .lp-root .pl-seek-track { z-index: 0; }
 
 /* Every mark lives inside the track's own box: top/bottom 0, no negative
-   overhang, so a tick can never paint on the row above or below the slider.
-   It fills the track height (5-6 px at rest, up to 10 px while the track grows
-   under the pointer), stays 3 px wide and plain white with a 1 px dark ring
-   drawn *inside* the box, so it still reads over the blue played fill without
-   spilling a glow onto the chrome. */
+   overhang, so a tick can never paint on the row above or below the slider. */
 .lp-root .seek-chapter-tick {
   position: absolute;
   top: 0;
@@ -136,10 +131,113 @@
 
 /* The subtitle list overlaps the slider (it opens upward from the bottom
    row): while it is open no mark may show through the panel or poke out at
-   its edge, so the ticks leave the picture entirely. The class is mirrored on
-   the stage by seek-extras.js (watchSubsMenu) from #subs-menu[hidden] and
-   .pl-menu-wrap.is-open, both owned by player-ui.js. */
+   its edge, so the ticks and the chapter bar leave the picture entirely. */
 .lp-root .pl-stage.is-menu-open .seek-chapter-tick { display: none; }
+.lp-root .pl-stage.is-menu-open .pl-chapters { opacity: 0; }
+
+/* ------------------------------------------------------- chapter bar */
+
+/* Above the seek, one segment per chapter, width proportional to its length.
+   It is a bar of labels, not a second slider: it does not take the pointer
+   (the seek below keeps the drag) and it is a read-only map of the episode. */
+.lp-root .pl-chapters {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  height: 16px;
+  margin-bottom: 2px;
+  transition: opacity 200ms ease;
+}
+.lp-root .pl-chapters[hidden] { display: none; }
+.lp-root .pl-chapters-rail {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 2px;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 4px;
+}
+.lp-root .pl-chapter {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+  /* Not a control: the pointer belongs to the seek track under it. */
+  pointer-events: none;
+  transition: background 140ms ease;
+}
+.lp-root .pl-chapter-name {
+  font-size: 11px;
+  line-height: 1;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: rgba(255, 255, 255, 0.62);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The chapter the playhead is in, and the one under the pointer. */
+.lp-root .pl-chapter.is-current {
+  background: rgba(78, 161, 255, 0.28);
+  box-shadow: inset 0 0 0 1px rgba(120, 190, 255, 0.5);
+}
+.lp-root .pl-chapter.is-current .pl-chapter-name { color: #fff; }
+.lp-root .pl-chapter.is-peek {
+  background: rgba(255, 255, 255, 0.26);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.4);
+}
+.lp-root .pl-chapter.is-peek .pl-chapter-name { color: #fff; }
+
+/* The title under the pointer, above the bar. Solid plate: it is read over
+   the picture, never over a blurred background. */
+.lp-root .pl-chapter-peek {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% - 2px);
+  max-width: 320px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(8, 10, 12, 0.94);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  z-index: 10;
+}
+.lp-root .pl-chapter-peek[hidden] { display: none; }
+
+/* ------------------------------------------------------- piece map */
+
+/* One dot per cell of the file's byte range: green when every piece under it
+   is on disk, half-toned when only some are. 200 cells, from
+   /api/torrents/<hash>/pieces — the same count the standalone player drew. */
+.lp-root .pl-pieces {
+  display: flex;
+  gap: 1px;
+  height: 4px;
+  margin-bottom: 2px;
+  border-radius: 2px;
+  overflow: hidden;
+}
+.lp-root .pl-pieces[hidden] { display: none; }
+.lp-root .pl-piece {
+  flex: 1 1 0;
+  min-width: 1px;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.12);
+}
+.lp-root .pl-piece.is-on { background: rgba(122, 214, 148, 0.75); }
+.lp-root .pl-piece.is-part { background: rgba(122, 214, 148, 0.35); }
 
 /* ------------------------------------------------------------ preview card */
 
@@ -198,31 +296,81 @@
 }
 .lp-root .seek-preview-time[hidden] { display: none; }
 
-/* ------------------------------------------------------- chapter strip */
-
-/* Slides up over the video, above the seek row. Height is capped so a 720p
-   stage never overflows vertically.
-
-   Translucent layer, not an opaque sheet: the alpha lets the picture read
-   through and the blurred backdrop keeps the card text legible over a bright
-   scene. The gradient is heavier at the bottom (where the meta lives) and
-   lighter at the top edge, so the rail melts into the video instead of
-   ending on a line. */
-
-/* The first frame after insertion: invisible and one step lower, with no
-   transition, so removing this class (after a forced reflow) is what starts
-   the entrance instead of the browser painting the end state directly. */
-
-/* Nenhum navegador tem blur de fundo aqui: o painel precisa ser opaco o
-   bastante sozinho para o texto nao flutuar sobre o quadro. */
-
-/* No thumbnail (503/404, or still loading): the fixed box keeps the card size
-   and shows a quiet placeholder behind the time + title. */
-
-/* D-pad focus and the selected card are the same thing. No extra ring: the
-   selection reads through the lighter plate, the lift and the accent bar. */
-
 /* ------------------------------------------------- skip / next pills */
+
+/* Right-aligned just above the bar, stacked when both are on screen. It is a
+   child of .pl-bottom, so it fades with the rest of the OSD — the shortcuts
+   belong to the chrome, not to the picture. */
+.lp-root .pl-pills {
+  position: absolute;
+  right: 44px;
+  bottom: calc(100% + 8px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  z-index: 6;
+  pointer-events: auto;
+}
+
+.lp-root .pl-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 48px;
+  padding: 0 22px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  transition: background 140ms ease, transform 140ms ease, box-shadow 140ms ease;
+}
+
+.lp-root .pl-pill[hidden] { display: none; }
+
+/* Focus is a background step and a small scale, never a ring. */
+.lp-root .pl-pill:hover,
+.lp-root .pl-pill:focus,
+.lp-root .pl-pill:focus-visible {
+  background: rgba(255, 255, 255, 0.3);
+  outline: none;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  transform: scale(1.04);
+  filter: brightness(1.1);
+}
+
+.lp-root .pl-pill-accent {
+  background: var(--accent, #4ea1ff);
+  border-color: transparent;
+  color: #08111c;
+}
+
+.lp-root .pl-pill-accent:hover,
+.lp-root .pl-pill-accent:focus,
+.lp-root .pl-pill-accent:focus-visible {
+  background: #6fb4ff;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  transform: scale(1.04);
+}
+
+/* ------------------------------------------------------- touch gestures */
+
+/* A finger on the stage must not hand the drag to the browser: a scroll or
+   overscroll gesture makes Chrome/Safari answer with pointercancel. */
+@media (hover: none), (pointer: coarse) {
+.lp-root .pl-stage { touch-action: none; }
+
+  /* The subtitle list is the native scroller inside the stage (.pl-menu,
+     45vh): a long track list has to keep scrolling with a finger. */
+.lp-root .pl-stage.is-menu-open { touch-action: pan-y; }
+}
 
 /* ------------------------------------------------------------ small screens */
 @media (max-width: 760px) {
@@ -231,95 +379,22 @@
 .lp-root .seek-ring.is-buffering .seek-ring-label { font-size: 17px; }
 .lp-root .seek-preview { width: 148px; height: 84px; }
 .lp-root .seek-preview-time { font-size: 12px; padding: 1px 6px; }
-
+.lp-root .pl-chapters { height: 14px; }
+.lp-root .pl-chapter { padding: 0 4px; }
+.lp-root .pl-chapter-name { font-size: 10px; }
+.lp-root .pl-chapter-peek { font-size: 11px; max-width: 220px; }
+.lp-root .pl-pills { right: 18px; }
+.lp-root .pl-pill { height: 40px; padding: 0 16px; font-size: 13px; }
 }
 
-/* Short viewports (720p TVs, landscape phones): shrink the cards so the strip
-   plus the control row still fit without vertical scroll or clipping. */
-
-/* ------------------------------------------------------- touch gestures */
-
-/* A finger on the stage must not hand the drag to the browser: a scroll or
-   overscroll gesture makes Chrome/Safari answer with pointercancel, which is
-   what killed the swipe before pointerup ever ran on a real phone. Owning the
-   vertical axis here keeps the whole gesture in JS. touch-action is not
-   additive, it intersects down the tree, so the stage has to hand the x axis
-   back while the strip is open - otherwise the rail's own pan-x below would
-   resolve to none and a finger could no longer pan it. */
-@media (hover: none), (pointer: coarse) {
-.lp-root .pl-stage { touch-action: none; }
-.lp-root .pl-stage.is-strip-open { touch-action: pan-x; }
-
-  /* The subtitle list is the other native scroller inside the stage
-     (.pl-menu, 45vh). seek-extras.js mirrors its open state on the stage so
-     a long track list keeps scrolling with a finger; a swipe is blocked there
-     anyway, so only the vertical pan is handed back. */
-.lp-root .pl-stage.is-menu-open { touch-action: pan-y; }
-
-  /* Horizontal panning on the rail stays native: a vertical drag there is
-     never a swipe (the JS ignores a gesture that starts on the strip). */
-
-}
 @media (prefers-reduced-motion: reduce) {
 .lp-root .seek-ring,
 .lp-root .seek-ring-arc,
 .lp-root .seek-ring circle,
 .lp-root .seek-ring-label { transition: none; }
 .lp-root .seek-ring.is-buffering .seek-ring-arc { animation: none; }
-
+.lp-root .pl-chapters { transition: none; }
+.lp-root .pl-pill { transition: none; }
+.lp-root .pl-pill:focus,
+.lp-root .pl-pill:focus-visible { transform: none; }
 }
-
-/* While the chapter rail is open it overlays the HUD, so the chrome stays
-   visible underneath and the rail reads as a layer, not a second row. */
-.lp-root .pl-stage.is-idle.is-strip-open .pl-top,
-.lp-root .pl-stage.is-idle.is-strip-open .pl-bottom {
-  opacity: 1;
-  transform: none;
-  pointer-events: auto;
-}
-.lp-root .pl-stage.is-idle.is-strip-open .pl-scrim { opacity: 1; }
-.lp-root .pl-stage.is-idle.is-strip-open { cursor: default; }
-
-/* --------------------------------------------------- rail entrance/exit */
-
-/* Opening: the panel rises 14 px off the bottom edge and fades in over 200 ms
-   ease-out (the base transition above). seek-extras.js inserts it with
-   .is-pre, forces one reflow and removes that class, so the transition has a
-   real starting style to run from. Nothing here blocks a click: the panel and
-   its cards keep pointer-events and opacity only decorates them. */
-
-/* The cards trail the panel: 34 ms apart, stopped after seven steps so a long
-   chapter list never feels slow. backwards with no forwards fill: once a card
-   lands, its own .is-selected lift takes over again instead of being frozen by
-   the animation. Opacity/transform only, so a card is clickable from the
-   first frame (and from behind a still-invisible neighbour). */
-@keyframes lp-seek-strip-card-in {
-  from { opacity: 0; transform: translateY(10px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-
-/* Closing: the reverse, faster - 140 ms ease-in, matching STRIP_EXIT_MS in
-   seek-extras.js. pointer-events is off from the very first frame, so the
-   fading panel never intercepts a tap; the node is removed once the
-   transition is over. */
-
-/* Cards caught mid-stagger when the rail closes: land them at once, the panel
-   opacity carries the exit. */
-
-/* Reduced motion: no slide and no stagger. The panel keeps an opacity-only
-   fade and the same 140 ms window, so the hide timing never changes. */
-
-/* A pill faz parte da HUD: com ela oculta, some também (senão a tela "limpa"
-   ainda mostra o botão de pular abertura). */
-.lp-root .pl-stage.is-idle .seek-pills {
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-}
-
-/* Topo do painel de sessões espiando atrás da HUD: 12 px (~5 % do cartão).
-   Não recebe toque — é convite, quem abre é o ↓ (ou a roda). */
-
-/* Cada tira = topo da thumb do cartão correspondente da faixa. */
-.lp-root .pl-stage.is-idle .seek-peek { opacity: 0; }
-

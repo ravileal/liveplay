@@ -14953,7 +14953,8 @@ var ICONS = {
   play: '<path d="M8.33 5l11 7-11 7z" fill="currentColor" stroke="none"/>',
   pause: '<path d="M9 5v14M15 5v14"/>',
   back: '<path d="M11 6L5 12l6 6M19 6l-6 6 6 6"/>',
-  fwd: '<path d="M13 6l6 6-6 6M5 6l6 6-6 6"/>'
+  fwd: '<path d="M13 6l6 6-6 6M5 6l6 6-6 6"/>',
+  gear: '<circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'
 };
 var SUB_ICON = '<rect class="pl-subs-frame" x="3.5" y="5" width="17" height="14" rx="3"/><path class="pl-subs-line" d="M7.5 14.5h3.5M13 14.5h3.5"/>';
 var VOL_ICON = '<path d="M4 9.5h3.2L12 5.8v12.4L7.2 14.5H4z"/><path d="M15.5 9.2a4 4 0 0 1 0 5.6M18 6.8a7.5 7.5 0 0 1 0 10.4"/>';
@@ -14962,6 +14963,7 @@ var RING_RADIUS = 54;
 var RING_CIRC = 2 * Math.PI * RING_RADIUS;
 function playerMarkup(options = {}) {
   const withClose = options.withClose !== false;
+  const withPieces = options.withPieces === true;
   return `
 <section id="player" class="pl" hidden aria-label="Player">
   <div id="pl-stage" class="pl-stage">
@@ -14999,8 +15001,17 @@ function playerMarkup(options = {}) {
     </div>
 
     <footer class="pl-bottom">
+      <div id="pl-pills" class="pl-pills">
+        <button id="seek-skip-intro" class="pl-pill" type="button" hidden>Pular abertura</button>
+        <button id="seek-next-episode" class="pl-pill pl-pill-accent" type="button" hidden>Pr\xF3ximo epis\xF3dio</button>
+      </div>
+
       <div id="pl-seek" class="pl-seek" role="slider" tabindex="0"
            aria-label="Progresso" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div id="pl-chapters" class="pl-chapters" role="group" aria-label="Cap\xEDtulos" hidden>
+          <div id="pl-chapters-rail" class="pl-chapters-rail"></div>
+        </div>
+        ${withPieces ? '<div id="pl-pieces" class="pl-pieces" aria-hidden="true" hidden></div>' : ""}
         <div class="pl-seek-track">
           <div id="pl-seek-buffer" class="pl-seek-buffer"></div>
           <div id="pl-seek-played" class="pl-seek-played"></div>
@@ -15010,6 +15021,7 @@ function playerMarkup(options = {}) {
           <span id="pl-time-now">0:00</span>
           <span id="pl-time-total">--:--</span>
         </div>
+        <div id="pl-chapter-peek" class="pl-chapter-peek" hidden aria-hidden="true"></div>
         <div id="seek-preview" class="seek-preview" hidden aria-hidden="true">
           <img id="seek-preview-img" alt="" draggable="false" hidden>
         </div>
@@ -15057,6 +15069,11 @@ function playerMarkup(options = {}) {
             <ul id="subs-menu" class="pl-menu pl-subs-menu" role="listbox" aria-label="Faixas de legenda" hidden></ul>
           </div>
         </div>
+
+        <button id="pl-cfg" class="pl-icon pl-cfg-btn" type="button"
+                aria-label="Configura\xE7\xF5es de legendas" aria-haspopup="dialog" aria-expanded="false">
+          <svg class="pl-ico-gear" viewBox="0 0 24 24" aria-hidden="true">${ICONS.gear}</svg>
+        </button>
       </div>
 
       <p id="player-hint" class="pl-hint hint" hidden></p>
@@ -15064,6 +15081,28 @@ function playerMarkup(options = {}) {
         <button id="player-retry" class="btn small pl-retry" type="button" hidden>Tentar de novo</button>
       </div>
     </footer>
+  </div>
+
+  <div id="cfg-scrim" class="cfg-scrim" hidden>
+    <div id="cfg-modal" class="cfg-modal" role="dialog" aria-modal="true"
+         aria-label="Configura\xE7\xF5es de legendas">
+      <header class="cfg-head">
+        <h2 class="cfg-title">Legendas</h2>
+        <button id="cfg-close" class="cfg-btn cfg-x" type="button" aria-label="Fechar">
+          <svg viewBox="0 0 24 24" aria-hidden="true">${ICONS.close}</svg>
+        </button>
+      </header>
+      <div class="cfg-preview">
+        <div id="cfg-preview-stage" class="cfg-preview-stage">
+          <span id="cfg-preview-text" class="cfg-preview-text">\xC9 assim que a legenda vai aparecer no filme.</span>
+        </div>
+      </div>
+      <div class="cfg-section">
+        <span class="cfg-section-label">Presets</span>
+        <div id="cfg-presets" class="cfg-presets"></div>
+      </div>
+      <div id="cfg-rows" class="cfg-rows"></div>
+    </div>
   </div>
 </section>`;
 }
@@ -15095,6 +15134,13 @@ function collectNodes(root) {
     preview: $("seek-preview"),
     previewImg: $("seek-preview-img"),
     previewTime: $("seek-preview-time"),
+    pills: $("pl-pills"),
+    skipIntro: $("seek-skip-intro"),
+    nextEpisode: $("seek-next-episode"),
+    chapters: $("pl-chapters"),
+    chaptersRail: $("pl-chapters-rail"),
+    chapterPeek: $("pl-chapter-peek"),
+    pieces: $("pl-pieces"),
     play: $("pl-play"),
     back: $("pl-back"),
     fwd: $("pl-fwd"),
@@ -15108,6 +15154,14 @@ function collectNodes(root) {
     subsToggle: $("subs-toggle"),
     subsMenu: $("subs-menu"),
     subsCurrent: $("subs-current"),
+    cfg: $("pl-cfg"),
+    cfgScrim: $("cfg-scrim"),
+    cfgModal: $("cfg-modal"),
+    cfgClose: $("cfg-close"),
+    cfgPresets: $("cfg-presets"),
+    cfgRows: $("cfg-rows"),
+    cfgPreviewStage: $("cfg-preview-stage"),
+    cfgPreviewText: $("cfg-preview-text"),
     hint: $("player-hint"),
     retry: $("player-retry")
   };
@@ -15196,6 +15250,7 @@ function createChrome(ctx) {
       stage.classList.add("is-idle");
       hidePreview();
       closeMenu();
+      if (ctx.extras) ctx.extras.hidePeek();
     }, IDLE_MS);
   }
   function reveal() {
@@ -15259,6 +15314,7 @@ function createChrome(ctx) {
     const bufferPct = duration > 0 ? Math.min(100, reach / duration * 100) : 0;
     nodes.buffer.style.width = bufferPct.toFixed(2) + "%";
     nodes.thumb.style.left = pct2.toFixed(3) + "%";
+    if (ctx.extras) ctx.extras.tick(now);
   }
   function ratioFromEvent(evt) {
     const rect = nodes.seek.getBoundingClientRect();
@@ -15456,6 +15512,7 @@ function createChrome(ctx) {
   }
   function route(key) {
     const name = normalizeKey(key);
+    if (ctx.settings && ctx.settings.handleKey(name)) return true;
     if (state.menuOpen) {
       if (name === "ArrowDown") {
         moveMenuFocus(1);
@@ -15480,9 +15537,15 @@ function createChrome(ctx) {
         return true;
       }
     }
+    if (ctx.extras && ctx.extras.handleKey(name)) return true;
     if (name === "Space" || name === "Enter" || name === "k") {
       const focused = doc.activeElement;
-      if (name === "Enter" && focused && root.contains(focused) && focused.tagName === "BUTTON") return false;
+      if (name === "Enter" && focused && root.contains(focused) && focused.tagName === "BUTTON") {
+        if (!focused.hidden) {
+          focused.click();
+          return true;
+        }
+      }
       ctx.eng.toggle();
       return true;
     }
@@ -15511,6 +15574,10 @@ function createChrome(ctx) {
       return true;
     }
     if (name === "s") {
+      if (ctx.settings) ctx.settings.toggle();
+      return true;
+    }
+    if (name === "c") {
       ctx.subs.cycle();
       return true;
     }
@@ -15547,6 +15614,7 @@ function createChrome(ctx) {
   }
   function onSeekPointerMove(evt) {
     const ratio = ratioFromEvent(evt);
+    if (ctx.extras) ctx.extras.peekAtRatio(ratio);
     if (state.dragging) {
       state.dragMoved = true;
       seekToRatio(ratio);
@@ -15611,7 +15679,7 @@ function createChrome(ctx) {
     listen(stage, "pointerdown", () => activity());
     listen(stage, "pointermove", () => activity());
     listen(stage, "click", onClickVideo);
-    listen(stage, "keydown", (evt) => {
+    listen(root, "keydown", (evt) => {
       if (handleKey(evt.key)) {
         evt.preventDefault();
         evt.stopPropagation();
@@ -15623,6 +15691,7 @@ function createChrome(ctx) {
     listen(nodes.seek, "pointercancel", onSeekPointerUp);
     listen(nodes.seek, "pointerleave", () => {
       if (!state.dragging) schedulePreviewHide();
+      if (ctx.extras) ctx.extras.hidePeek();
     });
     listen(video, "play", () => {
       setPlayingUI(true);
@@ -15716,6 +15785,70 @@ function waitingLabel(torrent) {
   return text;
 }
 
+// src/markers.js
+function span(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const start = Number(raw.start);
+  const end = Number(raw.end);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
+  if (start < 0 || end <= start) return null;
+  return { start, end };
+}
+function chapters(data, duration) {
+  const raw = data && typeof data === "object" ? data : {};
+  let list = Array.isArray(raw.chapters) && raw.chapters.length ? raw.chapters : raw.markers;
+  if (!Array.isArray(list)) list = [];
+  const out = [];
+  for (let i = 0; i < list.length; i++) {
+    const ch = list[i] || {};
+    const start = Number(ch.start);
+    if (!Number.isFinite(start) || start < 0) continue;
+    const end = Number(ch.end);
+    out.push({
+      start,
+      end: Number.isFinite(end) && end > start ? end : 0,
+      title: String(ch.title || ch.name || "")
+    });
+  }
+  out.sort((a, b) => a.start - b.start);
+  for (let i = 0; i < out.length; i++) {
+    const next = out[i + 1];
+    if (!out[i].end) out[i].end = next ? next.start : duration > 0 ? duration : out[i].start;
+    if (out[i].end <= out[i].start) out[i].end = out[i].start;
+  }
+  return out;
+}
+function sanitizeMarkers(data) {
+  const out = { duration: 0, chapters: [], intro: null, credits: null, source: "" };
+  if (!data || typeof data !== "object") return out;
+  const duration = Number(data.duration);
+  if (Number.isFinite(duration) && duration > 0) out.duration = duration;
+  out.source = String(data.source || "");
+  out.chapters = chapters(data, out.duration);
+  out.intro = span(data.intro);
+  out.credits = span(data.credits) || span(data.outro);
+  return out;
+}
+function spanHas(spanValue, t) {
+  if (!spanValue) return false;
+  const at = Number(t) || 0;
+  return at >= spanValue.start && at < spanValue.end - 0.2;
+}
+function chapterIndexAt(list, t) {
+  if (!Array.isArray(list) || !list.length) return -1;
+  const at = Number(t) || 0;
+  let found = 0;
+  for (let i = 0; i < list.length; i++) {
+    if (list[i].start <= at + 1e-3) found = i;
+    else break;
+  }
+  return found;
+}
+function chapterAt(list, t) {
+  const index = chapterIndexAt(list, t);
+  return index < 0 ? null : list[index];
+}
+
 // src/engine.js
 var RETRY_MS = 2e3;
 var MAX_RETRIES = 60;
@@ -15726,6 +15859,8 @@ var RESUME_MIN = 20;
 var RESUME_END = 0.93;
 var REPORT_EVERY_MS = 15e3;
 var RING_MIN_S = 0.5;
+var MARKERS_TRIES = 4;
+var MARKERS_RETRY_MS = 1500;
 function targetKey(target) {
   if (!target) return "";
   return target.kind === "local" ? "local:" + String(target.ref) : String(target.hash);
@@ -15768,10 +15903,12 @@ function createEngine(ctx) {
     duration: 0,
     localDuration: 0,
     torrent: null,
+    markers: sanitizeMarkers(null),
     pollTimer: null,
     waitTimer: null,
     waitPos: 0,
     waitAt: 0,
+    markersTimer: null,
     waiting: false,
     loading: false,
     downloadPct: 0,
@@ -15946,6 +16083,7 @@ function createEngine(ctx) {
         }
       }
       state.torrent = found;
+      if (ctx.extras) ctx.extras.setTorrent(found);
       const pct2 = Number(found && found.percentDone);
       state.downloadPct = Number.isFinite(pct2) ? pct2 * 100 : 0;
       if (state.waiting) showWaiting();
@@ -16043,16 +16181,29 @@ function createEngine(ctx) {
     state.waitTimer = null;
     if (state.pollTimer) clearInterval(state.pollTimer);
     state.pollTimer = null;
+    if (state.markersTimer) clearTimeout(state.markersTimer);
+    state.markersTimer = null;
   }
-  function loadDuration(token) {
+  function loadMarkers(token, attempt) {
+    const tries = Number(attempt) || 0;
     api.json(markersPath()).then((data) => {
       if (token !== state.gen) return;
-      const d = Number(data && data.duration);
-      if (Number.isFinite(d) && d > 0) {
+      const clean = sanitizeMarkers(data);
+      state.markers = clean;
+      const d = clean.duration;
+      if (d > 0) {
         state.duration = d;
         ctx.ui.setDuration(d);
       }
+      if (ctx.extras) ctx.extras.setMarkers(clean);
     }).catch(() => {
+      if (token !== state.gen) return;
+      if (tries + 1 < MARKERS_TRIES) {
+        if (state.markersTimer) clearTimeout(state.markersTimer);
+        state.markersTimer = setTimeout(() => loadMarkers(token, tries + 1), MARKERS_RETRY_MS);
+        return;
+      }
+      if (ctx.extras) ctx.extras.setMarkers(null);
     });
   }
   function startHls(token) {
@@ -16158,7 +16309,7 @@ function createEngine(ctx) {
     state.gen++;
     const token = state.gen;
     state.resumeAt = savedPosition();
-    loadDuration(token);
+    loadMarkers(token);
     ctx.ui.setName(isLocal ? localName(target.ref) : ctx.name);
     ctx.nodes.root.hidden = false;
     if (!isLocal) {
@@ -16323,6 +16474,7 @@ function cueAt(cues, time) {
 var SUBS_TICK_MS = 250;
 var CAPTION_FONT = "clamp(17px, 2.4vh, 34px)";
 var CAPTION_FONT_BIG = "clamp(24px, 3.4vh, 52px)";
+var CAPTION_SHADOW = "0 0 3px #000, 0 0 7px rgba(0, 0, 0, 0.85), 2px 2px 3px #000, -2px 2px 3px #000, 2px -2px 3px #000, -2px -2px 3px #000";
 function createSubs(ctx) {
   const api = ctx.api;
   const target = ctx.target;
@@ -16341,7 +16493,9 @@ function createSubs(ctx) {
     timer: null,
     layer: null,
     painted: null,
-    translation: false
+    translation: false,
+    // The caption style as the settings modal left it (null: the built-in one).
+    style: null
   };
   const bound = [];
   function listen(el, type, fn, opts) {
@@ -16377,10 +16531,14 @@ function createSubs(ctx) {
     }
     return null;
   }
+  function isPortuguese(lang) {
+    const v = String(lang || "").toLowerCase().replace(/[^a-z]/g, "");
+    return v.slice(0, 2) === "pt" || v === "por" || v === "pob" || v === "pb" || v === "br" || v === "bra";
+  }
   function defaultId(tracks) {
     for (let i = 0; i < tracks.length; i++) if (tracks[i].translated) return String(tracks[i].id);
     for (let i = 0; i < tracks.length; i++) {
-      if (String(tracks[i].lang || "").toLowerCase().indexOf("pt") === 0) return String(tracks[i].id);
+      if (isPortuguese(tracks[i].lang)) return String(tracks[i].id);
     }
     return tracks.length ? String(tracks[0].id) : "";
   }
@@ -16574,9 +16732,24 @@ function createSubs(ctx) {
     return ctx.win.innerHeight || 0;
   }
   function captionFont() {
+    const cfg = state.style;
     const h = stageHeight();
     const w = ctx.win.innerWidth || 0;
+    if (cfg && Number(cfg.size) > 0) {
+      const scale = h >= 700 || w >= 1200 ? 1.35 : 1;
+      return Math.round(Number(cfg.size) * scale) + "px";
+    }
     return w >= 1200 || h >= 700 ? CAPTION_FONT_BIG : CAPTION_FONT;
+  }
+  function styleLayer(layer) {
+    const cfg = state.style || {};
+    layer.style.color = cfg.color || "#fff";
+    if (cfg.font) layer.style.fontFamily = cfg.font;
+    layer.style.textShadow = cfg.textShadow || CAPTION_SHADOW;
+    const bg = String(cfg.bg || "none");
+    layer.style.background = bg === "none" ? "transparent" : bg === "solid" ? "rgba(0, 0, 0, 0.72)" : "rgba(0, 0, 0, 0.42)";
+    layer.style.padding = bg === "none" ? "0 8px" : "2px 12px";
+    layer.style.borderRadius = bg === "none" ? "0" : "8px";
   }
   function ensureLayer() {
     if (state.layer && state.layer.parentNode) return state.layer;
@@ -16606,12 +16779,13 @@ function createSubs(ctx) {
     s.whiteSpace = "pre-line";
     s.wordWrap = "break-word";
     s.fontSize = captionFont();
-    s.textShadow = "0 0 3px #000, 0 0 7px rgba(0, 0, 0, 0.85), 2px 2px 3px #000, -2px 2px 3px #000, 2px -2px 3px #000, -2px -2px 3px #000";
+    s.textShadow = CAPTION_SHADOW;
     s.display = "none";
     const hud = stage.querySelector(".pl-top");
     if (hud && hud.parentNode === stage) stage.insertBefore(layer, hud);
     else stage.appendChild(layer);
     state.layer = layer;
+    styleLayer(layer);
     return layer;
   }
   function place() {
@@ -16620,17 +16794,24 @@ function createSubs(ctx) {
     const bar = nodes.bottom;
     const stage = video.parentNode;
     let bottom = 96;
+    let stageHeightPx = 0;
     try {
       const stageRect = stage.getBoundingClientRect();
       const barRect = bar.getBoundingClientRect();
+      stageHeightPx = stageRect.height;
       if (stageRect.height > 0 && barRect.height > 0) {
         const gap = stageRect.height < 480 ? 2 : 4;
         bottom = Math.max(12, Math.round(stageRect.bottom - barRect.top + gap));
       }
     } catch (e) {
     }
+    const pct2 = state.style ? state.style.bottomPct : null;
+    if (pct2 !== null && pct2 !== void 0 && stageHeightPx > 0) {
+      bottom = Math.max(12, Math.round(stageHeightPx * Number(pct2) / 100));
+    }
     layer.style.bottom = bottom + "px";
     layer.style.fontSize = captionFont();
+    styleLayer(layer);
   }
   function clear() {
     const layer = state.layer;
@@ -16683,11 +16864,914 @@ function createSubs(ctx) {
     stopClock();
   });
   listen(video, "ended", stopClock);
-  return { state, load, choose, cycle, togglePair, activeId, enableTranslation, paint, place, destroy, pair };
+  function setStyle(style) {
+    state.style = style || null;
+    place();
+  }
+  return {
+    state,
+    load,
+    choose,
+    cycle,
+    togglePair,
+    activeId,
+    enableTranslation,
+    paint,
+    place,
+    setStyle,
+    destroy,
+    pair
+  };
+}
+
+// src/pieces.js
+var B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+function bitfieldBytes(bitfield) {
+  const text = String(bitfield == null ? "" : bitfield).replace(/[^A-Za-z0-9+/]/g, "");
+  if (!text) return new Uint8Array(0);
+  if (typeof atob === "function") {
+    try {
+      const raw = atob(text);
+      const out2 = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) out2[i] = raw.charCodeAt(i) & 255;
+      return out2;
+    } catch (e) {
+    }
+  }
+  const out = new Uint8Array(Math.floor(text.length * 3 / 4));
+  let at = 0;
+  for (let i = 0; i < text.length; i += 4) {
+    const a = B64.indexOf(text.charAt(i));
+    const b = B64.indexOf(text.charAt(i + 1));
+    const c = B64.indexOf(text.charAt(i + 2));
+    const d = B64.indexOf(text.charAt(i + 3));
+    if (a < 0 || b < 0) continue;
+    const triple = a << 18 | b << 12 | (c < 0 ? 0 : c) << 6 | (d < 0 ? 0 : d);
+    if (at < out.length) out[at++] = triple >> 16 & 255;
+    if (c >= 0 && at < out.length) out[at++] = triple >> 8 & 255;
+    if (d >= 0 && at < out.length) out[at++] = triple & 255;
+  }
+  return out;
+}
+function pieceOn(bytes, index) {
+  if (!bytes || !bytes.length) return false;
+  const at = Math.floor(index / 8);
+  if (at < 0 || at >= bytes.length) return false;
+  return (bytes[at] & 128 >> index % 8) !== 0;
+}
+function filePieceRange(file, pieceSize, pieceCount) {
+  const size = Number(pieceSize);
+  const total = Number(pieceCount);
+  if (!file || !Number.isFinite(size) || size <= 0 || !Number.isFinite(total) || total <= 0) {
+    return null;
+  }
+  const offset = Math.max(0, Number(file.offset) || 0);
+  const length = Math.max(0, Number(file.length) || 0);
+  if (!length) return null;
+  const first = Math.min(total - 1, Math.floor(offset / size));
+  const last = Math.min(total - 1, Math.max(first, Math.ceil((offset + length) / size) - 1));
+  return { first, last, count: last - first + 1 };
+}
+function buildCells(options = {}) {
+  const cells = Math.max(1, Math.floor(Number(options.cells) || 200));
+  const bytes = options.bytes || new Uint8Array(0);
+  const range = { first: Math.max(0, Number(options.first) || 0), last: Number(options.last) };
+  const last = Number.isFinite(range.last) ? range.last : -1;
+  if (last < range.first) return [];
+  const span2 = last - range.first + 1;
+  const out = new Array(cells);
+  for (let c = 0; c < cells; c++) {
+    const from = range.first + Math.floor(c * span2 / cells);
+    const to = range.first + Math.max(from, Math.floor((c + 1) * span2 / cells) - 1);
+    let on = 0;
+    let seen = 0;
+    for (let p = from; p <= to; p++) {
+      seen++;
+      if (pieceOn(bytes, p)) on++;
+    }
+    out[c] = seen === 0 || on === 0 ? 0 : on === seen ? 2 : 1;
+  }
+  return out;
+}
+function pieceMap(torrent, index, pieces, cells) {
+  const file = (torrent && Array.isArray(torrent.files) ? torrent.files : []).find((entry) => Number(entry && entry.index) === Number(index));
+  if (!file || !pieces) return null;
+  const range = filePieceRange(file, pieces.pieceSize, pieces.pieceCount);
+  if (!range) return null;
+  const bytes = bitfieldBytes(pieces.bitfield);
+  return buildCells({ bytes, first: range.first, last: range.last, cells });
+}
+
+// src/extras.js
+var PIECES_CELLS = 200;
+var SKIP_TEXT = "Pular abertura";
+var NEXT_TEXT = "Pr\xF3ximo epis\xF3dio";
+function createExtras(ctx) {
+  const nodes = ctx.nodes;
+  const doc = ctx.doc;
+  const video = nodes.video;
+  const target = ctx.target;
+  const isLocal = target.kind === "local";
+  const enc = encodeURIComponent;
+  const state = {
+    markers: sanitizeMarkers(null),
+    chapters: [],
+    shown: { intro: false, next: false },
+    torrent: null,
+    pieces: null,
+    cells: 0,
+    pending: false,
+    peeking: false,
+    destroyed: false
+  };
+  function duration() {
+    if (state.markers && state.markers.duration > 0) return state.markers.duration;
+    const live = Number(video && video.duration);
+    return Number.isFinite(live) && live > 0 ? live : 0;
+  }
+  function at() {
+    return Number(video && video.currentTime) || 0;
+  }
+  function canNext() {
+    return typeof ctx.opts.onNext === "function";
+  }
+  function claim(pill) {
+    if (!pill || pill.hidden) return false;
+    if (state.destroyed) return false;
+    if (ctx.ui.hidden()) return false;
+    if (ctx.ui.state && ctx.ui.state.menuOpen) return false;
+    if (ctx.settings && ctx.settings.isOpen()) return false;
+    const focused = doc.activeElement;
+    if (focused && pill === focused) return true;
+    if (focused && focused !== doc.body && nodes.root.contains(focused)) {
+      const tag = String(focused.tagName || "");
+      if (tag === "INPUT" || tag === "SELECT") return false;
+    }
+    try {
+      pill.focus({ preventScroll: true });
+    } catch (e) {
+      try {
+        pill.focus();
+      } catch (e2) {
+        return false;
+      }
+    }
+    return true;
+  }
+  function setPill(pill, key, show) {
+    if (!pill) return;
+    const was = state.shown[key];
+    if (!show && doc.activeElement === pill) {
+      try {
+        pill.blur();
+      } catch (e) {
+      }
+    }
+    pill.hidden = !show;
+    state.shown[key] = !!show;
+    if (show && !was) claim(pill);
+    if (show) {
+      const text = key === "next" ? NEXT_TEXT : SKIP_TEXT;
+      if (pill.textContent !== text) pill.textContent = text;
+      pill.setAttribute("aria-label", text);
+    }
+  }
+  function tick(position) {
+    if (state.destroyed) return;
+    const t = Number(position == null ? at() : position) || 0;
+    const markers = state.markers;
+    const introOn = !!markers.intro && spanHas(markers.intro, t) && !video.ended;
+    setPill(nodes.skipIntro, "intro", introOn);
+    const end = !!(video && video.ended);
+    const creditsOn = canNext() && !!markers.credits && (spanHas(markers.credits, t) || end && t >= markers.credits.start);
+    setPill(nodes.nextEpisode, "next", creditsOn);
+    paintCurrentChapter(t);
+  }
+  function skipIntro() {
+    const intro = state.markers.intro;
+    if (!intro) return false;
+    const total = duration();
+    let to = intro.end;
+    if (total > 0) to = Math.min(to, Math.max(0, total - 0.25));
+    ctx.eng.seekTo(to);
+    state.shown.intro = false;
+    if (nodes.skipIntro) nodes.skipIntro.hidden = true;
+    tick();
+    return true;
+  }
+  function nextEpisode() {
+    if (!canNext()) return false;
+    const opts = ctx.opts;
+    try {
+      opts.onNext();
+    } catch (e) {
+    }
+    state.shown.next = false;
+    if (nodes.nextEpisode) nodes.nextEpisode.hidden = true;
+    return true;
+  }
+  function focusRing() {
+    const ring = [];
+    [nodes.skipIntro, nodes.nextEpisode].forEach((pill) => {
+      if (pill && !pill.hidden) ring.push(pill);
+    });
+    [nodes.play, nodes.back, nodes.fwd, nodes.mute, nodes.subsToggle, nodes.cfg, nodes.seek].forEach((node) => {
+      if (node && !node.hidden) ring.push(node);
+    });
+    return ring;
+  }
+  function isPill(node) {
+    return node === nodes.skipIntro || node === nodes.nextEpisode;
+  }
+  function handleKey(name) {
+    if (state.destroyed) return false;
+    if (name !== "ArrowLeft" && name !== "ArrowRight") return false;
+    const focused = doc.activeElement;
+    if (!isPill(focused) || focused.hidden) return false;
+    const ring = focusRing();
+    const current = ring.indexOf(focused);
+    if (current < 0) return false;
+    const delta = name === "ArrowRight" ? 1 : -1;
+    const next = ring[(current + delta + ring.length) % ring.length];
+    if (!next) return false;
+    try {
+      next.focus({ preventScroll: true });
+    } catch (e) {
+      try {
+        next.focus();
+      } catch (e2) {
+        return false;
+      }
+    }
+    return true;
+  }
+  function renderChapters() {
+    const bar = nodes.chapters;
+    const rail = nodes.chaptersRail;
+    if (!bar || !rail) return;
+    const list = state.chapters;
+    rail.textContent = "";
+    if (!list.length) {
+      bar.hidden = true;
+      return;
+    }
+    const total = duration();
+    for (let i = 0; i < list.length; i++) {
+      const chapter = list[i];
+      const cell = doc.createElement("div");
+      cell.className = "pl-chapter";
+      cell.setAttribute("data-index", String(i));
+      cell.setAttribute("data-start", String(chapter.start));
+      const span2 = Math.max(1e-3, (chapter.end > chapter.start ? chapter.end : chapter.start + 1) - chapter.start);
+      cell.style.flexGrow = String(span2);
+      const label = doc.createElement("span");
+      label.className = "pl-chapter-name";
+      label.textContent = chapter.title || "Cap\xEDtulo " + (i + 1);
+      cell.appendChild(label);
+      cell.title = (chapter.title || "Cap\xEDtulo " + (i + 1)) + " \xB7 " + fmt(chapter.start);
+      rail.appendChild(cell);
+    }
+    bar.hidden = false;
+    if (total > 0) paintCurrentChapter(at());
+  }
+  function paintCurrentChapter(t) {
+    const rail = nodes.chaptersRail;
+    if (!rail || nodes.chapters.hidden) return;
+    const index = chapterIndexAt(state.chapters, t);
+    const kids = rail.children;
+    for (let i = 0; i < kids.length; i++) {
+      kids[i].classList.toggle("is-current", i === index);
+    }
+  }
+  function peekAtRatio(ratio) {
+    const peek = nodes.chapterPeek;
+    if (!peek || nodes.chapters.hidden || !state.chapters.length) {
+      hidePeek();
+      return;
+    }
+    const value = Math.min(1, Math.max(0, Number(ratio) || 0));
+    const chapter = chapterAt(state.chapters, duration() * value);
+    if (!chapter) {
+      hidePeek();
+      return;
+    }
+    const text = chapter.title || "Cap\xEDtulo";
+    if (peek.textContent !== text) peek.textContent = text;
+    peek.hidden = false;
+    state.peeking = true;
+    const index = state.chapters.indexOf(chapter);
+    const kids = nodes.chaptersRail ? nodes.chaptersRail.children : [];
+    for (let i = 0; i < kids.length; i++) kids[i].classList.toggle("is-peek", i === index);
+  }
+  function hidePeek() {
+    const peek = nodes.chapterPeek;
+    if (!peek) return;
+    peek.hidden = true;
+    state.peeking = false;
+    const kids = nodes.chaptersRail ? nodes.chaptersRail.children : [];
+    for (let i = 0; i < kids.length; i++) kids[i].classList.remove("is-peek");
+  }
+  function renderTicks() {
+    const track = nodes.seekTrack;
+    if (!track) return;
+    const older = track.querySelectorAll(".seek-chapter-tick");
+    for (let i = older.length - 1; i >= 0; i--) {
+      if (older[i].parentNode) older[i].parentNode.removeChild(older[i]);
+    }
+    const total = duration();
+    if (!total) return;
+    for (let i = 0; i < state.chapters.length; i++) {
+      const start = state.chapters[i].start;
+      if (start <= 0.5 || start >= total) continue;
+      const tickNode = doc.createElement("div");
+      tickNode.className = "seek-chapter-tick";
+      tickNode.style.left = (start / total * 100).toFixed(3) + "%";
+      track.appendChild(tickNode);
+    }
+  }
+  function setMarkers(data) {
+    if (state.destroyed) return;
+    state.markers = data && data.chapters ? data : sanitizeMarkers(data);
+    state.chapters = state.markers.chapters || [];
+    renderChapters();
+    renderTicks();
+    tick();
+  }
+  function renderPieces(cells) {
+    const box = nodes.pieces;
+    if (!box) return;
+    if (!cells || !cells.length) {
+      box.textContent = "";
+      box.hidden = true;
+      state.cells = 0;
+      return;
+    }
+    if (state.cells !== cells.length) {
+      box.textContent = "";
+      for (let i = 0; i < cells.length; i++) {
+        const dot = doc.createElement("span");
+        dot.className = "pl-piece";
+        box.appendChild(dot);
+      }
+      state.cells = cells.length;
+    }
+    const kids = box.children;
+    for (let i = 0; i < cells.length; i++) {
+      const dot = kids[i];
+      if (!dot) continue;
+      dot.classList.toggle("is-on", cells[i] === 2);
+      dot.classList.toggle("is-part", cells[i] === 1);
+    }
+    box.hidden = false;
+  }
+  function pollPieces() {
+    if (state.destroyed || isLocal || !state.torrent || state.pending) return;
+    state.pending = true;
+    ctx.api.json("/api/torrents/" + enc(target.hash) + "/pieces").then((data) => {
+      state.pending = false;
+      if (state.destroyed || !state.torrent) return;
+      const cells = pieceMap(state.torrent, target.index, data, PIECES_CELLS);
+      state.pieces = cells;
+      renderPieces(cells);
+    }).catch(() => {
+      state.pending = false;
+    });
+  }
+  function setTorrent(torrent) {
+    if (state.destroyed || isLocal) return;
+    state.torrent = torrent || null;
+    if (!state.torrent) {
+      renderPieces(null);
+      return;
+    }
+    pollPieces();
+  }
+  function destroy() {
+    state.destroyed = true;
+    hidePeek();
+  }
+  if (nodes.skipIntro) {
+    nodes.skipIntro.addEventListener("click", (evt) => {
+      if (evt && evt.stopPropagation) evt.stopPropagation();
+      skipIntro();
+    });
+  }
+  if (nodes.nextEpisode) {
+    nodes.nextEpisode.addEventListener("click", (evt) => {
+      if (evt && evt.stopPropagation) evt.stopPropagation();
+      nextEpisode();
+    });
+  }
+  return {
+    state,
+    setMarkers,
+    setTorrent,
+    tick,
+    skipIntro,
+    nextEpisode,
+    handleKey,
+    peekAtRatio,
+    hidePeek,
+    renderChapters,
+    renderPieces,
+    destroy,
+    focusRing
+  };
+}
+function fmt(seconds) {
+  const total = Math.max(0, Math.floor(Number(seconds) || 0));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor(total % 3600 / 60);
+  const s = total % 60;
+  return (h > 0 ? h + ":" + (m < 10 ? "0" + m : m) : String(m)) + ":" + (s < 10 ? "0" + s : s);
+}
+
+// src/settings.js
+var KEY = "tp.subsStyle";
+var FONTS = [
+  { v: "system", label: "Padr\xE3o", css: 'system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif' },
+  { v: "serif", label: "Serifada", css: '"LPSerif", Georgia, serif' },
+  { v: "mono", label: "Monoespa\xE7ada", css: '"LPMono", "DejaVu Sans Mono", monospace' },
+  { v: "condensed", label: "Condensada", css: '"LPCondensed", "DejaVu Sans Condensed", sans-serif' },
+  { v: "round", label: "Arredondada", css: '"LPRounded", "Adwaita Sans", sans-serif' }
+];
+var SIZES = [0, 18, 22, 26, 30, 36, 44, 52];
+var COLORS = [
+  { v: "#ffffff", label: "Branco" },
+  { v: "#ffe680", label: "Amarelo" },
+  { v: "#8ff0f5", label: "Ciano" },
+  { v: "#b6f7c1", label: "Verde" },
+  { v: "#e8eaed", label: "Cinza claro" }
+];
+var BGS = [
+  { v: "none", label: "Sem fundo" },
+  { v: "soft", label: "Fundo fosco" },
+  { v: "solid", label: "Fundo s\xF3lido" }
+];
+var SHADOWS = ["Nenhuma", "Fraca", "M\xE9dia", "Forte"];
+var DIRS = [
+  { v: "down", label: "Baixo", x: 0, y: 1 },
+  { v: "up", label: "Cima", x: 0, y: -1 },
+  { v: "left", label: "Esquerda", x: -1, y: 0 },
+  { v: "right", label: "Direita", x: 1, y: 0 },
+  { v: "dl", label: "Baixo-esquerda", x: -1, y: 1 },
+  { v: "dr", label: "Baixo-direita", x: 1, y: 1 },
+  { v: "ul", label: "Cima-esquerda", x: -1, y: -1 },
+  { v: "ur", label: "Cima-direita", x: 1, y: -1 }
+];
+var SHADOW_COLORS = [
+  { v: "#000000", label: "Preto" },
+  { v: "#2b1a06", label: "Marrom" },
+  { v: "#07131f", label: "Azul-escuro" },
+  { v: "#3a3a3a", label: "Cinza" }
+];
+var BOTTOMS = [null, 4, 8, 12, 16, 20];
+var DEFAULT = {
+  size: 0,
+  color: "#ffffff",
+  bg: "none",
+  shadow: 2,
+  shadowDir: "down",
+  shadowColor: "#000000",
+  bottomPct: null,
+  font: "system"
+};
+var PRESETS = [
+  { id: "classico", name: "Cl\xE1ssico", cfg: Object.assign({}, DEFAULT) },
+  {
+    id: "contorno",
+    name: "Contorno",
+    cfg: Object.assign({}, DEFAULT, { shadow: 3 })
+  },
+  {
+    id: "cinema",
+    name: "Cinema",
+    cfg: Object.assign({}, DEFAULT, { size: 36, color: "#ffe680", shadow: 1, font: "serif" })
+  },
+  {
+    id: "suave",
+    name: "Suave",
+    cfg: Object.assign({}, DEFAULT, {
+      size: 26,
+      color: "#e8eaed",
+      bg: "soft",
+      shadow: 1,
+      shadowDir: "up",
+      bottomPct: 8,
+      font: "round"
+    })
+  }
+];
+var ROWS = [
+  ["size", "Tamanho"],
+  ["color", "Cor"],
+  ["bg", "Fundo"],
+  ["shadow", "Sombra"],
+  ["shadowDir", "Posi\xE7\xE3o da sombra"],
+  ["shadowColor", "Cor da sombra"],
+  ["bottomPct", "Posi\xE7\xE3o na tela"],
+  ["font", "Fonte"]
+];
+function clone(source) {
+  const out = {};
+  for (const key in source) {
+    if (Object.prototype.hasOwnProperty.call(source, key)) out[key] = source[key];
+  }
+  return out;
+}
+function byValue(list, value, fallback) {
+  for (let i = 0; i < list.length; i++) if (list[i].v === value) return list[i];
+  return fallback;
+}
+function fontCss(id) {
+  return byValue(FONTS, id, FONTS[0]).css;
+}
+function rgba(hex, alpha) {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(hex || "#000000"));
+  if (!m) return "rgba(0, 0, 0, " + alpha + ")";
+  return "rgba(" + parseInt(m[1], 16) + ", " + parseInt(m[2], 16) + ", " + parseInt(m[3], 16) + ", " + alpha + ")";
+}
+function shadowCss(cfg) {
+  const level = Math.min(3, Math.max(0, Number(cfg.shadow) || 0));
+  if (level <= 0) return "none";
+  const dir = byValue(DIRS, cfg.shadowDir, DIRS[0]);
+  const off = [0, 1, 2, 3][level];
+  const blur = [0, 2, 3, 5][level];
+  const alpha = [0, 0.8, 0.92, 1][level];
+  const colour = rgba(cfg.shadowColor, alpha);
+  if (level >= 3) {
+    const points = [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [-1, 1], [1, -1], [-1, -1]];
+    return points.map((p) => p[0] * off + "px " + p[1] * off + "px " + blur + "px " + colour).join(", ");
+  }
+  return dir.x * off + "px " + dir.y * off + "px " + blur + "px " + colour;
+}
+function createSettings(ctx) {
+  const nodes = ctx.nodes;
+  const doc = ctx.doc;
+  const state = { cfg: clone(DEFAULT), open: false, destroyed: false };
+  function storage() {
+    try {
+      return ctx.win && ctx.win.localStorage ? ctx.win.localStorage : null;
+    } catch (e) {
+      return null;
+    }
+  }
+  function load() {
+    const out = clone(DEFAULT);
+    const store = storage();
+    if (!store) return out;
+    let data = null;
+    try {
+      data = JSON.parse(store.getItem(KEY) || "null");
+    } catch (e) {
+      data = null;
+    }
+    if (!data || typeof data !== "object") return out;
+    for (const key in out) {
+      if (!Object.prototype.hasOwnProperty.call(data, key)) continue;
+      if (data[key] === void 0) continue;
+      out[key] = data[key];
+    }
+    if (Object.prototype.hasOwnProperty.call(data, "bottomPct")) out.bottomPct = data.bottomPct;
+    return out;
+  }
+  function save() {
+    const store = storage();
+    if (!store) return;
+    try {
+      store.setItem(KEY, JSON.stringify(state.cfg));
+    } catch (e) {
+    }
+  }
+  function config() {
+    const cfg = state.cfg;
+    return {
+      size: Number(cfg.size) || 0,
+      color: cfg.color || "#ffffff",
+      bg: cfg.bg || "none",
+      bottomPct: cfg.bottomPct === void 0 ? null : cfg.bottomPct,
+      font: fontCss(cfg.font),
+      textShadow: shadowCss(cfg)
+    };
+  }
+  function valueLabel(key) {
+    const cfg = state.cfg;
+    if (key === "size") return Number(cfg.size) > 0 ? cfg.size + " px" : "Autom\xE1tico";
+    if (key === "color") return byValue(COLORS, cfg.color, COLORS[0]).label;
+    if (key === "bg") return byValue(BGS, cfg.bg, BGS[0]).label;
+    if (key === "shadow") return SHADOWS[Math.min(3, Math.max(0, Number(cfg.shadow) || 0))];
+    if (key === "shadowDir") return byValue(DIRS, cfg.shadowDir, DIRS[0]).label;
+    if (key === "shadowColor") return byValue(SHADOW_COLORS, cfg.shadowColor, SHADOW_COLORS[0]).label;
+    if (key === "bottomPct") return cfg.bottomPct === null || cfg.bottomPct === void 0 ? "Autom\xE1tico" : cfg.bottomPct + "%";
+    if (key === "font") return byValue(FONTS, cfg.font, FONTS[0]).label;
+    return "";
+  }
+  const bound = [];
+  function listen(el, type, fn) {
+    if (!el || typeof el.addEventListener !== "function") return;
+    el.addEventListener(type, fn);
+    bound.push([el, type, fn]);
+  }
+  function buildRow(key, label) {
+    const row = doc.createElement("div");
+    row.className = "cfg-row";
+    row.setAttribute("role", "button");
+    row.setAttribute("tabindex", "0");
+    row.setAttribute("data-key", key);
+    const name = doc.createElement("span");
+    name.className = "cfg-label";
+    name.textContent = label;
+    const prev = doc.createElement("span");
+    prev.className = "cfg-arrow";
+    prev.textContent = "\u2039";
+    const value = doc.createElement("span");
+    value.className = "cfg-value";
+    const next = doc.createElement("span");
+    next.className = "cfg-arrow";
+    next.textContent = "\u203A";
+    row.appendChild(name);
+    row.appendChild(prev);
+    row.appendChild(value);
+    row.appendChild(next);
+    row.addEventListener("click", (evt) => {
+      const rect = row.getBoundingClientRect();
+      const right = evt && evt.clientX !== void 0 ? evt.clientX >= rect.left + rect.width / 2 : true;
+      adjust(key, right ? 1 : -1);
+    });
+    return row;
+  }
+  function build() {
+    const presets = nodes.cfgPresets;
+    const rows = nodes.cfgRows;
+    if (!presets || !rows) return;
+    PRESETS.forEach((preset) => {
+      const btn = doc.createElement("button");
+      btn.className = "cfg-btn cfg-preset";
+      btn.type = "button";
+      btn.setAttribute("data-preset", preset.id);
+      btn.textContent = preset.name;
+      listen(btn, "click", () => applyPreset(preset.id));
+      presets.appendChild(btn);
+    });
+    const reset = doc.createElement("button");
+    reset.className = "cfg-btn cfg-reset";
+    reset.type = "button";
+    reset.id = "cfg-reset";
+    reset.textContent = "Restaurar padr\xE3o";
+    listen(reset, "click", () => {
+      state.cfg = clone(DEFAULT);
+      apply();
+    });
+    presets.appendChild(reset);
+    ROWS.forEach(([key, label]) => rows.appendChild(buildRow(key, label)));
+    if (nodes.cfgClose) listen(nodes.cfgClose, "click", () => close());
+    if (nodes.cfg) listen(nodes.cfg, "click", (evt) => {
+      if (evt && evt.stopPropagation) evt.stopPropagation();
+      toggle();
+    });
+    if (ctx.nodes.stage) {
+      listen(nodes.cfgScrim, "click", (evt) => {
+        if (evt && evt.target === nodes.cfgScrim) close();
+      });
+      listen(nodes.cfgModal, "click", (evt) => {
+        if (evt && evt.stopPropagation) evt.stopPropagation();
+      });
+    }
+  }
+  function paintRows() {
+    const rows = nodes.cfgRows ? nodes.cfgRows.querySelectorAll(".cfg-row") : [];
+    const shadow = Number(state.cfg.shadow) || 0;
+    for (let i = 0; i < rows.length; i++) {
+      const key = rows[i].getAttribute("data-key");
+      const value = rows[i].querySelector(".cfg-value");
+      if (value) value.textContent = valueLabel(key);
+      const off = key === "shadowDir" || key === "shadowColor" ? shadow <= 0 || key === "shadowDir" && shadow >= 3 : false;
+      rows[i].classList.toggle("is-off", off);
+    }
+  }
+  function paintPresets() {
+    const buttons = nodes.cfgPresets ? nodes.cfgPresets.querySelectorAll(".cfg-btn") : [];
+    for (let i = 0; i < buttons.length; i++) {
+      const id = buttons[i].getAttribute("data-preset");
+      if (!id) continue;
+      let on = false;
+      const preset = PRESETS.find((entry) => entry.id === id);
+      if (preset) {
+        on = true;
+        for (const key in DEFAULT) {
+          if (!Object.prototype.hasOwnProperty.call(DEFAULT, key)) continue;
+          if (state.cfg[key] !== preset.cfg[key]) on = false;
+        }
+      }
+      buttons[i].classList.toggle("is-on", on);
+    }
+  }
+  function paintPreview() {
+    const text = nodes.cfgPreviewText;
+    const stage = nodes.cfgPreviewStage;
+    if (!text) return;
+    const cfg = state.cfg;
+    const size = Number(cfg.size) > 0 ? Number(cfg.size) : 28;
+    text.style.color = cfg.color || "#fff";
+    text.style.fontFamily = fontCss(cfg.font);
+    text.style.fontSize = Math.max(12, Math.round(size * 0.62)) + "px";
+    text.style.textShadow = shadowCss(cfg);
+    const bg = String(cfg.bg || "none");
+    text.style.background = bg === "none" ? "transparent" : bg === "solid" ? "rgba(0, 0, 0, 0.72)" : "rgba(0, 0, 0, 0.4)";
+    text.style.padding = bg === "none" ? "0" : "2px 8px";
+    text.style.borderRadius = bg === "none" ? "0" : "6px";
+    if (stage) {
+      const height = stage.clientHeight || 128;
+      const pct2 = cfg.bottomPct === null || cfg.bottomPct === void 0 ? 6 : Number(cfg.bottomPct);
+      stage.style.paddingBottom = Math.max(6, Math.round(height * pct2 / 100)) + "px";
+    }
+  }
+  function apply() {
+    save();
+    paintRows();
+    paintPresets();
+    paintPreview();
+    if (ctx.subs && typeof ctx.subs.setStyle === "function") ctx.subs.setStyle(config());
+  }
+  function cycle(list, current, delta) {
+    let at = 0;
+    for (let i = 0; i < list.length; i++) if (list[i] === current) at = i;
+    let next = at + delta;
+    if (next < 0) next = list.length - 1;
+    if (next >= list.length) next = 0;
+    return list[next];
+  }
+  function adjust(key, delta) {
+    const cfg = state.cfg;
+    if (key === "size") cfg.size = cycle(SIZES, Number(cfg.size) || 0, delta);
+    else if (key === "color") cfg.color = cycle(COLORS.map((x) => x.v), cfg.color, delta);
+    else if (key === "bg") cfg.bg = cycle(BGS.map((x) => x.v), cfg.bg || "none", delta);
+    else if (key === "shadow") cfg.shadow = cycle([0, 1, 2, 3], Number(cfg.shadow) || 0, delta);
+    else if (key === "shadowDir") cfg.shadowDir = cycle(DIRS.map((x) => x.v), cfg.shadowDir, delta);
+    else if (key === "shadowColor") cfg.shadowColor = cycle(SHADOW_COLORS.map((x) => x.v), cfg.shadowColor, delta);
+    else if (key === "bottomPct") cfg.bottomPct = cycle(BOTTOMS, cfg.bottomPct === void 0 ? null : cfg.bottomPct, delta);
+    else if (key === "font") cfg.font = cycle(FONTS.map((x) => x.v), cfg.font, delta);
+    else return;
+    apply();
+  }
+  function applyPreset(id) {
+    const preset = PRESETS.find((entry) => entry.id === id);
+    if (!preset) return;
+    state.cfg = clone(preset.cfg);
+    apply();
+  }
+  function focusables() {
+    const out = [];
+    if (nodes.cfgClose && nodes.cfgClose.offsetParent !== null) out.push(nodes.cfgClose);
+    const presets = nodes.cfgPresets ? nodes.cfgPresets.querySelectorAll(".cfg-btn") : [];
+    for (let i = 0; i < presets.length; i++) out.push(presets[i]);
+    const rows = nodes.cfgRows ? nodes.cfgRows.querySelectorAll(".cfg-row") : [];
+    for (let i = 0; i < rows.length; i++) out.push(rows[i]);
+    return out;
+  }
+  function focusNode(node) {
+    if (!node) return false;
+    try {
+      node.focus({ preventScroll: true });
+    } catch (e) {
+      try {
+        node.focus();
+      } catch (e2) {
+        return false;
+      }
+    }
+    return true;
+  }
+  function move(delta) {
+    const list = focusables();
+    if (!list.length) return;
+    const at = list.indexOf(doc.activeElement);
+    let next = at < 0 ? 0 : at + delta;
+    if (next < 0) next = list.length - 1;
+    if (next >= list.length) next = 0;
+    focusNode(list[next]);
+  }
+  function stepPreset(delta) {
+    const stops = nodes.cfgPresets ? nodes.cfgPresets.querySelectorAll(".cfg-btn") : [];
+    if (!stops.length) return;
+    let at = Array.prototype.indexOf.call(stops, doc.activeElement);
+    if (at < 0) at = 0;
+    at = (at + delta + stops.length) % stops.length;
+    const btn = stops[at];
+    if (!btn) return;
+    const id = btn.getAttribute("data-preset");
+    if (id) applyPreset(id);
+    focusNode(btn);
+  }
+  function activate() {
+    const focused = doc.activeElement;
+    if (!focused || !focused.classList) return;
+    if (focused.classList.contains("cfg-btn") || focused === nodes.cfgClose) {
+      if (typeof focused.click === "function") focused.click();
+      return;
+    }
+    if (focused.classList.contains("cfg-row")) adjust(focused.getAttribute("data-key"), 1);
+  }
+  function isOpen() {
+    return state.open;
+  }
+  function open() {
+    if (state.open || state.destroyed) return false;
+    state.open = true;
+    const video = ctx.nodes.video;
+    if (video && !video.paused) {
+      try {
+        video.pause();
+      } catch (e) {
+      }
+    }
+    if (nodes.cfgScrim) nodes.cfgScrim.hidden = false;
+    if (nodes.root) nodes.root.classList.add("is-cfg-open");
+    if (nodes.cfg) nodes.cfg.setAttribute("aria-expanded", "true");
+    paintRows();
+    paintPresets();
+    paintPreview();
+    const presets = nodes.cfgPresets ? nodes.cfgPresets.querySelectorAll(".cfg-preset") : [];
+    focusNode(presets.length ? presets[0] : focusables()[0]);
+    return true;
+  }
+  function close() {
+    if (!state.open) return false;
+    state.open = false;
+    if (nodes.cfgScrim) nodes.cfgScrim.hidden = true;
+    if (nodes.root) nodes.root.classList.remove("is-cfg-open");
+    if (nodes.cfg) {
+      nodes.cfg.setAttribute("aria-expanded", "false");
+      focusNode(nodes.cfg);
+    }
+    if (ctx.ui && typeof ctx.ui.reveal === "function") ctx.ui.reveal();
+    return true;
+  }
+  function toggle() {
+    return state.open ? close() : open();
+  }
+  function handleKey(name) {
+    if (!state.open) return false;
+    if (name === "Escape" || name === "Back" || name === "s") {
+      close();
+      return true;
+    }
+    if (name === "ArrowDown" || name === "Tab") {
+      move(1);
+      return true;
+    }
+    if (name === "ArrowUp") {
+      move(-1);
+      return true;
+    }
+    if (name === "ArrowLeft" || name === "ArrowRight") {
+      const delta = name === "ArrowRight" ? 1 : -1;
+      const focused = doc.activeElement;
+      if (focused && focused.getAttribute && focused.getAttribute("data-preset")) stepPreset(delta);
+      else if (focused && focused.classList && focused.classList.contains("cfg-row")) {
+        adjust(focused.getAttribute("data-key"), delta);
+      }
+      return true;
+    }
+    if (name === "Enter" || name === "Space") {
+      activate();
+      return true;
+    }
+    return true;
+  }
+  function destroy() {
+    state.destroyed = true;
+    for (let i = 0; i < bound.length; i++) {
+      const [el, type, fn] = bound[i];
+      try {
+        el.removeEventListener(type, fn);
+      } catch (e) {
+      }
+    }
+    bound.length = 0;
+  }
+  build();
+  state.cfg = load();
+  apply();
+  return {
+    state,
+    config,
+    open,
+    close,
+    toggle,
+    isOpen,
+    handleKey,
+    apply,
+    adjust,
+    applyPreset,
+    valueLabel,
+    focusables,
+    destroy
+  };
 }
 
 // src/index.js
-var VERSION = "0.1.0";
+var VERSION = "0.3.1";
 function normalizeTarget(target) {
   if (!target || typeof target !== "object") {
     throw new TypeError("mount(container, { target }): target is required");
@@ -16720,7 +17804,12 @@ function mount(container, options = {}) {
   const api = createApi({ baseUrl: opts.baseUrl, token: opts.token, fetch: opts.fetch });
   const wrap = doc.createElement("div");
   wrap.className = "lp-root";
-  wrap.innerHTML = playerMarkup({ withClose: typeof opts.onClose === "function" }).trim();
+  wrap.innerHTML = playerMarkup({
+    withClose: typeof opts.onClose === "function",
+    // A library file has no pieces to map: the strip is not even rendered, so
+    // there is no way to read "0% downloaded" over a file that is all on disk.
+    withPieces: target.kind === "torrent"
+  }).trim();
   const root = wrap.querySelector("#player");
   const nodes = collectNodes(root);
   container.appendChild(wrap);
@@ -16738,6 +17827,8 @@ function mount(container, options = {}) {
   ctx.ui = createChrome(ctx);
   ctx.eng = createEngine(ctx);
   ctx.subs = createSubs(ctx);
+  ctx.extras = createExtras(ctx);
+  ctx.settings = createSettings(ctx);
   ctx.thumbs = ctx.eng.thumbs;
   ctx.ui.setName(ctx.name || "\u2014");
   if (!ctx.name && target.kind === "torrent") {
@@ -16780,6 +17871,14 @@ function mount(container, options = {}) {
       }
       try {
         ctx.subs.destroy();
+      } catch (e) {
+      }
+      try {
+        ctx.extras.destroy();
+      } catch (e) {
+      }
+      try {
+        ctx.settings.destroy();
       } catch (e) {
       }
       try {

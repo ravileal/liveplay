@@ -43,3 +43,7 @@
 .lp-root .pl-retry:focus-visible {
   background: rgba(255, 255, 255, 0.24);
 }
+
+/* `display: inline-flex` above would otherwise beat the UA's `[hidden]` rule
+   and leave the retry button on screen for the whole film. */
+.lp-root .pl-retry[hidden] { display: none; }

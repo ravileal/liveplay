@@ -111,6 +111,7 @@ export function createChrome(ctx) {
       stage.classList.add('is-idle');
       hidePreview();
       closeMenu();
+      if (ctx.extras) ctx.extras.hidePeek();
     }, IDLE_MS);
   }
 
@@ -189,6 +190,10 @@ export function createChrome(ctx) {
     nodes.buffer.style.width = bufferPct.toFixed(2) + '%';
 
     nodes.thumb.style.left = pct.toFixed(3) + '%';
+
+    // The pills live on the timeline (intro span, credits span): every repaint
+    // of the position is also a re-evaluation of what the viewer can skip.
+    if (ctx.extras) ctx.extras.tick(now);
   }
 
   function ratioFromEvent(evt) {
@@ -430,6 +435,10 @@ export function createChrome(ctx) {
   function route(key) {
     const name = normalizeKey(key);
 
+    // The caption settings are a screen of their own: while it is open every
+    // key is its, and `Escape` closes it instead of the player.
+    if (ctx.settings && ctx.settings.handleKey(name)) return true;
+
     if (state.menuOpen) {
       if (name === 'ArrowDown') { moveMenuFocus(1); reveal(); return true; }
       if (name === 'ArrowUp') { moveMenuFocus(-1); reveal(); return true; }
@@ -447,11 +456,21 @@ export function createChrome(ctx) {
       }
     }
 
+    // A pill that has the focus owns the arrows (pill <-> OSD), so the keys
+    // never fall through to the host while the shortcuts are on screen.
+    if (ctx.extras && ctx.extras.handleKey(name)) return true;
+
     if (name === 'Space' || name === 'Enter' || name === 'k') {
-      // Enter on a focused button belongs to that button.
+      // Enter on a focused button belongs to that button — which is also how
+      // Enter activates a pill on the TV.
       const focused = doc.activeElement;
-      if (name === 'Enter' && focused && root.contains(focused) &&
-          focused.tagName === 'BUTTON') return false;
+      if (name === 'Enter' && focused && root.contains(focused) && focused.tagName === 'BUTTON') {
+        // A hidden button (the retry pill before an error) is not a target.
+        if (!focused.hidden) {
+          focused.click();
+          return true;
+        }
+      }
       ctx.eng.toggle();
       return true;
     }
@@ -461,7 +480,8 @@ export function createChrome(ctx) {
     if (name === 'ArrowDown') { nudgeVolume(-VOL_STEP); return true; }
     if (name === 'm') { toggleMute(); return true; }
     if (name === 'f') { toggleFullscreen(); return true; }
-    if (name === 's') { ctx.subs.cycle(); return true; }
+    if (name === 's') { if (ctx.settings) ctx.settings.toggle(); return true; }
+    if (name === 'c') { ctx.subs.cycle(); return true; }
     if (name === 'Escape' || name === 'Back') {
       if (typeof ctx.opts.onClose === 'function') {
         ctx.opts.onClose();
@@ -500,6 +520,8 @@ export function createChrome(ctx) {
 
   function onSeekPointerMove(evt) {
     const ratio = ratioFromEvent(evt);
+    // The chapter the pointer is over, spelled out above the bar.
+    if (ctx.extras) ctx.extras.peekAtRatio(ratio);
     if (state.dragging) {
       state.dragMoved = true;
       seekToRatio(ratio);
@@ -562,7 +584,11 @@ export function createChrome(ctx) {
     listen(stage, 'pointerdown', () => activity());
     listen(stage, 'pointermove', () => activity());
     listen(stage, 'click', onClickVideo);
-    listen(stage, 'keydown', (evt) => {
+    // The keys are heard on the ROOT, not the stage: the caption settings live
+    // beside the stage (that is what lets the modal outlive the HUD), and a
+    // viewer with the focus on a settings row must still get there with the
+    // D-pad. Still the player's own element — nothing on `document`.
+    listen(root, 'keydown', (evt) => {
       if (handleKey(evt.key)) {
         evt.preventDefault();
         evt.stopPropagation();
@@ -573,7 +599,10 @@ export function createChrome(ctx) {
     listen(nodes.seek, 'pointermove', onSeekPointerMove);
     listen(nodes.seek, 'pointerup', onSeekPointerUp);
     listen(nodes.seek, 'pointercancel', onSeekPointerUp);
-    listen(nodes.seek, 'pointerleave', () => { if (!state.dragging) schedulePreviewHide(); });
+    listen(nodes.seek, 'pointerleave', () => {
+      if (!state.dragging) schedulePreviewHide();
+      if (ctx.extras) ctx.extras.hidePeek();
+    });
 
     // Media state -> chrome
     listen(video, 'play', () => { setPlayingUI(true); activity(); });

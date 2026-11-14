@@ -10,8 +10,15 @@
  *     to the library;
  *   - `@keyframes` names are prefixed so they cannot collide with a host sheet,
  *     and the `animation`/`animation-name` references are updated;
- *   - rules for features that were not ported (chapter strip, chapter peek,
- *     skip/next pills, settings modal) are dropped by selector prefix.
+ *   - rules for features that were not ported (the sessions peek: `seek-peek`)
+ *     are dropped by selector prefix. NOTE: the chapter strip, the skip/next
+ *     pills and the settings modal WERE ported in 0.3.1, but their CSS is no
+ *     longer produced by this script — it is written by hand in
+ *     src/styles/extras.css / src/styles/settings.css (the old selectors were
+ *     `.seek-strip`/`.seek-pill`/`.cfg-` on the page, the library's are
+ *     `.pl-chapter*`/`.pl-pill`/`.cfg-` inside `.lp-root`). Re-running this
+ *     migration on web/seek-extras.css would regenerate the page-named rules
+ *     with the whole feature set; it is a one-time tool, not part of the build.
  *
  * Usage: node scripts/scope-css.mjs <in.css> <out.css>
  * The output is committed as the library's CSS source; esbuild only bundles it.

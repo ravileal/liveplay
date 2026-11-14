@@ -209,9 +209,15 @@ test('handleKey reports whether the player consumed the key', () => {
     assert.equal(env.player.handleKey('ArrowRight'), true);
     assert.equal(env.player.handleKey(' '), true);
     assert.equal(env.player.handleKey('m'), true);
-    assert.equal(env.player.handleKey('s'), true);
+    assert.equal(env.player.handleKey('c'), true, 'c cycles the subtitle rendition');
     assert.equal(env.player.handleKey('q'), false, 'an unknown key is the host\'s');
     assert.equal(env.player.handleKey('Tab'), false);
+    // `s` opens the caption settings; while that screen is up it owns every
+    // key, and Escape gives it back.
+    assert.equal(env.player.handleKey('s'), true);
+    assert.equal(env.player.handleKey('q'), true, 'the modal consumes the keys');
+    assert.equal(env.player.handleKey('Escape'), true, 'Escape closes the modal');
+    assert.equal(env.player.handleKey('q'), false, 'closed again: the host decides');
   } finally {
     env.player.destroy();
   }
