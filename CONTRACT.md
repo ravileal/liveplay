@@ -148,6 +148,10 @@ Rules:
 | GET | `/api/local/subtitles.vtt?ref=…&id=…` | one complete WebVTT document of that library file (`text/vtt; charset=utf-8`) |
 | GET | `/api/local/subtitle-info?ref=…` | `{"tracks","ptbr","source"}` probe of that library file |
 | POST | `/api/local/translate` | body `{"ref":"…"}` (or `{"path":"…"}`, encoded here) → switches live pt-BR on for that file; same 409/503 answers as the torrent pair route |
+| GET | `/markers/{hash}/{index}` | `{"duration","source","markers","chapters","intro","outro"}` — the ffprobe of the file (duration of the FILE, never the growing playlist) |
+| GET | `/markers/local/{ref}` | the same payload for a **library file**: `{ref}` is the absolute path in base64url, validated against `LIBRARY_ROOT` (403 `outside_library`, 404 `not_found`) |
+| GET | `/thumb/{hash}/{index}?t={seconds}&w={px}` | one JPEG frame at that instant (`image/jpeg`, `Cache-Control: public, max-age=86400`); `w` clamped to the engine's range, missing → default width; 400 `invalid t`/`invalid w`, 404 while ffmpeg has no frame yet |
+| GET | `/thumb/local/{ref}?t={seconds}&w={px}` | the same frame for a **library file**, through the same ffmpeg path and with the same `LIBRARY_ROOT` jail (403 `outside_library`, 404 `not_found`) |
 Errors as JSON `{"error":"..."}` with proper status. CORS `*` on `/api/*`, or only the `ALLOWED_ORIGINS` list when that env is set (see below).
 
 ## Front — `web/`
@@ -298,6 +302,27 @@ A **library file** deep link is the same page with `local` instead of `hash`/`in
 `/?token=…&local=<ref>&autoplay=1` (see "Local library file" above). It opens on the first load, with no
 poll and no waiting window — there is no torrent to appear.
 
+**`&report=<url absoluta>` — progress back to whoever opened the player.** The page POSTs to that URL
+every **15 s of playback** and on `pause`/`ended`/`pagehide`, with `Content-Type: application/json`,
+body `{ "positionSeconds": number, "durationSeconds": number }` and `X-Player-Token: <the query token>`.
+`durationSeconds` is the duration of the FILE (the `/markers` probe, `/markers/local/<ref>` for a library
+file) — `video.duration` only stands in while the probe has not answered, because the EVENT playlist
+reports what the remuxer has already produced. Only an absolute `http(s)` URL is accepted; anything else
+(relative, `javascript:`) is ignored and the page behaves exactly like one without the parameter. Every
+network failure is silent: a broken receiver never pauses the film. Reporting is tied to the file of the
+deep link — opening another card from the shelf stops it. Logic (pure, injected clock/send):
+`web/report.js`, tested by `node --test test/report.test.mjs`.
+
+**`&translate=1` — automatic subtitles from the first second.** On open the player POSTs the translate
+route of that file (`/api/torrents/{hash}/{index}/translate` or `/api/local/translate`) *before* listing
+the tracks, retrying a couple of times while the probe reads the head of the file, then gives up silently
+(409 `no_text_track`/`translator_unavailable` is not an error for playback). With the pt-BR rendition
+published, the track list carries `{"label":"Português (auto)","lang":"pt-BR","translated":true}` and it
+is the one selected. Pressing **OK** on the subtitle button then toggles **original ↔ PT-BR** (chromium
+keys `Enter`/`Space` on the focused button; the `aria-label` is `Legenda: alternar original e PT-BR`).
+Without that pair — no translation, single track — OK opens the track menu, exactly as before; a mouse
+click or a tap opens the menu either way, so the menu (the `<select>`'s source of truth) is never lost.
+
 **Close button in an iframe.** Inside the tracker's modal the player must not offer "Fechar": closing
 from inside the iframe cannot close the tracker's overlay, so the button would be a control with no
 effect. The rule is `window.self === window.top` (a cross-origin frame counts as embedded, since the
@@ -325,10 +350,15 @@ player's own UI — that session's back means "return to the list", which is wha
 
 Tests: `node --test test/deeplink.test.mjs` — no network, no browser; covers the complete link, only `hash`,
 invalid index and no params, the 30 s window, and that `local` opens immediately (list empty, deadline
-passed) and wins over a stray `hash`. `node --test test/backnav.test.mjs` — the five back-key situations
-above, including `history.back()` being called (and `closePlayer` not being reached) in the whole-page
-case. `node test/browser/local_v1.js` — real Chromium against a running player: top-level shows the close
-button with `?local=`, an iframe hides it.
+passed) and wins over a stray `hash`; also `report` (absolute only) and `translate` (1/true/yes).
+`node --test test/report.test.mjs` — the 15 s window counted from playback, the pause/ended checkpoint,
+duration unknown → no POST, and a throwing/rejecting `send` that cannot reach the player.
+`node --test test/backnav.test.mjs` — the five back-key situations above, including `history.back()` being
+called (and `closePlayer` not being reached) in the whole-page case.
+`node test/browser/local_v1.js` — real Chromium against a running player: top-level shows the close
+button with `?local=`, an iframe hides it. `node test/browser/report_v1.js` — a local receiver catches the
+real POSTs (periodic, pause, pagehide) with body and header checked, `translate=1` publishing the pt-BR
+rendition and OK toggling original ↔ PT-BR, and a dead receiver that does not stop the film.
 
 ## Waiting for data (torrent at 0%)
 

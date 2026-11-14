@@ -25,6 +25,7 @@ node tv_v12.js                   # modal navegável em modo TV (sem cabeçalho, 
 node tv_v13.js                   # pé das sessões atrás da HUD, só a faixa aberta passa na frente
 node deeplink_v1.js              # deep link ?hash=&index=&autoplay=1: abre no arquivo, espera ~30 s
 node local_v1.js                 # arquivo da biblioteca (?local=<ref>) e o Fechar escondido no iframe
+node report_v1.js                # &report= (POST a cada 15 s, pause, pagehide) e &translate=1 + OK alternando
 
 `local_v1.js` precisa de um player com `LIBRARY_ROOT` apontando para uma biblioteca
 que tenha o arquivo (`LOCAL_PATH`, padrão: o episódio de Tokyo Revengers do sandbox)

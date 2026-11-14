@@ -30,12 +30,14 @@ const TORRENT = {
 
 test('completo: hash + index + autoplay=1', () => {
   const t = deeplink.target(`?token=abc&hash=${HASH}&index=1&autoplay=1`);
-  assert.deepEqual(t, { hash: HASH, local: '', index: 1, autoplay: true, badIndex: false });
+  assert.deepEqual(t, { hash: HASH, local: '', index: 1, autoplay: true, badIndex: false,
+    translate: false, report: '' });
 });
 
 test('só hash: index fica nulo e o autoplay desligado', () => {
   const t = deeplink.target(`?token=abc&hash=${HASH}`);
-  assert.deepEqual(t, { hash: HASH, local: '', index: null, autoplay: false, badIndex: false });
+  assert.deepEqual(t, { hash: HASH, local: '', index: null, autoplay: false, badIndex: false,
+    translate: false, report: '' });
 });
 
 test('index inválido vira badIndex, nunca um NaN silencioso', () => {
@@ -167,4 +169,42 @@ test('local vence hash se os dois vierem na mesma URL', () => {
   const verdict = deeplink.decide(deeplink.target(`?hash=${HASH}&local=${REF}`), [TORRENT], 0);
   assert.equal(verdict.action, 'open-local');
   assert.equal(verdict.local, REF);
+});
+
+/* ------------------------------------------ retorno de progresso e traducao */
+
+test('report: só URL absoluta http(s) é aceita', () => {
+  const ok = deeplink.target(`?hash=${HASH}&report=${encodeURIComponent('http://127.0.0.1:8481/api/v1/episodes/7/progress')}`);
+  assert.equal(ok.report, 'http://127.0.0.1:8481/api/v1/episodes/7/progress');
+  assert.equal(deeplink.target(`?hash=${HASH}&report=${encodeURIComponent('https://api.example.com/p')}`).report,
+    'https://api.example.com/p');
+
+  for (const raw of ['/api/v1/progress', 'javascript:alert(1)', 'ftp://x/y', 'api/v1/progress', '']) {
+    assert.equal(deeplink.target(`?hash=${HASH}&report=${encodeURIComponent(raw)}`).report, '', raw);
+  }
+});
+
+test('report sem hash nem local continua parseado (quem decide é o app.js)', () => {
+  const t = deeplink.target('?report=http%3A%2F%2F127.0.0.1%3A1%2Fp');
+  assert.equal(t.report, 'http://127.0.0.1:1/p');
+  assert.equal(t.hash, '');
+  assert.equal(deeplink.decide(t, [], 0).action, 'none');
+});
+
+test('translate: 1/true/yes ligam, o resto não', () => {
+  for (const raw of ['1', 'true', 'YES', ' True ']) {
+    assert.equal(deeplink.target(`?hash=${HASH}&translate=${encodeURIComponent(raw)}`).translate, true, raw);
+  }
+  for (const raw of ['', '0', 'false', 'nao', '2']) {
+    assert.equal(deeplink.target(`?hash=${HASH}&translate=${encodeURIComponent(raw)}`).translate, false, raw);
+  }
+  assert.equal(deeplink.target(`?hash=${HASH}`).translate, false);
+});
+
+test('translate e report convivem com autoplay e index', () => {
+  const t = deeplink.target(`?token=t&hash=${HASH}&index=2&autoplay=1&translate=1&report=${encodeURIComponent('http://h:1/k')}`);
+  assert.equal(t.autoplay, true);
+  assert.equal(t.translate, true);
+  assert.equal(t.report, 'http://h:1/k');
+  assert.equal(t.index, 2);
 });

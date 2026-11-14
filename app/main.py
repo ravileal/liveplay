@@ -56,8 +56,11 @@ VERSION = os.environ.get("PLAYER_VERSION", "0.1").strip() or "0.1"
 # A decoded path outside it is refused (403): the player must never be talked
 # into reading /etc or another mount by an encoded ref.
 LIBRARY_ROOT = os.path.abspath(os.environ.get("LIBRARY_ROOT", "/animes").strip() or "/animes")
-# Paths the token gate covers, besides /api/health (always open).
-PROTECTED_PREFIXES = ("/api/", "/hls/", "/stream/")
+# Paths the token gate covers, besides /api/health (always open). `/thumb/` is
+# in the list because a frame of a library file is library content: the same
+# secret that guards `/hls/local/…` guards `/thumb/local/…` (and the torrent
+# pair route, which the shelf asks for with the token already in the query).
+PROTECTED_PREFIXES = ("/api/", "/hls/", "/stream/", "/thumb/")
 
 STREAM_CHUNK = 256 * 1024
 MAX_BODY = 1024 * 1024
@@ -334,6 +337,18 @@ class Handler(BaseHTTPRequestHandler):
             m = re.fullmatch(r"/thumb/(%s)/(\d+)" % HASH_RE, path)
             if m:
                 return self._thumb(m.group(1), int(m.group(2)))
+
+            # A frame of a library file: same ffmpeg path as the pair route,
+            # addressed by the absolute path in base64url (like /hls/local/…).
+            m = re.fullmatch(r"/thumb/local/([A-Za-z0-9_=-]+)", path)
+            if m:
+                return self._thumb_local(m.group(1))
+
+            # The probe of a library file (real duration, chapters): the player
+            # needs the total before the EVENT playlist covers the file.
+            m = re.fullmatch(r"/markers/local/([A-Za-z0-9_=-]+)", path)
+            if m:
+                return self._markers_local(m.group(1))
 
             m = re.fullmatch(r"/api/torrents/(%s)/(\d+)/subtitles" % HASH_RE, path)
             if m:
@@ -668,6 +683,19 @@ class Handler(BaseHTTPRequestHandler):
             return
 
     # ----------------------------------------------------- markers / thumbs
+    def _markers_payload(self, hash_str: str, index: int, name: str, info: dict) -> dict:
+        return {
+            "hash": hash_str,
+            "index": index,
+            "name": name,
+            "duration": info.get("duration", 0),
+            "source": info.get("source", "unavailable"),
+            "markers": info.get("markers", []),
+            "chapters": info.get("chapters", info.get("markers", [])),
+            "intro": info.get("intro"),
+            "outro": info.get("outro"),
+        }
+
     def _markers(self, hash_str: str, index: int):
         assert ENGINE is not None
         try:
@@ -675,47 +703,94 @@ class Handler(BaseHTTPRequestHandler):
             info = ENGINE.markers(hash_str, index)
         except (KeyError, IndexError, FileNotFoundError):
             return self._json(404, {"error": "file not found"})
-        self._json(200, {
-            "hash": hash_str,
-            "index": index,
-            "name": meta.get("name", ""),
-            "duration": info.get("duration", 0),
-            "source": info.get("source", "unavailable"),
-            "markers": info.get("markers", []),
-            "chapters": info.get("chapters", info.get("markers", [])),
-            "intro": info.get("intro"),
-            "outro": info.get("outro"),
-        })
+        self._json(200, self._markers_payload(hash_str, index, meta.get("name", ""), info))
 
-    def _thumb(self, hash_str: str, index: int):
+    def _markers_local(self, ref: str):
+        """`/markers/local/<ref>`: the probe of a library file (duration, chapters).
+
+        The pair route answers the same thing for a torrent. A library file has
+        no torrent to ask, and the player needs the real total (the EVENT
+        playlist only reports what the remuxer has already produced), so the
+        ref-addressed sibling exists for the same reason `/thumb/local/…` does.
+        """
+        key, error = self._local_source(ref)
+        if error is not None:
+            return error()
+        assert key is not None
         assert ENGINE is not None
+        try:
+            info = ENGINE.markers(key, 0)
+            name = os.path.basename(ENGINE.file_path(key, 0))
+        except (KeyError, IndexError, FileNotFoundError):
+            return self._json(404, {"error": "file not found"})
+        self._json(200, self._markers_payload(key, 0, name, info))
+
+    def _thumb_args(self):
+        """`?t=<seconds>&w=<px>` → ``(position, width)``, or ``None`` after a 400.
+
+        Shared by the torrent pair route and the library route so the two accept
+        exactly the same query (``w`` absent means the engine default).
+        """
         query = parse_qs(urlsplit(self.path).query)
         raw_t = (query.get("t") or ["0"])[0]
         try:
             position = float(raw_t)
         except (TypeError, ValueError):
-            return self._json(400, {"error": "invalid t"})
+            self._json(400, {"error": "invalid t"})
+            return None
         if not math.isfinite(position) or position < 0:
-            return self._json(400, {"error": "invalid t"})
+            self._json(400, {"error": "invalid t"})
+            return None
 
         width = None
         if "w" in query:
             try:
                 width = int((query.get("w") or ["0"])[0])
             except (TypeError, ValueError):
-                return self._json(400, {"error": "invalid w"})
+                self._json(400, {"error": "invalid w"})
+                return None
+        return position, width
 
+    def _send_thumb(self, key: str, index: int, position: float, width):
+        """Ask the engine for one frame and answer it as a cacheable JPEG."""
+        assert ENGINE is not None
         try:
-            self._file_meta(hash_str, index)
             if width is None:
-                body = ENGINE.thumbnail(hash_str, index, position)
+                body = ENGINE.thumbnail(key, index, position)
             else:
-                body = ENGINE.thumbnail(hash_str, index, position, width)
+                body = ENGINE.thumbnail(key, index, position, width)
         except (KeyError, IndexError, FileNotFoundError):
             return self._json(404, {"error": "thumbnail not available"})
         except ValueError:
             return self._json(400, {"error": "invalid t"})
         self._send_bytes(body, "image/jpeg", cache="public, max-age=86400")
+
+    def _thumb(self, hash_str: str, index: int):
+        args = self._thumb_args()
+        if args is None:
+            return
+        try:
+            self._file_meta(hash_str, index)
+        except (KeyError, IndexError):
+            return self._json(404, {"error": "thumbnail not available"})
+        self._send_thumb(hash_str, index, *args)
+
+    def _thumb_local(self, ref: str):
+        """`/thumb/local/<ref>?t=&w=`: one frame of a file in the library.
+
+        The ref is validated exactly like `/hls/local/…` (403 outside_library,
+        404 not_found) and the frame comes from the same ffmpeg call the pair
+        route uses — the engine only needs the file registered, which
+        `_local_source` does.
+        """
+        key, error = self._local_source(ref)
+        if error is not None:
+            return error()
+        args = self._thumb_args()
+        if args is None:
+            return
+        assert key is not None
+        self._send_thumb(key, 0, *args)
 
     # ------------------------------------------------------------ subtitles
     def _subtitles(self, hash_str: str, index: int):

@@ -556,6 +556,21 @@
     return 0;
   }
 
+  /* OK no botao de legenda: alterna original <-> PT-BR (o par que a traducao
+     automatica publica). Sem esse par — arquivo sem legenda traduzida — cai no
+     menu de sempre, que continua a fonte da verdade das faixas. */
+  function toggleSubtitleTrack() {
+    try {
+      if (window.LP && typeof window.LP.toggleSubtitle === 'function') {
+        if (window.LP.toggleSubtitle()) {
+          activity();
+          return true;
+        }
+      }
+    } catch (e) { /* sem par: o menu abre */ }
+    return false;
+  }
+
   function highlight(index) {
     if (!items.length) return;
     if (index < 0) index = items.length - 1;
@@ -2008,11 +2023,12 @@
       return;
     }
 
-    // A lista de legendas so' abre com OK/clique. As setas andam pela HUD como
-    // em qualquer outro botao: passar por cima dele nao abre nada.
+    // OK no botao de legenda alterna original <-> PT-BR; sem esse par abre o
+    // menu. As setas andam pela HUD como em qualquer outro botao: passar por
+    // cima dele nao abre nada.
     if (active === subsBtn && (key === 'Enter' || key === ' ')) {
       evt.preventDefault();
-      openMenu();
+      if (!toggleSubtitleTrack()) openMenu();
       return;
     }
 

@@ -42,12 +42,28 @@
     return String(torrent.hash || torrent.hashString || '');
   }
 
+  function flag(value) {
+    var text = String(value || '').trim().toLowerCase();
+    return text === '1' || text === 'true' || text === 'yes';
+  }
+
+  /* Where the progress has to be POSTed. Only an absolute http(s) URL is
+     accepted: a relative or javascript: value would turn the deep link into a
+     write into the player's own origin, and the API lives elsewhere. */
+  function reportUrl(raw) {
+    var text = String(raw || '').trim();
+    if (!/^https?:\/\/[^\s]+$/i.test(text)) return '';
+    return text;
+  }
+
   /* Lê a query string e devolve o alvo do deep link.
      - `hash` ausente/vazio  -> {hash:'', ...}, nada a fazer
      - `local` presente      -> arquivo da biblioteca (base64url do caminho), sem torrent
      - `index` ausente       -> {index:null}, abre o vídeo principal
      - `index` inválido      -> {badIndex:true}, não abre nada
-     - `autoplay`            -> true com 1/true/yes */
+     - `autoplay`            -> true com 1/true/yes
+     - `translate`           -> true com 1/true/yes: liga a tradução ao abrir
+     - `report`              -> URL absoluta que recebe o progresso ('' = não reporta) */
   function target(search) {
     var params = null;
     try {
@@ -56,12 +72,16 @@
       params = null;
     }
 
-    if (!params) return { hash: '', local: '', index: null, autoplay: false, badIndex: false };
+    if (!params) {
+      return { hash: '', local: '', index: null, autoplay: false, badIndex: false,
+               translate: false, report: '' };
+    }
 
     var hash = String(params.get('hash') || '').trim();
     var local = String(params.get('local') || '').trim();
-    var flag = String(params.get('autoplay') || '').trim().toLowerCase();
-    var autoplay = flag === '1' || flag === 'true' || flag === 'yes';
+    var autoplay = flag(params.get('autoplay'));
+    var translate = flag(params.get('translate'));
+    var report = reportUrl(params.get('report'));
 
     var raw = params.get('index');
     var index = null;
@@ -72,7 +92,8 @@
       else badIndex = true;
     }
 
-    return { hash: hash, local: local, index: index, autoplay: autoplay, badIndex: badIndex };
+    return { hash: hash, local: local, index: index, autoplay: autoplay,
+             badIndex: badIndex, translate: translate, report: report };
   }
 
   function findFile(files, index) {

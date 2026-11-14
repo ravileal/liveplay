@@ -51,7 +51,15 @@
      DEEP.hash vazio e o resto do arquivo é o de sempre. */
   var DEEP = (window.LPDeepLink && typeof window.LPDeepLink.target === 'function')
     ? window.LPDeepLink.target(window.location.search)
-    : { hash: '', local: '', index: null, autoplay: false, badIndex: false };
+    : { hash: '', local: '', index: null, autoplay: false, badIndex: false,
+        translate: false, report: '' };
+
+  /* Progresso para quem abriu o player (`&report=<url absoluta>`): o módulo
+     web/report.js monta e manda o POST, aqui só alimentamos posição/duração.
+     O token do header é o da própria query — o mesmo segredo das rotas. */
+  var REPORT = (window.LPReport && DEEP.report)
+    ? window.LPReport.create({ url: DEEP.report, token: PLAYER_TOKEN })
+    : null;
 
   /* Overlay "Aguardando dados…": o texto vem de web/waiting.js (testado com
      node, sem DOM). Aqui só entregamos o estado do torrent e pintamos a string. */
@@ -132,6 +140,8 @@
     subsAbort: null,       // AbortController of the current VTT fetch
     subsRetry: null,       // pending 503 retry timer
     subsRetryCount: 0,
+    translation: false,    // `&translate=1` aceito pelo servidor nesta abertura
+    localDuration: 0,      // duração real de um arquivo da biblioteca (/markers/local)
     hint: '',
     notice: '',
     autoplay: true,       // false só num deep link sem autoplay=1
@@ -288,6 +298,69 @@
   function clearPosition(hash, index) {
     writeStore(posKey(hash, index), null);
     writeStore(pctKey(hash, index), null);
+  }
+
+  /* ------------------------------------------------- retorno de progresso */
+
+  /* Duração total para o report. A playlist EVENT informa Infinity e
+     `video.duration` só acompanha o buffer produzido: o número bom é o do
+     probe em `/markers` (publicado em window.LPTime por player-ui.js); o
+     `video.duration` entra só quando é finito e o probe não respondeu. */
+  function totalSeconds() {
+    var d = 0;
+    try {
+      if (window.LPTime && typeof window.LPTime.duration === 'function') {
+        d = Number(window.LPTime.duration()) || 0;
+      }
+    } catch (e) { d = 0; }
+    if (d > 0) return d;
+    // Arquivo da biblioteca: `LPTime` só conhece o par <hash>/<index>, então o
+    // total vem de /markers/local/<ref> (o mesmo probe do ffprobe).
+    if (isFinite(state.localDuration) && state.localDuration > 0) return state.localDuration;
+    var live = Number(dom.video && dom.video.duration);
+    return isFinite(live) && live > 0 ? live : 0;
+  }
+
+  /* Duração real de um arquivo da biblioteca, uma vez por abertura. Sem isso o
+     report mandaria a duração do BUFFER (`video.duration` cresce com a playlist
+     EVENT) e um episódio de 24 min reportaria 15 min no primeiro POST. */
+  function loadLocalDuration(token) {
+    if (!state.open || !state.open.local) return;
+    state.localDuration = 0;
+    fetch(withToken('/markers/local/' + encodeURIComponent(state.open.local)),
+      { cache: 'no-store', headers: { Accept: 'application/json' } })
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (data) {
+        if (token !== state.token || !state.open) return;
+        var d = data ? Number(data.duration) : 0;
+        if (isFinite(d) && d > 0) state.localDuration = d;
+      })
+      .catch(function () { /* sem probe: cai no video.duration */ });
+  }
+
+  /* O report é de UM episódio: o endereço veio no deep link. Se o espectador
+     trocar de arquivo pela estante, o progresso dele não pode ser mandado para
+     o endpoint do episódio anterior. */
+  function reportApplies() {
+    if (!REPORT || !DEEP.report || !state.open) return false;
+    if (DEEP.local) {
+      return isLocalOpen() && String(state.open.local) === String(DEEP.local);
+    }
+    if (!DEEP.hash) return false;
+    return String(state.open.hash || '').toLowerCase() === String(DEEP.hash).toLowerCase();
+  }
+
+  function reportTick() {
+    if (!reportApplies()) return;
+    var playing = false;
+    try { playing = !dom.video.paused && !dom.video.ended; } catch (e) { playing = false; }
+    REPORT.tick(Number(dom.video.currentTime) || 0, totalSeconds(), playing);
+  }
+
+  /* pause / ended / pagehide: o retrato do instante, mesmo sem 15 s fechados. */
+  function reportCheckpoint() {
+    if (!reportApplies()) return;
+    REPORT.checkpoint(Number(dom.video.currentTime) || 0, totalSeconds());
   }
 
   function isTvBox() {
@@ -1569,6 +1642,117 @@
       });
   }
 
+  /* `&translate=1`: liga a tradução automática ao abrir, ANTES de listar as
+     faixas — com a rendition publicada o `pickDefaultSubtitle` já escolhe o
+     PT-BR. O probe pode ainda estar lendo o começo do arquivo (409
+     no_text_track / translator_unavailable): tenta de novo algumas vezes e
+     desiste calado, porque legenda traduzida é enfeite e o vídeo não. */
+  function translateEndpoint() {
+    if (!state.open) return null;
+    if (isLocalOpen()) {
+      return {
+        url: '/api/local/translate',
+        body: { ref: String(state.open.local || '') }
+      };
+    }
+    return {
+      url: '/api/torrents/' + hashUrl(state.open.hash) + '/' + state.open.index + '/translate',
+      body: null
+    };
+  }
+
+  function startTranslation(token, attempt) {
+    if (!DEEP.translate || !state.open) return;
+    var endpoint = translateEndpoint();
+    if (!endpoint) return;
+    var init = { method: 'POST', cache: 'no-store' };
+    if (endpoint.body) {
+      init.headers = { 'Content-Type': 'application/json' };
+      init.body = JSON.stringify(endpoint.body);
+    }
+    fetch(endpoint.url, init)
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (data) {
+        if (token !== state.token || !state.open) return;
+        if (!data || data.enabled !== true) throw new Error('translation refused');
+        state.translation = true;
+        // A lista já veio sem a rendition traduzida: pede de novo agora que o
+        // servidor publicou o PT-BR.
+        loadSubtitleTracks(token);
+      })
+      .catch(function () {
+        if (token !== state.token || !state.open) return;
+        var next = (attempt || 0) + 1;
+        if (next > 2) return;
+        window.setTimeout(function () {
+          if (token === state.token && state.open) startTranslation(token, next);
+        }, 4000);
+      });
+  }
+
+  /* O par que o botão de legenda alterna: a faixa original e a tradução
+     automática em PT-BR que o servidor publica junto dela. O "original" segue a
+     MESMA escolha do servidor para traduzir (`_translation_source`): inglês sem
+     "forced"/"SDH", depois qualquer faixa comum — o toggle tem de voltar para a
+     faixa que gerou o PT-BR, não para uma faixa forçada de diálogo estrangeiro. */
+  function subtitlePair() {
+    var tracks = state.subsTracks || [];
+    var translated = null;
+    var originals = [];
+    var i, track, label;
+    for (i = 0; i < tracks.length; i++) {
+      track = tracks[i];
+      if (!track || track.id === undefined) continue;
+      if (track.translated) {
+        if (!translated) translated = track;
+      } else {
+        originals.push(track);
+      }
+    }
+    if (!translated || !originals.length) return null;
+
+    var pick = null;
+    for (i = 0; i < originals.length; i++) {
+      track = originals[i];
+      label = String(track.title || track.label || '').toLowerCase();
+      if (label.indexOf('forced') >= 0 || label.indexOf('sdh') >= 0) continue;
+      if (String(track.lang || '').toLowerCase().indexOf('en') === 0) { pick = track; break; }
+      if (!pick) pick = track;
+    }
+    if (!pick) {
+      for (i = 0; i < originals.length; i++) {
+        label = String(originals[i].title || originals[i].label || '').toLowerCase();
+        if (label.indexOf('forced') < 0) { pick = originals[i]; break; }
+      }
+    }
+    if (!pick) pick = originals[0];
+
+    return { translated: String(translated.id), original: String(pick.id) };
+  }
+
+  function currentSubtitleId() {
+    if (state.subsDoc && state.subsDoc.id !== undefined && state.subsDoc.id !== null) {
+      return String(state.subsDoc.id);
+    }
+    return String((dom.subsSelect && dom.subsSelect.value) || '');
+  }
+
+  /* OK no botão de legenda do controle: original ↔ PT-BR. Devolve o id em que
+     ficou, ou '' quando não há esse par (aí quem abre o menu é o player-ui). */
+  function toggleSubtitle() {
+    if (!state.open) return '';
+    var pair = subtitlePair();
+    if (!pair) return '';
+    var next = currentSubtitleId() === pair.translated ? pair.original : pair.translated;
+    var track = findTrackById(next);
+    if (!track) return '';
+    state.subsChoice = next;
+    state.subsChoiceKey = subsKey(track);
+    try { dom.subsSelect.value = next; } catch (e) { /* opção pode não existir */ }
+    applySubtitleChoice(next, state.token);
+    return next;
+  }
+
   /* -------------------------------------------------- legenda na tela */
 
   /* A caixa de cue nativa do WebKit nasce no pé do elemento <video>: no
@@ -2176,8 +2360,13 @@
     dom.video.removeAttribute('src');
     try { dom.video.load(); } catch (e) { /* noop */ }
 
-    // A lista de legendas não depende do hls.js: o endpoint lê o container
-    // inteiro, então o menu já pode ser montado antes do primeiro fragmento.
+    // `&translate=1` liga a tradução antes da lista: assim a rendition PT-BR
+    // já aparece e vira a faixa escolhida. A lista de legendas não depende do
+    // hls.js — o endpoint lê o container inteiro, então o menu já pode ser
+    // montado antes do primeiro fragmento.
+    if (REPORT) REPORT.reset();
+    if (isLocalOpen()) loadLocalDuration(token);
+    startTranslation(token);
     loadSubtitleTracks(token);
 
     // HLS is the only playback mode; startHls degrades to the direct stream
@@ -2525,6 +2714,13 @@
     window.addEventListener('pagehide', savePosition);
     window.addEventListener('beforeunload', savePosition);
 
+    // Progresso para o stack (`&report=`): a cada 15 s de reprodução e no
+    // pause/ended/pagehide, com o retrato do instante. Falha é silenciosa.
+    dom.video.addEventListener('timeupdate', reportTick);
+    dom.video.addEventListener('pause', reportCheckpoint);
+    dom.video.addEventListener('ended', reportCheckpoint);
+    window.addEventListener('pagehide', reportCheckpoint);
+
     // A barra de baixo muda de altura com a orientação e com a largura.
     window.addEventListener('resize', placeCaptions);
     window.addEventListener('orientationchange', placeCaptions);
@@ -2594,6 +2790,10 @@
       return state.subsDoc && state.subsDoc.id !== undefined && state.subsDoc.id !== null
         ? String(state.subsDoc.id) : '';
     },
+    /* OK no botão de legenda: original ↔ PT-BR. '' quando o par não existe
+       (o player-ui então abre o menu, como sempre). */
+    toggleSubtitle: function () { return toggleSubtitle(); },
+    subtitleTracks: function () { return (state.subsTracks || []).slice(); },
     current: function () { return currentFile(); },
     next: function () { return nextFile(); },
     open: function (hash, index, name) {

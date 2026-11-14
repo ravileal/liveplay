@@ -203,10 +203,12 @@ de progresso com trecho já baixado, tempos e botões redondos de −10 s / play
   total — quatro toques em → viram "40 s »" e movem o playhead 40 s, não quatro saltos de 10 s defasados.
 - **O menu de legendas pinta acima de tudo**: ao abrir, a barra inteira sobe para `z-index: 30` (as pills de
   pular abertura vivem em outro contexto de empilhamento, em `6`) — a lista nunca fica atrás de um botão.
-- **Legenda**: o botão só abre a lista com **OK/clique**; passar por ele com ↑/↓ não abre nada (as setas
-  andam pela HUD). A lista abre **na faixa que está na tela** (o `app.js` é a fonte: o `<select>` pode estar
-  defasado quando a escolha foi automática), o foco acompanha as setas e a caixa **rola para manter o item
-  centrado** — numa lista de dez faixas o foco sairia da janela na quarta seta.
+- **Legenda**: com a tradução automática publicada (o par original + `Português (auto)`), **OK** no botão
+  alterna **original ↔ PT-BR**; sem esse par, OK abre a lista como sempre. Passar por ele com ↑/↓ não faz
+  nada (as setas andam pela HUD) e o clique/toque abre a lista. A lista abre **na faixa que está na tela** (o
+  `app.js` é a fonte: o `<select>` pode estar defasado quando a escolha foi automática), o foco acompanha as
+  setas e a caixa **rola para manter o item centrado** — numa lista de dez faixas o foco sairia da janela na
+  quarta seta. O `aria-label` do botão é em PT-BR (`Legenda: alternar original e PT-BR`).
 - **Pill de pular abertura / próximo episódio**: quando aparece, ela **recebe o foco** — basta um OK para
   confirmar. Vale só com a HUD na tela e sem o menu de legendas aberto.
 - **Volume**: o ícone de mudo é um alto-falante com **X**; o botão de volume fica na linha e o slider abre num
@@ -222,6 +224,11 @@ de progresso com trecho já baixado, tempos e botões redondos de −10 s / play
 - **Retomada por episódio**: a posição é gravada a cada 5 s, no pause e ao fechar a página
   (`tp.pos.<hash>:<índice>` + a fração em `tp.pct.…`). Ao abrir, o player volta a esse segundo; passando de
   **93 %** o episódio conta como concluído, a marca é apagada e ele reabre do começo.
+- **Progresso para o stack (`&report=<url absoluta>`)**: o player faz `POST` nessa URL a cada **15 s de
+  reprodução** e no `pause`/`ended`/`pagehide`, com `Content-Type: application/json`, corpo
+  `{positionSeconds, durationSeconds}` e `X-Player-Token` (o mesmo da query). A duração é a do probe
+  (`/markers`, e `/markers/local/<ref>` para arquivo da biblioteca), nunca a do buffer da playlist EVENT.
+  Falha de rede é silenciosa — nada de report quebra o play (`web/report.js`, testado com `node --test`).
 - **Barra de progresso na miniatura**: a fração assistida é a faixa **do pé da miniatura** (5 px, largura
   inteira), com a barra de download logo acima. Some quando o episódio é concluído.
 - **Legenda por tela**: numa TV (≥1200 px de largura ou ≥700 px de altura) o corpo sobe para
