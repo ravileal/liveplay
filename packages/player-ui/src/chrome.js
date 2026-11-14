@@ -496,7 +496,14 @@ export function createChrome(ctx) {
       const back = row.indexOf(state.lastControl) !== -1 ? state.lastControl : row[0];
       return focusNode(back);
     }
-    return false;
+    // Down from the bottom row is the drawer: the row is the end of the
+    // column, and the sessions live below it.
+    if (focused && tvControls().indexOf(focused) !== -1) {
+      return !!(ctx.extras && ctx.extras.openStrip());
+    }
+    // Nothing focused — a player that just opened, or a HUD whose control was
+    // blurred — lands on the slider on the first press, like a sleeping HUD.
+    return focusNode(nodes.seek);
   }
 
   function tvSideways(dir) {

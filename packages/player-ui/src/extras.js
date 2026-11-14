@@ -895,6 +895,47 @@ export function createExtras(ctx) {
     catch (e) { nodes.stage.addEventListener('wheel', onStageWheel, false); }
   }
 
+  /* The phone's own door to the drawer: a swipe up over the picture opens it,
+     a swipe down closes it. A swipe has travel, so taps and the double-tap
+     seek never reach here, and a gesture that starts on a control belongs to
+     that control (the slider drag is not a swipe either). */
+  const SWIPE_MIN = 56;
+  let gesture = null;
+
+  function swipeIsOurs(target) {
+    if (!target || typeof target.closest !== 'function') return false;
+    return !target.closest('.pl-bottom, .pl-pills, .pl-menu-wrap, .seek-strip, .pl-settings, .pl-captions');
+  }
+
+  function onSwipeDown(evt) {
+    if (!evt || evt.pointerType === 'mouse') return;
+    gesture = swipeIsOurs(evt.target)
+      ? { x: evt.clientX, y: evt.clientY, t: Date.now() }
+      : null;
+  }
+
+  function onSwipeUp(evt) {
+    if (!gesture || !evt) return;
+    const dx = evt.clientX - gesture.x;
+    const dy = evt.clientY - gesture.y;
+    const elapsed = Date.now() - gesture.t;
+    gesture = null;
+    if (elapsed > 900) return;                                   // a slow drag, not a flick
+    if (Math.abs(dy) < SWIPE_MIN || Math.abs(dy) < Math.abs(dx) * 1.4) return;
+    if (dy < 0) {
+      if (state.strip) return;
+      openStrip();
+    } else if (state.strip) {
+      closeStrip(true);
+    }
+  }
+
+  if (nodes.stage) {
+    nodes.stage.addEventListener('pointerdown', onSwipeDown, false);
+    doc.addEventListener('pointerup', onSwipeUp, false);
+    doc.addEventListener('pointercancel', () => { gesture = null; }, false);
+  }
+
   /* The drawer, for the host/chrome: open it on a wheel or a D-pad press
      without this module ever owning a global key listener. */
   function toggleStrip() {

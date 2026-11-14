@@ -15564,7 +15564,10 @@ function createChrome(ctx) {
       const back = row.indexOf(state.lastControl) !== -1 ? state.lastControl : row[0];
       return focusNode(back);
     }
-    return false;
+    if (focused && tvControls().indexOf(focused) !== -1) {
+      return !!(ctx.extras && ctx.extras.openStrip());
+    }
+    return focusNode(nodes.seek);
   }
   function tvSideways(dir) {
     const focused = doc.activeElement;
@@ -17694,6 +17697,38 @@ function createExtras(ctx) {
     } catch (e) {
       nodes.stage.addEventListener("wheel", onStageWheel, false);
     }
+  }
+  const SWIPE_MIN = 56;
+  let gesture = null;
+  function swipeIsOurs(target2) {
+    if (!target2 || typeof target2.closest !== "function") return false;
+    return !target2.closest(".pl-bottom, .pl-pills, .pl-menu-wrap, .seek-strip, .pl-settings, .pl-captions");
+  }
+  function onSwipeDown(evt) {
+    if (!evt || evt.pointerType === "mouse") return;
+    gesture = swipeIsOurs(evt.target) ? { x: evt.clientX, y: evt.clientY, t: Date.now() } : null;
+  }
+  function onSwipeUp(evt) {
+    if (!gesture || !evt) return;
+    const dx = evt.clientX - gesture.x;
+    const dy = evt.clientY - gesture.y;
+    const elapsed = Date.now() - gesture.t;
+    gesture = null;
+    if (elapsed > 900) return;
+    if (Math.abs(dy) < SWIPE_MIN || Math.abs(dy) < Math.abs(dx) * 1.4) return;
+    if (dy < 0) {
+      if (state.strip) return;
+      openStrip();
+    } else if (state.strip) {
+      closeStrip(true);
+    }
+  }
+  if (nodes.stage) {
+    nodes.stage.addEventListener("pointerdown", onSwipeDown, false);
+    doc.addEventListener("pointerup", onSwipeUp, false);
+    doc.addEventListener("pointercancel", () => {
+      gesture = null;
+    }, false);
   }
   function toggleStrip() {
     if (state.strip) {
