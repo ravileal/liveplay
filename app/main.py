@@ -51,7 +51,48 @@ PLAYER_TOKEN = os.environ.get("PLAYER_TOKEN", "").strip()
 ALLOWED_ORIGINS = tuple(origin.strip() for origin in
                         os.environ.get("ALLOWED_ORIGINS", "").split(",")
                         if origin.strip())
-VERSION = os.environ.get("PLAYER_VERSION", "0.1").strip() or "0.1"
+
+# --------------------------------------------------------------- versions
+# Two numbers, both read from disk at boot (CONTRACT.md > Versionamento):
+# `VERSION` is the release this image was cut from, `CONTRACT` is the integer
+# revision of the HTTP surface other repos consume. The repository root holds
+# both files; the image copies them to /app, so they sit next to `app/` either
+# way (checkout: <root>/VERSION, image: /app/VERSION).
+#   PLAYER_VERSION       — env override for the string (kept from the PoC).
+#   PLAYER_VERSION_FILE  — explicit path, for a side-by-side build or a test.
+#   PLAYER_CONTRACT_FILE — the same for the integer.
+APP_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def _boot_text(name: str) -> str:
+    """Contents of a VERSION/CONTRACT file, or "" when none of the places has it."""
+    override = os.environ.get("PLAYER_%s_FILE" % name, "").strip()
+    candidates = [override] if override else [
+        os.path.join(APP_DIR, name),
+        os.path.join(os.path.dirname(APP_DIR), name),
+        os.path.join(os.getcwd(), name),
+    ]
+    for path in candidates:
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                text = fh.read().strip()
+        except OSError:
+            continue
+        if text:
+            return text
+    return ""
+
+
+def _boot_contract() -> int:
+    """CONTRACT as an int; 0 when the file is missing or not a number."""
+    try:
+        return int(_boot_text("CONTRACT"))
+    except (TypeError, ValueError):
+        return 0
+
+
+VERSION = os.environ.get("PLAYER_VERSION", "").strip() or _boot_text("VERSION") or "0.0.0"
+CONTRACT = _boot_contract()
 # Root of the read-only library the "play a file already on disk" routes serve.
 # A decoded path outside it is refused (403): the player must never be talked
 # into reading /etc or another mount by an encoded ref.
@@ -304,7 +345,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._serve_static(path[len("/static/"):])
 
             if path == "/api/health":
-                return self._json(200, {"ok": True})
+                return self._health()
 
             if path == "/api/torrents":
                 return self._list_torrents()
@@ -559,6 +600,16 @@ class Handler(BaseHTTPRequestHandler):
             "pieceSize": t.get("pieceSize", 0),
             "bitfield": t.get("pieces", "") or "",
         })
+
+    def _health(self):
+        """Liveness plus the two versions this build speaks.
+
+        `ok` stays first and keeps its old meaning, so a caller that only reads
+        `ok` (the compose healthcheck, the smoke script) is unaffected.
+        `version` is the release the image was cut from, `contract` the integer
+        revision of the HTTP surface — see CONTRACT.md > Versionamento.
+        """
+        self._json(200, {"ok": True, "version": VERSION, "contract": CONTRACT})
 
     def _session(self):
         """What another service needs to know before embedding the player."""
@@ -1103,6 +1154,10 @@ def main():
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
         stream=sys.stderr,
     )
+    if VERSION == "0.0.0" or CONTRACT == 0:
+        logging.getLogger("torrent-play").warning(
+            "VERSION/CONTRACT missing or unreadable (version=%s contract=%s): "
+            "/api/health reports the fallback", VERSION, CONTRACT)
     RPC = Transmission(
         os.environ.get("TRANSMISSION_URL",
                        "http://transmission:9091/transmission/rpc"),
@@ -1120,8 +1175,9 @@ def main():
             "could not enable sequential download by default: %s", exc)
 
     httpd = Server(("0.0.0.0", LISTEN_PORT), Handler)
-    sys.stderr.write("listening on 0.0.0.0:%d (web=%s, downloads=%s)\n"
-                     % (LISTEN_PORT, WEB_DIR, DOWNLOAD_DIR))
+    sys.stderr.write("listening on 0.0.0.0:%d (web=%s, downloads=%s, "
+                     "version=%s, contract=%d)\n"
+                     % (LISTEN_PORT, WEB_DIR, DOWNLOAD_DIR, VERSION, CONTRACT))
     sys.stderr.flush()
     try:
         httpd.serve_forever()

@@ -37,6 +37,9 @@ zipfile.ZipFile('/tmp/argos.argosmodel').extractall('/app/models')" \
 
 COPY app/ /app/app/
 COPY web/ /app/web/
+# The two numbers /api/health reports (CONTRACT.md > Versionamento) land next
+# to `app/`, which is where main.py looks for them at boot.
+COPY VERSION CONTRACT /app/
 # Tests ship with the image so `python -m unittest discover -s /app/test` works
 # inside the running container (the documented way to run them).
 COPY test/ /app/test/

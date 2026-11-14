@@ -3,6 +3,35 @@
 Standalone PoC: paste a magnet → Transmission downloads → play the video **while it is still downloading**.
 Lives at `/home/ravi/projects/torrent-play-poc`, completely outside `anime-tracker`. No host automation: everything runs in `docker compose`.
 
+## Versionamento
+
+Duas versões, dois arquivos na raiz, e cada uma responde a uma pergunta diferente:
+
+| Arquivo | Valor hoje | O que é | Quem olha |
+|---|---|---|---|
+| `VERSION` | `0.1.0` | a release da imagem (SemVer `X.Y.Z`) | tag git `vX.Y.Z`, tag da imagem no GHCR, campo `version` em `/api/health` |
+| `CONTRACT` | `1` | revisão inteira da superfície HTTP que outros repos consomem — `/api/torrents`, `/hls/…`, `/thumb/…`, `/api/session`, `/markers/…` | campo `contract` em `/api/health`, e quem integra o player |
+
+Os dois são lidos do disco no boot (`app/main.py`), não são constante no código: `/api/health`
+responde `{"ok":true,"version":"0.1.0","contract":1}`, então a imagem que está rodando diz de onde
+veio sem ninguém adivinhar pela data do build.
+
+A regra é uma só, aplicada nos dois sentidos:
+
+- **Mudança que quebra consumidor** — campo removido ou renomeado, status trocado, rota que muda de
+  forma — sobe `CONTRACT` (inteiro, `1` → `2`) **e** a imagem recebe tag nova. Quem integra sabe que
+  precisa revisar o código antes de subir de versão.
+- **Adição compatível** — campo novo numa resposta, rota nova, parâmetro opcional — sobe só `VERSION`
+  (`0.1.0` → `0.2.0`) e `CONTRACT` fica parado. Quem já consome continua funcionando sem tocar em nada.
+- `ok` em `/api/health` nunca muda de significado: é liveness, e é o único campo que o healthcheck do
+  compose e o `test/smoke.sh` leem.
+
+Publicação: uma tag git `v$VERSION` dispara `.github/workflows/release.yml`, que builda
+`app/Dockerfile` (contexto = raiz do repositório) e publica
+`ghcr.io/<owner>/liveplay:v$VERSION` e `ghcr.io/<owner>/liveplay:sha-<short>`. O workflow falha se a
+tag não for exatamente `v$(cat VERSION)`. Localmente, `scripts/release.sh` é dry-run por padrão: roda
+o gate, mostra os comandos de tag e push, e só cria e envia a tag quando recebe `--push`.
+
 ## Verified facts (do not re-litigate)
 - Transmission 4.1.3 (lscr.io/linuxserver/transmission:latest) supports **per-torrent** `sequential_download`:
   `torrent-set {"ids":[1],"sequential_download":true}` → success, echoed back by `torrent-get`.
@@ -21,8 +50,13 @@ Lives at `/home/ravi/projects/torrent-play-poc`, completely outside `anime-track
 ```
 torrent-play-poc/
   CONTRACT.md
+  CONTRACT             # 1 — revisão do contrato HTTP (ver Versionamento)
+  VERSION              # 0.1.0 — release da imagem (ver Versionamento)
   docker-compose.yml
   README.md
+  scripts/
+    gate.sh            # pytest + node --test; imprime "GATE: PASS <n> tests"
+    release.sh         # dry-run por padrão; --push cria e envia a tag v$VERSION
   app/
     Dockerfile
     main.py            # HTTP server + routing + static files
@@ -127,7 +161,7 @@ Rules:
 |---|---|---|
 | GET | `/` | serve `web/index.html` |
 | GET | `/static/{file}` | serve `web/{file}` (js/css) |
-| GET | `/api/health` | `{"ok":true}` (also used by healthcheck) |
+| GET | `/api/health` | `{"ok":true,"version":"0.1.0","contract":1}` — liveness plus the two versions (see Versionamento); also used by healthcheck |
 | POST | `/api/torrents` | body `{"magnet":"..."}` → `{"hash","id","name"}`; 400 on bad input |
 | GET | `/api/torrents` | `{"torrents":[{hash,id,name,percentDone,rateDownload,rateUpload,eta,status,sizeWhenDone,leftUntilDone,peersConnected,sequentialDownload,files:[...]}]}` |
 | POST | `/api/torrents/{hash}/pause` \| `/resume` | `{"ok":true}` |
@@ -391,7 +425,7 @@ fallback, and that a missing segment still answers the old body.
 
 Measured on 2026-11-07 with `docker compose up -d --build` on this host, download throttled to 500 KiB/s:
 
-1. both containers healthy (`docker compose ps`), `GET /api/health` → `{"ok":true}`.
+1. both containers healthy (`docker compose ps`), `GET /api/health` → `{"ok":true,"version":"…","contract":1}`.
 2. `POST /api/torrents` with the Big Buck Bunny magnet (faststart MP4, real swarm) → hash returned,
    `sequential_download` true (`transmission-remote -t <id> -i`).
 3. `curl -r 0-1048575 /stream/{hash}/1` → 206 + 1 MiB while `percentDone = 2.11%`.

@@ -16,7 +16,11 @@
  *
  * `pytest` is looked up as a binary first and then as `python3 -m pytest`, because the box has more
  * than one interpreter and only some of them see the package. Logs go to stderr, so stdout carries
- * exactly one line: `GATE: PASS` or `GATE: FAIL <step>`.
+ * exactly one line: `GATE: PASS <n> tests (pytest <a>, node <b>)` or `GATE: FAIL <step>`.
+ *
+ * The counts are read from the reporters themselves, never assumed: a suite that quietly stops
+ * collecting tests (a broken import, a renamed file) shows up as a smaller number instead of a
+ * green line.
  */
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
@@ -27,9 +31,16 @@ process.chdir(repoRoot);
 
 const has = (command) => spawnSync('sh', ['-c', `command -v ${command}`], { stdio: 'ignore' }).status === 0;
 
+// The child's output is captured and echoed on stderr, so stdout stays a single result line.
 const run = (step, command, args) => {
   process.stderr.write(`gate: running ${step}\n`);
-  const result = spawnSync(command, args, { cwd: repoRoot, stdio: ['ignore', 2, 2] });
+  const result = spawnSync(command, args, {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const output = `${result.stdout || ''}${result.stderr || ''}`;
+  if (output) process.stderr.write(output.endsWith('\n') ? output : `${output}\n`);
   if (result.error) {
     process.stderr.write(`gate: could not start ${step}: ${result.error.message}\n`);
     process.stdout.write(`GATE: FAIL ${step}\n`);
@@ -39,18 +50,34 @@ const run = (step, command, args) => {
     process.stdout.write(`GATE: FAIL ${step}\n`);
     process.exit(typeof result.status === 'number' ? result.status : 1);
   }
+  return output;
 };
 
+const count = (text, pattern) => {
+  const match = pattern.exec(text);
+  return match ? Number(match[1]) : 0;
+};
+
+// `pytest -q` ends with `163 passed, 10 subtests passed in 11.86s`.
+const pytestCount = (text) => count(text, /(\d+) passed/);
+// node --test's spec reporter ends with `ℹ pass 52`; older TAP output says `# pass 52`.
+const nodeCount = (text) => count(text, /(?:^|\n)(?:#|ℹ)\s*pass (\d+)/);
+
 // 1. the python side
-if (has('pytest')) run('pytest', 'pytest', ['test/', '-q']);
-else run('pytest', 'python3', ['-m', 'pytest', 'test/', '-q']);
+const pytestOutput = has('pytest')
+  ? run('pytest', 'pytest', ['test/', '-q'])
+  : run('pytest', 'python3', ['-m', 'pytest', 'test/', '-q']);
+const pytestTests = pytestCount(pytestOutput);
 
 // 2. the DOM-free browser modules
 const mjs = fs
   .readdirSync(path.join(repoRoot, 'test'))
   .filter((name) => name.endsWith('.mjs'))
   .map((name) => path.join('test', name));
+let nodeTests = 0;
 if (mjs.length === 0) process.stderr.write('gate: skipping node --test (no test/*.mjs)\n');
-else run('node --test', 'node', ['--test', ...mjs]);
+else nodeTests = nodeCount(run('node --test', 'node', ['--test', ...mjs]));
 
-process.stdout.write('GATE: PASS\n');
+process.stdout.write(
+  `GATE: PASS ${pytestTests + nodeTests} tests (pytest ${pytestTests}, node ${nodeTests})\n`
+);
