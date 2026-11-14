@@ -1,4 +1,4 @@
-/* test/browser/lib_chrome.js — the 0.3.1 chrome, proven in a real browser.
+/* test/browser/lib_chrome.js — the 0.3.x chrome, proven in a real browser.
  *
  *   cd test/browser
  *   PLAYER_BASE=http://127.0.0.1:8501 PLAYER_TOKEN=… \
@@ -24,7 +24,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const puppeteer = require('puppeteer-core');
 
-const BASE = (process.env.PLAYER_BASE || 'http://127.0.0.1:8501').replace(/\/+$/, '');
+// The version comes from the repo, not from the file: a bump used to turn this
+// into a failing check about the harness, not about the player.
+const VERSION = fs.readFileSync(path.join(__dirname, '..', '..', 'VERSION'), 'utf8').trim();
+
+const BASE = (process.env.PLAYER_BASE || 'http://127.0.0.1:8498').replace(/\/+$/, '');
 const TOKEN = process.env.PLAYER_TOKEN || '';
 const LOCAL_PATH = process.env.PLAYER_LOCAL_PATH || '';
 const CHROME = process.env.CHROME || '/usr/bin/chromium';
@@ -177,7 +181,7 @@ async function main() {
     },
   }));
   check('the bundle mounts in the host slot', shell.player === true, shell);
-  check('the version is 0.3.1', shell.version === '0.3.1', shell.version);
+  check('the version is ' + VERSION + ' (from VERSION)', shell.version === VERSION, shell.version);
   check('the scoped stylesheet is the one the host linked', shell.css === true, shell);
   check('the engine answered the probe with chapters and the two spans',
     !!shell.markers && shell.markers.chapters > 0 && !!shell.markers.intro && !!shell.markers.outro, shell.markers);
