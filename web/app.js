@@ -1042,6 +1042,9 @@ import { mount as mountPlayerLib } from '/static/liveplay/player-ui.js';
       title: opts.title || '',
       autoplay: opts.autoplay !== false,
       translate: !!DEEP.translate,
+      // A TV remote has no pointer: no close/fullscreen buttons, and the
+      // arrows walk the HUD instead of touching the volume.
+      tv: isTvBox(),
       // The page's own resume keys: the cards read the fraction saved here.
       storagePrefix: 'tp.',
       // In an iframe the host's modal owns closing; standalone, the back

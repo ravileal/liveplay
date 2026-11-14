@@ -67,6 +67,9 @@ export function createChrome(ctx) {
     duration: 0,
     lastVolume: 1,
     fullscreenTarget: root,
+    // A TV has no pointer: the arrows walk the column instead of the volume.
+    isTv: !!(ctx.opts && ctx.opts.tv === true),
+    lastControl: null,
   };
 
   /* --------------------------------------------------------------- helpers */
@@ -289,13 +292,11 @@ export function createChrome(ctx) {
     nodes.volSlider.value = String(pct);
     nodes.volSlider.setAttribute('aria-valuetext', 'Volume ' + pct + '%');
     nodes.volTip.textContent = pct + '%';
-    const muteIcon = nodes.mute.querySelector('.pl-ico-vol-mute');
-    const zeroIcon = nodes.mute.querySelector('.pl-ico-vol-zero');
-    const normalIcon = nodes.mute.querySelector('.pl-ico-vol');
+    /* One glyph at a time. The state lives in a class on the button because
+       `hidden` on an <svg> is not a UA rule — two icons would paint on top of
+       each other. */
     const muted = !!video.muted || level === 0;
-    if (normalIcon) normalIcon.hidden = muted;
-    if (muteIcon) muteIcon.hidden = !(video.muted && level > 0);
-    if (zeroIcon) zeroIcon.hidden = level !== 0 || (video.muted && level > 0);
+    nodes.mute.classList.toggle('is-zero', level === 0);
     nodes.mute.setAttribute('aria-pressed', muted ? 'true' : 'false');
     nodes.mute.setAttribute('aria-label', muted ? 'Restaurar som' : 'Silenciar');
     if (ctx.subs) nodes.subsToggle.classList.toggle('is-on', !!ctx.subs.activeId());
@@ -345,15 +346,14 @@ export function createChrome(ctx) {
   }
 
   function paintFullscreen() {
+    if (!nodes.full) return;
     const on = !!fullscreenElement();
-    const expand = nodes.full.querySelector('.pl-ico-expand');
-    const compress = nodes.full.querySelector('.pl-ico-compress');
-    if (expand) expand.hidden = on;
-    if (compress) compress.hidden = !on;
+    nodes.full.classList.toggle('is-fs', on);
     nodes.full.setAttribute('aria-label', on ? 'Sair da tela cheia' : 'Tela cheia');
   }
 
   function toggleFullscreen() {
+    if (state.isTv || !nodes.full) return;
     if (fullscreenElement()) {
       const exit = doc.exitFullscreen || doc.webkitExitFullscreen;
       if (exit) exit.call(doc);
@@ -392,6 +392,7 @@ export function createChrome(ctx) {
     nodes.subsMenu.hidden = false;
     nodes.subsToggle.setAttribute('aria-expanded', 'true');
     root.classList.add('is-menu-open');
+    stage.classList.add('is-menu-open');
     state.menuOpen = true;
     markSelection();
     const active = nodes.subsMenu.querySelector('.pl-menu-item.is-selected') || menuItems()[0];
@@ -404,6 +405,7 @@ export function createChrome(ctx) {
     nodes.subsMenu.hidden = true;
     nodes.subsToggle.setAttribute('aria-expanded', 'false');
     root.classList.remove('is-menu-open');
+    stage.classList.remove('is-menu-open');
     state.menuOpen = false;
   }
 
@@ -418,6 +420,87 @@ export function createChrome(ctx) {
     const current = items.indexOf(doc.activeElement);
     const next = current < 0 ? 0 : (current + delta + items.length) % items.length;
     items[next].focus();
+  }
+
+  /* ------------------------------------------------------ remote (is-tv) */
+
+  /* On a TV the arrows have to walk the column — pill -> seek -> buttons — and
+     up from the pill puts the HUD away. Volume is one of the buttons on that
+     row, not a meaning given to up/down, which is what makes the OSD usable
+     with a D-pad at all. */
+
+  function tvControls() {
+    return [nodes.back, nodes.play, nodes.fwd, nodes.mute, nodes.subsToggle, nodes.cfg]
+      .filter((node) => node && !node.hidden && node.offsetParent !== null);
+  }
+
+  function tvPills() {
+    return [nodes.skipIntro, nodes.nextEpisode]
+      .filter((pill) => pill && !pill.hidden && pill.offsetParent !== null);
+  }
+
+  function focusNode(node) {
+    if (!node || typeof node.focus !== 'function') return false;
+    try { node.focus({ preventScroll: true }); } catch (e) {
+      try { node.focus(); } catch (e2) { return false; }
+    }
+    return true;
+  }
+
+  /* The HUD goes away on demand (up from the pill) instead of waiting for the
+     idle clock, and it lets the focus go with it: a focused control nobody
+     sees would take the next OK press. */
+  function hideNow() {
+    if (state.idleTimer) clearTimeout(state.idleTimer);
+    const focused = doc.activeElement;
+    if (focused && nodes.root.contains(focused) && typeof focused.blur === 'function') {
+      try { focused.blur(); } catch (e) { /* noop */ }
+    }
+    stage.classList.add('is-idle');
+    hidePreview();
+    closeMenu();
+    if (ctx.extras) ctx.extras.hidePeek();
+  }
+
+  function tvUp() {
+    const focused = doc.activeElement;
+    const pills = tvPills();
+    if (pills.indexOf(focused) !== -1) { hideNow(); return true; }
+    if (focused === nodes.seek) {
+      if (pills.length) return focusNode(pills[pills.length - 1]);
+      hideNow();
+      return true;
+    }
+    if (focused && tvControls().indexOf(focused) !== -1) return focusNode(nodes.seek);
+    return focusNode(nodes.seek);
+  }
+
+  function tvDown() {
+    if (hidden()) {
+      reveal();
+      const pills = tvPills();
+      if (pills.length) return focusNode(pills[pills.length - 1]);
+      return focusNode(nodes.seek);
+    }
+    const focused = doc.activeElement;
+    const pills = tvPills();
+    if (pills.indexOf(focused) !== -1) return focusNode(nodes.seek);
+    if (focused === nodes.seek) {
+      const row = tvControls();
+      const back = row.indexOf(state.lastControl) !== -1 ? state.lastControl : row[0];
+      return focusNode(back);
+    }
+    return false;
+  }
+
+  function tvSideways(dir) {
+    const focused = doc.activeElement;
+    // The seek keeps left/right for itself: they are the 10 s step.
+    if (focused === nodes.seek) return false;
+    const row = tvControls();
+    const index = row.indexOf(focused);
+    if (index < 0) return false;
+    return focusNode(row[(index + dir + row.length) % row.length]);
   }
 
   /* ------------------------------------------------------------------ keys */
@@ -473,6 +556,12 @@ export function createChrome(ctx) {
       }
       ctx.eng.toggle();
       return true;
+    }
+    if (state.isTv) {
+      if (name === 'ArrowUp') return tvUp();
+      if (name === 'ArrowDown') return tvDown();
+      if (name === 'ArrowLeft' && tvSideways(-1)) return true;
+      if (name === 'ArrowRight' && tvSideways(1)) return true;
     }
     if (name === 'ArrowLeft') { ctx.eng.seekBy(-SEEK_STEP, 'left'); return true; }
     if (name === 'ArrowRight') { ctx.eng.seekBy(SEEK_STEP, 'right'); return true; }
@@ -564,6 +653,10 @@ export function createChrome(ctx) {
     });
     listen(nodes.retry, 'click', () => { ctx.eng.retry(); });
     listen(nodes.mute, 'click', toggleMute);
+    listen(stage, 'focusin', (evt) => {
+      const target = evt.target;
+      if (target && tvControls().indexOf(target) !== -1) state.lastControl = target;
+    });
     listen(nodes.volSlider, 'input', () => {
       revealVolumePopover();
       const value = Number(nodes.volSlider.value);
@@ -636,7 +729,7 @@ export function createChrome(ctx) {
 
   return {
     handleKey, normalizeKey,
-    activity, reveal, hidden, scheduleIdle,
+    activity, reveal, hidden, hideNow, scheduleIdle,
     setHint, toast, setName, setDuration, paintProgress, setLoading, setPlayingUI,
     paintVolume, nudgeVolume, toggleMute, toggleFullscreen,
     openMenu, closeMenu, markSelection, hidePreview,

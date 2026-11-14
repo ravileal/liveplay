@@ -77,7 +77,12 @@ class DryRunTest(unittest.TestCase):
 
         self.assertEqual(rc, 0, err)
         self.assertIn("would run:", out)
-        self.assertIn("git tag -a v%s" % _version(), out)
+        # Either it would create the tag, or the tag is already on HEAD and it
+        # says so: both are the same plan, and the second is the state of a
+        # clone that just checked out a release commit.
+        tag = "git tag -a v%s" % _version()
+        if tag not in out:
+            self.assertIn("tag already on HEAD", out)
         self.assertIn("git push origin v%s" % _version(), out)
         self.assertIn("nothing was written to git", err)
 

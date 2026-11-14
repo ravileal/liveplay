@@ -64,12 +64,15 @@ export function mount(container, options = {}) {
 
   const wrap = doc.createElement('div');
   wrap.className = 'lp-root';
+  // `tv` is the host saying "this is a ten-foot screen": no fullscreen button
+  // (webOS ignores the API here), no close button (the remote's back is the
+  // host's), and the arrows navigate instead of touching the volume.
+  const tv = opts.tv === true;
   wrap.innerHTML = playerMarkup({
-    withClose: typeof opts.onClose === 'function',
-    // A library file has no pieces to map: the strip is not even rendered, so
-    // there is no way to read "0% downloaded" over a file that is all on disk.
-    withPieces: target.kind === 'torrent',
+    withClose: typeof opts.onClose === 'function' && !tv,
+    withFull: !tv,
   }).trim();
+  if (tv) wrap.querySelector('#player').classList.add('is-tv');
   const root = wrap.querySelector('#player');
   const nodes = collectNodes(root);
   container.appendChild(wrap);

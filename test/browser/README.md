@@ -37,6 +37,11 @@ node tv_v10.js                   # modal: presets no carrossel, HUD escondida, f
 node tv_v11.js                   # painel sem borda, reset na linha dos presets, X só fora da TV
 node tv_v12.js                   # modal navegável em modo TV (sem cabeçalho, foco no primeiro preset)
 node tv_v13.js                   # pé das sessões atrás da HUD, só a faixa aberta passa na frente
+
+# Pacote 0.3.x (UI montada, sem globais):
+PLAYER_BASE=http://127.0.0.1:8099 PLAYER_LOCAL_PATH=/animes/<arquivo>.mkv node hud_v1.js
+                                 # ícones únicos, sem mapa de peças, menu de legendas acima das pills,
+                                 # pé + gaveta de sessões e modo TV sem X/tela cheia com setas navegando
 node deeplink_v1.js              # deep link ?hash=&index=&autoplay=1: abre no arquivo, espera ~30 s
 node local_v1.js                 # arquivo da biblioteca (?local=<ref>) e o Fechar escondido no iframe
 node report_v1.js                # &report= (POST a cada 15 s, pause, pagehide) e &translate=1 + OK alternando

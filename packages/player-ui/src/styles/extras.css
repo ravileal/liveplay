@@ -133,111 +133,318 @@
    row): while it is open no mark may show through the panel or poke out at
    its edge, so the ticks and the chapter bar leave the picture entirely. */
 .lp-root .pl-stage.is-menu-open .seek-chapter-tick { display: none; }
-.lp-root .pl-stage.is-menu-open .pl-chapters { opacity: 0; }
 
-/* ------------------------------------------------------- chapter bar */
+/* ------------------------------------------------------- sessions drawer */
 
-/* Above the seek, one segment per chapter, width proportional to its length.
-   It is a bar of labels, not a second slider: it does not take the pointer
-   (the seek below keeps the drag) and it is a read-only map of the episode. */
-.lp-root .pl-chapters {
-  display: flex;
-  align-items: stretch;
-  gap: 2px;
-  height: 16px;
-  margin-bottom: 2px;
-  transition: opacity 200ms ease;
-}
-.lp-root .pl-chapters[hidden] { display: none; }
-.lp-root .pl-chapters-rail {
-  display: flex;
-  flex: 1 1 auto;
-  gap: 2px;
-  min-width: 0;
-  overflow: hidden;
-  border-radius: 4px;
-}
-.lp-root .pl-chapter {
-  position: relative;
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  padding: 0 6px;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.1);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
-  overflow: hidden;
-  /* Not a control: the pointer belongs to the seek track under it. */
-  pointer-events: none;
-  transition: background 140ms ease;
-}
-.lp-root .pl-chapter-name {
-  font-size: 11px;
-  line-height: 1;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  color: rgba(255, 255, 255, 0.62);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* The chapter the playhead is in, and the one under the pointer. */
-.lp-root .pl-chapter.is-current {
-  background: rgba(78, 161, 255, 0.28);
-  box-shadow: inset 0 0 0 1px rgba(120, 190, 255, 0.5);
-}
-.lp-root .pl-chapter.is-current .pl-chapter-name { color: #fff; }
-.lp-root .pl-chapter.is-peek {
-  background: rgba(255, 255, 255, 0.26);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.4);
-}
-.lp-root .pl-chapter.is-peek .pl-chapter-name { color: #fff; }
+/* The panel slides up from the bottom edge of the stage and overlays the HUD
+   (Plex style): a layer on top of the control bar, not a second row stacked
+   above it. Height is capped so a 720p stage never overflows.
 
-/* The title under the pointer, above the bar. Solid plate: it is read over
-   the picture, never over a blurred background. */
-.lp-root .pl-chapter-peek {
+   Translucent layer, not an opaque sheet: the gradient is heavier at the
+   bottom (where the meta lives) and transparent at the top edge, so the rail
+   melts into the video instead of ending on a line. No border, no shadow and
+   no backdrop blur: over a paused frame the blur paints black blocks, and the
+   gradient already carries the contrast. */
+.lp-root .seek-strip {
   position: absolute;
   left: 0;
-  bottom: calc(100% - 2px);
-  max-width: 320px;
-  padding: 4px 10px;
-  border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(8, 10, 12, 0.94);
+  right: 0;
+  bottom: 0;
+  padding: 16px 44px 18px;
+  border: 0;
+  border-radius: 18px 18px 0 0;
+  background: linear-gradient(to bottom,
+    rgba(10, 11, 13, 0) 0%,
+    rgba(10, 11, 13, 0.6) 34%,
+    rgba(10, 11, 13, 0.94) 72%,
+    rgba(10, 11, 13, 0.97) 100%);
+  box-shadow: none;
+  max-height: calc(100% - 168px);
+  overflow: hidden;
+  /* Above the pills (6) and the bottom bar (3); the subtitle menu cannot be
+     open while the drawer is (extras.js refuses to open it there). */
+  z-index: 20;
+  opacity: 1;
+  transform: translateY(0);
+  /* The entrance timing lives here; the exit class below swaps in the faster
+     ease-in pair, so one element can carry both without an animation. */
+  transition: opacity 260ms cubic-bezier(0.22, 0.61, 0.36, 1),
+              transform 260ms cubic-bezier(0.22, 0.61, 0.36, 1);
+  will-change: opacity, transform;
+}
+
+/* The first frame after insertion: invisible and one step lower, with no
+   transition, so removing this class (after a forced reflow) is what starts
+   the entrance instead of the browser painting the end state directly. */
+.lp-root .seek-strip.is-pre {
+  opacity: 0;
+  transform: translateY(100%);
+  transition: none;
+}
+
+.lp-root .seek-strip-rail {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  /* centred when the cards fit, scrolls from the left when they do not */
+  justify-content: safe center;
+  gap: 16px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 4px 2px 6px;
+  scroll-behavior: smooth;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+  /* A finger on the rail belongs to the rail: horizontal panning only, so a
+     vertical swipe that starts there is never read as "close the drawer". */
+  touch-action: pan-x;
+  -webkit-overflow-scrolling: touch;
+}
+.lp-root .seek-strip-rail::-webkit-scrollbar { height: 6px; }
+.lp-root .seek-strip-rail::-webkit-scrollbar-track { background: transparent; }
+.lp-root .seek-strip-rail::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+}
+
+.lp-root .seek-strip-card {
+  flex: 0 0 248px;
+  width: 248px;
+  display: block;
+  padding: 0;
+  /* No outline at rest: the card IS the thumb. The border exists only for the
+     selection (accent blue), and transparent outside it so the size never
+     changes. */
+  border: 2px solid transparent;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
   color: #fff;
-  font-size: 12px;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  transition: border-color 140ms ease, box-shadow 140ms ease,
+    transform 140ms ease, background 140ms ease;
+}
+.lp-root .seek-strip-card.is-selected,
+.lp-root .seek-strip-card:focus-visible {
+  border-color: rgba(78, 161, 255, 0.92);
+  background: rgba(255, 255, 255, 0.2);
+  outline: none;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.6);
+  transform: translateY(-3px) scale(1.02);
+  filter: brightness(1.08);
+}
+.lp-root .seek-strip-card.is-selected .seek-strip-time,
+.lp-root .seek-strip-card:focus-visible .seek-strip-time {
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.lp-root .seek-strip-thumb {
+  position: relative;
+  height: 140px;
+  background: #000;
+  overflow: hidden;
+}
+.lp-root .seek-strip-card img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: #000;
+}
+.lp-root .seek-strip-card img[hidden] { display: none; }
+
+/* No thumbnail (503/404, or still loading): the fixed box keeps the card size
+   and shows a quiet placeholder behind the time + title. */
+.lp-root .seek-strip-card.is-no-thumb .seek-strip-thumb {
+  background:
+    repeating-linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.06) 0 12px,
+      rgba(255, 255, 255, 0.02) 12px 24px
+    );
+}
+.lp-root .seek-strip-card.is-no-thumb {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.03));
+}
+
+.lp-root .seek-strip-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 12px 11px;
+}
+.lp-root .seek-strip-time {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  color: rgba(255, 255, 255, 0.7);
+}
+.lp-root .seek-strip-name {
+  font-size: 16px;
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 1.25;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* ------------------------------------------------ drawer entrance / exit */
+
+/* The cards trail the panel: 34 ms apart, stopped after seven steps so a long
+   chapter list never feels slow. `backwards` with no forwards fill: once a
+   card lands, its own .is-selected lift takes over again instead of being
+   frozen by the animation. Opacity/transform only, so a card is clickable from
+   the first frame. */
+@keyframes lp-strip-card-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.lp-root .seek-strip.is-in .seek-strip-card {
+  animation: lp-strip-card-in 180ms ease-out backwards;
+}
+
+/* Closing: the reverse, faster — 210 ms ease-in, matching STRIP_EXIT_MS in
+   extras.js. pointer-events is off from the very first frame, so the fading
+   panel never intercepts a tap; the node is removed once it is over. */
+.lp-root .seek-strip.is-out {
+  animation: none;
+  opacity: 0;
+  transform: translateY(100%);
   pointer-events: none;
-  z-index: 10;
+  transition: opacity 210ms cubic-bezier(0.4, 0, 1, 1),
+              transform 210ms cubic-bezier(0.4, 0, 1, 1);
 }
-.lp-root .pl-chapter-peek[hidden] { display: none; }
+/* Cards caught mid-stagger when the drawer closes: land them at once, the
+   panel opacity carries the exit. */
+.lp-root .seek-strip.is-out .seek-strip-card {
+  animation: none;
+  opacity: 1;
+  transform: none;
+  transition: none;
+}
 
-/* ------------------------------------------------------- piece map */
+/* While the drawer is open it overlays the HUD, so the chrome stays visible
+   underneath and the panel reads as a layer, not a second row. */
+.lp-root .pl-stage.is-idle.is-strip-open .pl-top,
+.lp-root .pl-stage.is-idle.is-strip-open .pl-bottom {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+.lp-root .pl-stage.is-idle.is-strip-open .pl-scrim { opacity: 1; }
+.lp-root .pl-stage.is-idle.is-strip-open { cursor: default; }
 
-/* One dot per cell of the file's byte range: green when every piece under it
-   is on disk, half-toned when only some are. 200 cells, from
-   /api/torrents/<hash>/pieces — the same count the standalone player drew. */
-.lp-root .pl-pieces {
-  display: flex;
-  gap: 1px;
-  height: 4px;
-  margin-bottom: 2px;
-  border-radius: 2px;
+/* ------------------------------------------------------------ sessions foot */
+
+/* The top of the drawer peeking from under the HUD: 32 px, which is 20 px of
+   breathing room (16 of the panel + 4 of the rail) plus the first 12 px of the
+   thumbnails — a faithful slice of the open panel, and the invitation to open
+   it. It takes no tap: the chapter bar is what opens the drawer. */
+.lp-root .seek-peek {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 32px;
+  box-sizing: border-box;
+  padding-top: 20px;
   overflow: hidden;
+  border: 0;
+  border-radius: 12px 12px 0 0;
+  /* The same gradient as the panel, cut to its top slice: transparent at the
+     edge and darkening towards the thumb. */
+  background: linear-gradient(to bottom,
+    rgba(10, 11, 13, 0) 0%,
+    rgba(10, 11, 13, 0.45) 55%,
+    rgba(10, 11, 13, 0.8) 100%);
+  box-shadow: none;
+  /* Behind the HUD (.pl-bottom is 3): the foot is an invitation, not a
+     control. Only the open drawer (z-index 20) passes in front of the bar. */
+  z-index: 2;
+  /* Clickable: it is the pointer's door to the drawer. */
+  pointer-events: auto;
+  cursor: pointer;
+  transition: opacity 160ms ease, transform 160ms ease;
 }
-.lp-root .pl-pieces[hidden] { display: none; }
-.lp-root .pl-piece {
-  flex: 1 1 0;
-  min-width: 1px;
-  border-radius: 1px;
-  background: rgba(255, 255, 255, 0.12);
+.lp-root .seek-peek-rail {
+  display: flex;
+  gap: 16px;
+  /* 44 px of the panel + 2 px of the rail: the same box the open drawer uses,
+     so the thumbnails do not jump 2 px when it comes down. */
+  padding: 0 46px;
+  height: 100%;
+  align-items: stretch;
+  /* Same rule as the open panel: centred when it fits, flush left when it
+     does not. */
+  justify-content: safe center;
 }
-.lp-root .pl-piece.is-on { background: rgba(122, 214, 148, 0.75); }
-.lp-root .pl-piece.is-part { background: rgba(122, 214, 148, 0.35); }
+/* Each strip = the top of the matching card of the drawer. */
+.lp-root .seek-peek-card {
+  flex: 0 0 248px;
+  width: 248px;
+  height: 100%;
+  border: 2px solid rgba(255, 255, 255, 0.14);
+  border-bottom: 0;
+  border-radius: 12px 12px 0 0;
+  background-color: rgba(255, 255, 255, 0.06);
+  background-size: cover;
+  background-position: top center;
+}
+.lp-root .seek-peek[hidden] { display: none; }
+/* A hidden HUD hides the invitation with it. */
+.lp-root .pl-stage.is-idle .seek-peek { opacity: 0; }
+
+@media (max-width: 900px) {
+/* Narrow stage: the same 184 px column in the foot and in the panel, and the
+   rail padding keeps the +2 px offset of the drawer rail so the thumbnails
+   do not slide sideways when the drawer comes down. */
+.lp-root .seek-peek-rail { padding: 0 26px; }
+.lp-root .seek-peek-card { flex-basis: 184px; width: 184px; }
+.lp-root .seek-strip { padding: 10px 24px 12px; }
+.lp-root .seek-strip-card { flex-basis: 184px; width: 184px; }
+.lp-root .seek-strip-thumb { height: 100px; }
+.lp-root .seek-strip-meta { padding: 7px 10px 9px; }
+.lp-root .seek-strip-name { font-size: 14px; }
+}
+@media (max-height: 720px) {
+.lp-root .seek-peek-card { flex-basis: 224px; width: 224px; }
+/* The drawer follows the foot: same width, or a card jumps 24 px when the
+   panel comes down. */
+.lp-root .seek-strip-card { flex-basis: 224px; width: 224px; }
+.lp-root .seek-strip-thumb { height: 122px; }
+.lp-root .seek-strip-name { font-size: 14px; }
+}
+@media (max-height: 560px) {
+.lp-root .seek-peek-card { flex-basis: 184px; width: 184px; }
+.lp-root .seek-strip-card { flex-basis: 184px; width: 184px; }
+.lp-root .seek-strip-thumb { height: 100px; }
+.lp-root .seek-strip-meta { padding: 7px 10px 9px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+.lp-root .seek-strip {
+  transform: none;
+  transition: opacity 120ms linear;
+}
+.lp-root .seek-strip.is-pre {
+  opacity: 0;
+  transform: none;
+  transition: none;
+}
+.lp-root .seek-strip.is-in .seek-strip-card { animation: none; }
+.lp-root .seek-strip.is-out {
+  animation: none;
+  opacity: 0;
+  transform: none;
+  transition: opacity 120ms linear;
+}
+.lp-root .seek-strip-card,
+.lp-root .seek-strip-rail { transition: none; }
+.lp-root .seek-strip-rail { scroll-behavior: auto; }
+.lp-root .seek-peek { transition: none; }
+}
 
 /* ------------------------------------------------------------ preview card */
 
@@ -379,10 +586,6 @@
 .lp-root .seek-ring.is-buffering .seek-ring-label { font-size: 17px; }
 .lp-root .seek-preview { width: 148px; height: 84px; }
 .lp-root .seek-preview-time { font-size: 12px; padding: 1px 6px; }
-.lp-root .pl-chapters { height: 14px; }
-.lp-root .pl-chapter { padding: 0 4px; }
-.lp-root .pl-chapter-name { font-size: 10px; }
-.lp-root .pl-chapter-peek { font-size: 11px; max-width: 220px; }
 .lp-root .pl-pills { right: 18px; }
 .lp-root .pl-pill { height: 40px; padding: 0 16px; font-size: 13px; }
 }
@@ -393,7 +596,6 @@
 .lp-root .seek-ring circle,
 .lp-root .seek-ring-label { transition: none; }
 .lp-root .seek-ring.is-buffering .seek-ring-arc { animation: none; }
-.lp-root .pl-chapters { transition: none; }
 .lp-root .pl-pill { transition: none; }
 .lp-root .pl-pill:focus,
 .lp-root .pl-pill:focus-visible { transform: none; }

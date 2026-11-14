@@ -1,23 +1,31 @@
 /*
  * The seek extras that the standalone player had and the first extraction left
  * behind: the "skip intro" / "next episode" pills, the chapter bar with the
- * title under the pointer, and the torrent piece map.
+ * title under the pointer, the sessions drawer with its foot, and the torrent
+ * piece map.
  *
  * Every bit of data comes from the engine's own routes:
  *   - `/markers/<hash>/<index>` and `/markers/local/<ref>` → chapters/intro/outro
  *   - `/api/torrents` → where the file starts inside the torrent
- *   - `/api/torrents/<hash>/pieces` → the base64 bitfield
+ *   - `/thumb/...` → the drawer cards, always through `ctx.eng.thumbs.url()`
  *
  * The module owns only its own nodes (`#pl-pills`, `#pl-chapters`,
- * `#pl-pieces`): no listener on `window` or `document`, keys arrive through
- * `handleKey()`, and the pieces poll is a timer this module takes back on
+ * plus the drawer and the foot it creates and appends to the
+ * stage): no listener on `window` or `document`, keys arrive through
+ * `handleKey()`, and every timer this module starts is taken back on
  * `destroy()`.
  */
 
 import { sanitizeMarkers, spanHas, chapterAt, chapterIndexAt } from './markers.js';
-import { pieceMap } from './pieces.js';
 
-const PIECES_CELLS = 200;
+/* The sessions drawer, ported from web/seek-extras.js (7e19e35). The exit
+   number is the CSS one: the node is only removed when the animation is over. */
+const STRIP_EXIT_MS = 210;      // matches the closing transition in extras.css
+const STRIP_STAGGER_MS = 34;    // per-card entrance delay...
+const STRIP_STAGGER_MAX = 7;    // ...capped at seven steps (~240 ms)
+const STRIP_THUMB_BATCH = 2;    // thumbnails started per tick
+const STRIP_THUMB_GAP_MS = 90;
+const STRIP_THUMB_W = 320;      // the width the approved drawer asked for
 
 const SKIP_TEXT = 'Pular abertura';
 const NEXT_TEXT = 'Próximo episódio';
@@ -35,10 +43,21 @@ export function createExtras(ctx) {
     chapters: [],
     shown: { intro: false, next: false },
     torrent: null,
-    pieces: null,
-    cells: 0,
-    pending: false,
     peeking: false,
+    // Sessions drawer (the panel) and its foot (the sliver behind the HUD).
+    strip: null,
+    stripRail: null,
+    stripCards: null,
+    stripIndex: -1,
+    stripThumbTimer: null,
+    stripOpener: null,
+    stripClosing: null,       // node fading out; a re-open cancels its hide
+    stripClosingCards: null,
+    stripCloseTimer: null,
+    peek: null,
+    peekRail: null,
+    peekKey: '',
+    stripTried: null,         // WeakSet of drawer cards whose thumb was asked
     destroyed: false,
   };
 
@@ -162,6 +181,13 @@ export function createExtras(ctx) {
 
   function handleKey(name) {
     if (state.destroyed) return false;
+    // The drawer is a layer over the chrome: while it is open every key is
+    // its, so nothing behind it seeks, plays or changes the volume.
+    if (state.strip && stripKey(name)) return true;
+    // The chapter bar, when it owns the focus, opens the drawer.
+    if (nodes.chapters && doc.activeElement === nodes.chapters) {
+      if (name === 'Enter' || name === 'Space' || name === 'ArrowDown') return openStrip();
+    }
     if (name !== 'ArrowLeft' && name !== 'ArrowRight') return false;
     const focused = doc.activeElement;
     if (!isPill(focused) || focused.hidden) return false;
@@ -224,7 +250,7 @@ export function createExtras(ctx) {
      is decoration for the pointer, never the only way to read a chapter. */
   function peekAtRatio(ratio) {
     const peek = nodes.chapterPeek;
-    if (!peek || nodes.chapters.hidden || !state.chapters.length) {
+    if (!peek || !nodes.chapters || nodes.chapters.hidden || !state.chapters.length) {
       hidePeek();
       return;
     }
@@ -268,74 +294,536 @@ export function createExtras(ctx) {
     }
   }
 
+  /* --------------------------------------------------- sessions drawer */
+
+  /* One card per chapter, and the foot that peeks from under the HUD. Ported
+     from the approved standalone player: the panel slides up from the bottom,
+     the cards cascade, and the foot is the top of the same thumbnails waiting
+     behind the chrome. */
+
+  /* Thumbnails are the engine's: it knows the target (torrent hash or library
+     ref) and already builds the `/thumb/...&w=` route. This module never
+     assembles that URL by hand. */
+  function thumbUrl(seconds) {
+    return ctx.eng.thumbs.url(Number(seconds) || 0, STRIP_THUMB_W);
+  }
+
+  function removeNode(node) {
+    if (node && node.parentNode) node.parentNode.removeChild(node);
+  }
+
+  /* Reading a layout property flushes style and layout synchronously, which is
+     what lets a freshly inserted node settle in its pre-animation state before
+     the class that starts the transition is dropped. */
+  function readLayout(node) {
+    if (!node) return 0;
+    return node.offsetWidth || node.offsetHeight || 0;
+  }
+
+  /* A chapter that starts at 0 s is the start of the file, not a section to
+     jump to: the bar keeps it (it covers the timeline), the drawer does not. */
+  function drawerChapters() {
+    const list = state.chapters || [];
+    const out = [];
+    for (let i = 0; i < list.length; i++) {
+      if (!list[i] || !(list[i].start >= 1)) continue;
+      out.push(list[i]);
+    }
+    return out;
+  }
+
+  /* The top of the panel, left behind under the HUD. 32 px tall, 20 px of
+     padding and the first 12 px of the cards — an invitation, not a control. */
+  function buildPeek() {
+    if (!nodes.stage) return;
+    if (state.peek && state.peek.parentNode === nodes.stage) return;
+    const box = doc.createElement('div');
+    box.className = 'seek-peek';
+    box.setAttribute('aria-hidden', 'true');
+    box.hidden = true;
+    // The foot is the pointer's door to the drawer: without the chapter bar
+    // there has to be something on screen that answers a click.
+    box.addEventListener('click', (evt) => {
+      if (evt && evt.stopPropagation) evt.stopPropagation();
+      openStrip();
+    });
+    const rail = doc.createElement('div');
+    rail.className = 'seek-peek-rail';
+    box.appendChild(rail);
+    nodes.stage.appendChild(box);
+    state.peek = box;
+    state.peekRail = rail;
+    state.peekKey = '';
+  }
+
+  /* One strip per chapter, aligned with the cards of the open panel (same
+     width, same gap), so nothing jumps when the drawer comes down. */
+  function renderPeekCards() {
+    const rail = state.peekRail;
+    if (!rail) return;
+    const list = drawerChapters();
+    const first = list.length ? list[0].start : 0;
+    const key = list.length + '|' + first + '|' + (list.length ? list[list.length - 1].start : 0);
+    if (key === state.peekKey) return;
+    state.peekKey = key;
+    rail.textContent = '';
+    for (let i = 0; i < list.length; i++) {
+      const card = doc.createElement('div');
+      card.className = 'seek-peek-card';
+      card.style.backgroundImage = 'url("' + thumbUrl(list[i].start + 2) + '")';
+      rail.appendChild(card);
+    }
+  }
+
+  function positionPeek() {
+    const box = state.peek;
+    if (!box) return;
+    /* Pinned to the bottom edge of the stage: it is the foot of the drawer, not
+       a loose band over the slider. */
+    box.style.bottom = '0px';
+  }
+
+  /* The drawer overlays the HUD (Plex style): a layer on top of the control
+     bar, rising from the bottom edge of the stage. */
+  function positionStrip() {
+    const panel = state.strip;
+    if (!panel) return;
+    panel.style.bottom = '0px';
+  }
+
+  /* The foot only exists when there is a chapter to show AND the drawer is
+     closed. While the chrome is idle the stylesheet fades it out (the stage
+     carries .is-idle), so it needs no timer of its own. */
+  function syncPeek() {
+    if (state.destroyed) return;
+    const list = drawerChapters();
+    if (!list.length || state.strip || !nodes.stage) {
+      if (state.peek) state.peek.hidden = true;
+      return;
+    }
+    buildPeek();
+    const box = state.peek;
+    if (!box) return;
+    box.hidden = false;
+    renderPeekCards();
+    positionPeek();
+  }
+
+  /* ------------------------------------------------------- drawer open/close */
+
+  function openStrip() {
+    if (state.destroyed || !nodes.stage) return false;
+    const list = drawerChapters();
+    if (!list.length) return false;
+    // The subtitle list owns the stage while it is open, and so does the
+    // settings modal: the drawer is not allowed to open behind either.
+    if (ctx.ui.state && ctx.ui.state.menuOpen) return false;
+    if (ctx.settings && ctx.settings.isOpen && ctx.settings.isOpen()) return false;
+
+    // A re-open during the exit cancels the pending hide instead of stacking a
+    // second panel on top of the fading one.
+    cancelStripClose();
+    if (state.strip) return true;
+
+    // Opening the drawer is user activity: the chrome stays up behind it.
+    if (ctx.ui && typeof ctx.ui.reveal === 'function') ctx.ui.reveal();
+
+    hidePeek();                                  // the title under the pointer
+    if (state.peek) state.peek.hidden = true;    // the open panel needs no hint
+
+    const panel = doc.createElement('div');
+    panel.className = 'seek-strip is-pre';
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', 'Capítulos');
+
+    const rail = doc.createElement('div');
+    rail.className = 'seek-strip-rail';
+    rail.setAttribute('role', 'listbox');
+    panel.appendChild(rail);
+
+    const cards = [];
+    for (let i = 0; i < list.length; i++) {
+      const chapter = list[i];
+      const card = doc.createElement('button');
+      card.type = 'button';
+      card.className = 'seek-strip-card';
+      card.setAttribute('role', 'option');
+      card.setAttribute('aria-selected', 'false');
+      card.setAttribute('data-index', String(i));
+      card.setAttribute('data-start', String(chapter.start));
+      // Slight stagger, capped so a long chapter list never feels slow. The
+      // animation only decorates opacity/transform: the card is clickable from
+      // the first frame.
+      card.style.animationDelay = (Math.min(i, STRIP_STAGGER_MAX) * STRIP_STAGGER_MS) + 'ms';
+
+      const img = doc.createElement('img');
+      img.alt = '';
+      img.hidden = true;
+      img.setAttribute('draggable', 'false');
+
+      // Fixed-height box: the card keeps its size while the thumb is loading
+      // and when it 503s, so the strip never jumps or overflows.
+      const thumb = doc.createElement('div');
+      thumb.className = 'seek-strip-thumb';
+      thumb.appendChild(img);
+      card.appendChild(thumb);
+
+      const meta = doc.createElement('div');
+      meta.className = 'seek-strip-meta';
+      const time = doc.createElement('span');
+      time.className = 'seek-strip-time';
+      time.textContent = fmt(chapter.start);
+      meta.appendChild(time);
+      if (chapter.title) {
+        const name = doc.createElement('span');
+        name.className = 'seek-strip-name';
+        name.textContent = chapter.title;
+        meta.appendChild(name);
+      }
+      card.appendChild(meta);
+
+      card.addEventListener('click', onStripCardClick);
+      rail.appendChild(card);
+      cards.push(card);
+    }
+
+    // A click on the panel itself is the panel's, never the film's: the stage
+    // listener in the chrome would otherwise toggle playback behind the drawer.
+    panel.addEventListener('click', (evt) => {
+      if (evt && evt.stopPropagation) evt.stopPropagation();
+    });
+
+    bindStripWheel(rail);
+    nodes.stage.appendChild(panel);
+
+    // One forced layout read commits the node in its .is-pre state; dropping
+    // that class afterwards is what makes the entrance transition run instead
+    // of the panel popping in at rest.
+    readLayout(panel);
+    panel.classList.remove('is-pre');
+    panel.classList.add('is-in');
+
+    state.strip = panel;
+    state.stripRail = rail;
+    state.stripCards = cards;
+    state.stripOpener = doc.activeElement;
+    state.stripIndex = -1;
+    if (state.stripTried == null) state.stripTried = new WeakSet();
+    nodes.stage.classList.add('is-strip-open');
+    if (nodes.chapters) nodes.chapters.setAttribute('aria-expanded', 'true');
+    positionStrip();
+
+    selectStrip(currentStripIndex(), true);
+    pumpStripThumbs();
+    return true;
+  }
+
+  /* The card of the chapter the playhead is in (the list the cards were
+     built from, not the bar's, which still carries the 0 s segment). */
+  function currentStripIndex() {
+    const list = drawerChapters();
+    const t = at();
+    let index = 0;
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].start <= t + 0.001) index = i;
+    }
+    return index;
+  }
+
+  function onStripCardClick(evt) {
+    if (evt && evt.stopPropagation) evt.stopPropagation();
+    const card = evt && evt.currentTarget;
+    if (!card) return;
+    /* The jump comes from the STAMP of the card, never from the index: if the
+       list is reordered or refiltered between the build and the click, the
+       index points at another section and the user lands on a time they never
+       asked for. */
+    const start = Number(card.getAttribute('data-start'));
+    if (Number.isFinite(start) && start >= 0) { jumpToTime(start); return; }
+    const idx = Number(card.getAttribute('data-index'));
+    if (Number.isFinite(idx)) jumpToChapter(idx);
+  }
+
+  function selectStrip(index, scroll) {
+    const cards = state.stripCards;
+    if (!cards || !cards.length) return;
+    let i = Math.round(Number(index));
+    if (!Number.isFinite(i)) i = 0;
+    i = Math.max(0, Math.min(cards.length - 1, i));
+
+    const prev = cards[state.stripIndex];
+    if (prev) {
+      prev.classList.remove('is-selected');
+      prev.setAttribute('aria-selected', 'false');
+    }
+    const card = cards[i];
+    state.stripIndex = i;
+    card.classList.add('is-selected');
+    card.setAttribute('aria-selected', 'true');
+
+    if (scroll !== false) scrollStripTo(card);
+    if (card.focus) {
+      try {
+        card.focus({ preventScroll: true });
+      } catch (e) {
+        try { card.focus(); } catch (e2) { /* noop */ }
+      }
+    }
+  }
+
+  function scrollStripTo(card) {
+    const rail = state.stripRail;
+    if (!rail || !card) return;
+    const left = card.offsetLeft;
+    const right = left + card.offsetWidth;
+    const viewLeft = rail.scrollLeft;
+    const viewRight = viewLeft + rail.clientWidth;
+    if (left < viewLeft + 8) {
+      rail.scrollLeft = Math.max(0, left - 24);
+    } else if (right > viewRight - 8) {
+      rail.scrollLeft = right - rail.clientWidth + 24;
+    }
+  }
+
+  /* Two thumbs per tick: a long list must not fire twenty requests at once
+     while the panel is still sliding. */
+  function pumpStripThumbs() {
+    clearStripThumbTimer();
+    const cards = state.stripCards || [];
+    let i = 0;
+    const step = () => {
+      state.stripThumbTimer = null;
+      if (!state.strip) return;
+      let started = 0;
+      while (i < cards.length && started < STRIP_THUMB_BATCH) {
+        if (startStripThumb(cards[i])) started++;
+        i++;
+      }
+      if (i < cards.length) {
+        state.stripThumbTimer = setTimeout(step, STRIP_THUMB_GAP_MS);
+      }
+    };
+    step();
+  }
+
+  function startStripThumb(card) {
+    const img = card && card.querySelector('img');
+    if (!img || !state.strip) return false;
+    if (state.stripTried && state.stripTried.has(card)) return false;
+    const start = Number(card.getAttribute('data-start'));
+    if (!Number.isFinite(start)) return false;
+    if (state.stripTried) state.stripTried.add(card);
+
+    img.onload = () => {
+      if (!state.strip) return;
+      img.hidden = false;
+      card.classList.remove('is-no-thumb');
+    };
+    img.onerror = () => {
+      // 503 (bytes not downloaded yet) and 404: the card keeps time + title.
+      img.hidden = true;
+      card.classList.add('is-no-thumb');
+    };
+    // +2 s: the very first frame of a chapter is often black.
+    img.src = thumbUrl(start + 2);
+    return true;
+  }
+
+  function clearStripThumbTimer() {
+    if (state.stripThumbTimer) {
+      clearTimeout(state.stripThumbTimer);
+      state.stripThumbTimer = null;
+    }
+  }
+
+  /* The wheel belongs to the rail while it is open: vertical wheel travel
+     scrolls the cards sideways instead of reaching the page. */
+  function bindStripWheel(rail) {
+    if (!rail || typeof rail.addEventListener !== 'function') return;
+    const onWheel = (evt) => {
+      if (!state.strip || !evt) return;
+      if (Math.abs(evt.deltaY) < Math.abs(evt.deltaX)) return;
+      rail.scrollLeft += evt.deltaY;
+      if (evt.preventDefault) evt.preventDefault();
+    };
+    // The options object is not understood by every TV browser; the fallback
+    // still scrolls, it only loses preventDefault.
+    try {
+      rail.addEventListener('wheel', onWheel, { passive: false });
+    } catch (e) {
+      rail.addEventListener('wheel', onWheel, false);
+    }
+  }
+
+  /* One click on a card is enough: close the drawer and move the playhead. */
+  function jumpToTime(start) {
+    const value = Number(start);
+    if (!Number.isFinite(value) || value < 0) { closeStrip(true); return; }
+    closeStrip(true);
+    const total = duration();
+    const t = total > 0 ? Math.min(value, Math.max(0, total - 0.5)) : value;
+    ctx.eng.seekTo(t);
+    tick();
+  }
+
+  function jumpToChapter(index) {
+    const list = drawerChapters();
+    if (!list[index]) { closeStrip(true); return; }
+    jumpToTime(list[index].start);
+  }
+
+  function closeStrip(restoreFocus, instant) {
+    const panel = state.strip;
+    // One exit at a time: a pending fade is finished before this one starts.
+    cancelStripClose();
+    if (!panel && !state.stripCards) {
+      // A fade was in flight and cancelStripClose just dropped its node: the
+      // foot has to come back, or it would stay hidden until the next probe.
+      if (restoreFocus) restoreStripFocus(null);
+      syncPeek();
+      return;
+    }
+    const hadFocus = !!(panel && doc.activeElement && panel.contains && panel.contains(doc.activeElement));
+    const cards = state.stripCards;
+    const opener = state.stripOpener;
+
+    clearStripThumbTimer();
+    if (nodes.stage) nodes.stage.classList.remove('is-strip-open');
+    if (nodes.chapters) nodes.chapters.setAttribute('aria-expanded', 'false');
+    state.strip = null;
+    state.stripRail = null;
+    state.stripCards = null;
+    state.stripIndex = -1;
+    state.stripOpener = null;
+
+    // Teardown (player closed, file switched) must not leave a timer behind.
+    if (!panel || instant) {
+      releaseStripThumbs(cards);
+      removeNode(panel);
+      syncPeek();
+      if (restoreFocus && hadFocus) restoreStripFocus(opener);
+      return;
+    }
+
+    // Focus leaves before the fade, not after: arrows and Escape belong to
+    // whatever sits behind the panel from this moment on, and the opener is
+    // back in charge even while the node is still on screen.
+    if (restoreFocus && hadFocus) restoreStripFocus(opener);
+
+    // The node only decorates the exit: it stops taking taps immediately, so a
+    // press during the fade reaches the picture instead of dead land.
+    panel.classList.remove('is-in');
+    panel.classList.add('is-out');
+    panel.setAttribute('aria-hidden', 'true');
+    state.stripClosing = panel;
+    state.stripClosingCards = cards;
+    state.stripCloseTimer = setTimeout(() => {
+      finishStripClose(panel, cards);
+    }, STRIP_EXIT_MS);
+  }
+
+  /* Drop the exit node for good. Safe to call with a node a re-open already
+     detached: removeNode tolerates it. */
+  function finishStripClose(node, cards) {
+    if (state.stripCloseTimer) {
+      clearTimeout(state.stripCloseTimer);
+      state.stripCloseTimer = null;
+    }
+    if (state.stripClosing === node) state.stripClosing = null;
+    state.stripClosingCards = null;
+    releaseStripThumbs(cards);
+    removeNode(node);
+    // The foot only comes back when the drawer has finished leaving: before
+    // that it showed up under the still-animating panel and looked "already
+    // there".
+    syncPeek();
+  }
+
+  /* A re-open during the exit wins: the pending hide is cancelled and the
+     half-faded panel leaves at once, so the fresh one is the only rail. */
+  function cancelStripClose() {
+    const node = state.stripClosing;
+    const cards = state.stripClosingCards;
+    if (state.stripCloseTimer) {
+      clearTimeout(state.stripCloseTimer);
+      state.stripCloseTimer = null;
+    }
+    state.stripClosing = null;
+    state.stripClosingCards = null;
+    if (node) {
+      releaseStripThumbs(cards);
+      removeNode(node);
+    }
+  }
+
+  function releaseStripThumbs(cards) {
+    if (!cards) return;
+    for (let i = 0; i < cards.length; i++) {
+      const img = cards[i] && cards[i].getElementsByTagName('img')[0];
+      if (!img) continue;
+      img.onload = null;
+      img.onerror = null;
+      img.removeAttribute('src');
+    }
+  }
+
+  /* Only hand focus back to something that still exists; when the drawer was
+     opened from the body, removing the card already returns focus to it. */
+  function restoreStripFocus(opener) {
+    if (!opener || opener === doc.body || opener === doc.documentElement) return;
+    if (typeof opener.focus !== 'function') return;
+    if (doc.documentElement && doc.documentElement.contains && !doc.documentElement.contains(opener)) return;
+    try { opener.focus(); } catch (e) { /* noop */ }
+  }
+
+  /* While the drawer is open every key is its: the panel is a layer over the
+     film, so nothing behind it may seek, play or change volume. */
+  function stripKey(name) {
+    if (!state.strip) return false;
+    if (name === 'ArrowLeft') { selectStrip(state.stripIndex - 1, true); return true; }
+    if (name === 'ArrowRight') { selectStrip(state.stripIndex + 1, true); return true; }
+    if (name === 'Home') { selectStrip(0, true); return true; }
+    if (name === 'End') { selectStrip((state.stripCards || []).length - 1, true); return true; }
+    if (name === 'ArrowUp' || name === 'Escape' || name === 'Back') { closeStrip(true); return true; }
+    if (name === 'Enter' || name === 'Space') { jumpToChapter(state.stripIndex); return true; }
+    // ArrowDown, Tab and anything else are swallowed on purpose.
+    return true;
+  }
+
+  /* Clicking the picture (or anywhere outside the panel) dismisses the drawer,
+     exactly like a native overlay — and without playing/pausing the film, so
+     the click is taken in the capture phase, before the stage's own toggle. */
+  function onStageClickCapture(evt) {
+    const panel = state.strip;
+    if (!panel) return;
+    const target = evt && evt.target;
+    if (target && panel.contains && panel.contains(target)) return;
+    if (evt.preventDefault) evt.preventDefault();
+    if (evt.stopPropagation) evt.stopPropagation();
+    closeStrip(false);
+  }
+
   /* -------------------------------------------------------------- markers */
 
   function setMarkers(data) {
     if (state.destroyed) return;
+    // A new timeline under an open drawer: drop it instantly, the cards belong
+    // to the chapters that were on screen.
+    if (state.strip) closeStrip(false, true);
     state.markers = data && data.chapters ? data : sanitizeMarkers(data);
     state.chapters = state.markers.chapters || [];
     renderChapters();
     renderTicks();
     tick();
+    syncPeek();
   }
 
-  /* --------------------------------------------------------------- pieces */
-
-  function renderPieces(cells) {
-    const box = nodes.pieces;
-    if (!box) return;
-    if (!cells || !cells.length) {
-      box.textContent = '';
-      box.hidden = true;
-      state.cells = 0;
-      return;
-    }
-    if (state.cells !== cells.length) {
-      box.textContent = '';
-      for (let i = 0; i < cells.length; i++) {
-        const dot = doc.createElement('span');
-        dot.className = 'pl-piece';
-        box.appendChild(dot);
-      }
-      state.cells = cells.length;
-    }
-    const kids = box.children;
-    for (let i = 0; i < cells.length; i++) {
-      const dot = kids[i];
-      if (!dot) continue;
-      dot.classList.toggle('is-on', cells[i] === 2);
-      dot.classList.toggle('is-part', cells[i] === 1);
-    }
-    box.hidden = false;
-  }
-
-  function pollPieces() {
-    if (state.destroyed || isLocal || !state.torrent || state.pending) return;
-    state.pending = true;
-    ctx.api.json('/api/torrents/' + enc(target.hash) + '/pieces').then((data) => {
-      state.pending = false;
-      if (state.destroyed || !state.torrent) return;
-      const cells = pieceMap(state.torrent, target.index, data, PIECES_CELLS);
-      state.pieces = cells;
-      renderPieces(cells);
-    }).catch(() => {
-      // The torrent is gone or the poll lost the race: keep the last map
-      // instead of blanking it (a stale map beats a flicker).
-      state.pending = false;
-    });
-  }
-
-  /* The engine polls `/api/torrents` every 2 s and hands the entry over, so the
-     map follows the same clock as the waiting overlay: one poll owner, one
-     interval, and nothing left running when the player unmounts. */
+  /* The engine polls `/api/torrents` every 2 s and hands the entry over. The
+     piece map that used to read it was dropped: a row of green dots above the
+     seek read as a download bar on top of a fully downloaded file. */
   function setTorrent(torrent) {
     if (state.destroyed || isLocal) return;
     state.torrent = torrent || null;
-    if (!state.torrent) {
-      renderPieces(null);
-      return;
-    }
-    pollPieces();
   }
 
   /* ----------------------------------------------------------------- boot */
@@ -343,6 +831,18 @@ export function createExtras(ctx) {
   function destroy() {
     state.destroyed = true;
     hidePeek();
+    clearStripThumbTimer();
+    cancelStripClose();
+    releaseStripThumbs(state.stripCards);
+    removeNode(state.strip);
+    state.strip = null;
+    state.stripRail = null;
+    state.stripCards = null;
+    state.stripIndex = -1;
+    removeNode(state.peek);
+    state.peek = null;
+    state.peekRail = null;
+    if (nodes.stage) nodes.stage.classList.remove('is-strip-open');
   }
 
   if (nodes.skipIntro) {
@@ -358,6 +858,54 @@ export function createExtras(ctx) {
     });
   }
 
+  /* The chapter bar is the door of the drawer: a click on it opens the panel,
+     and it never starts a seek drag on the slider the bar sits in (the seek's
+     pointerdown is on #pl-seek, an ancestor, so this stops it there). */
+  if (nodes.chapters) {
+    // Focusable, so a keyboard or a TV remote can reach the door: Enter, Space
+    // and Down open it *while the bar has the focus* — the arrow keeps its
+    // volume meaning everywhere else.
+    nodes.chapters.setAttribute('tabindex', '0');
+    nodes.chapters.setAttribute('role', 'button');
+    nodes.chapters.setAttribute('aria-haspopup', 'dialog');
+    nodes.chapters.setAttribute('aria-expanded', 'false');
+    nodes.chapters.addEventListener('pointerdown', (evt) => {
+      if (evt && evt.stopPropagation) evt.stopPropagation();
+    });
+    nodes.chapters.addEventListener('click', (evt) => {
+      if (evt && evt.stopPropagation) evt.stopPropagation();
+      openStrip();
+    });
+  }
+
+  /* Captured on the stage, before the chrome's own click-to-play: a press
+     outside the open drawer dismisses it instead of pausing the film. */
+  if (nodes.stage) nodes.stage.addEventListener('click', onStageClickCapture, true);
+
+  /* Wheel down over the picture opens the drawer, the way the standalone
+     player did; a wheel with the HUD hidden only brings the HUD back. */
+  function onStageWheel(evt) {
+    if (!evt || evt.deltaY <= 0 || state.strip) return;
+    if (ctx.ui.hidden()) { ctx.ui.reveal(); if (evt.preventDefault) evt.preventDefault(); return; }
+    if (!openStrip()) return;
+    if (evt.preventDefault) evt.preventDefault();
+  }
+  if (nodes.stage) {
+    try { nodes.stage.addEventListener('wheel', onStageWheel, { passive: false }); }
+    catch (e) { nodes.stage.addEventListener('wheel', onStageWheel, false); }
+  }
+
+  /* The drawer, for the host/chrome: open it on a wheel or a D-pad press
+     without this module ever owning a global key listener. */
+  function toggleStrip() {
+    if (state.strip) { closeStrip(true); return false; }
+    return openStrip();
+  }
+
+  function isStripOpen() {
+    return !!state.strip;
+  }
+
   return {
     state,
     setMarkers,
@@ -369,9 +917,15 @@ export function createExtras(ctx) {
     peekAtRatio,
     hidePeek,
     renderChapters,
-    renderPieces,
     destroy,
     focusRing,
+    // The drawer, for the host/chrome: open it on a wheel or a D-pad press
+    // without this module ever owning a global key listener.
+    openStrip,
+    closeStrip,
+    toggleStrip,
+    isStripOpen,
+    syncPeek,
   };
 }
 

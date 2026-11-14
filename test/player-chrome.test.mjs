@@ -17,7 +17,6 @@ import assert from 'node:assert/strict';
 import { createDocument, memoryStore } from './dom-stub.mjs';
 import { mount } from '../packages/player-ui/dist/player-ui.js';
 import { sanitizeMarkers, spanHas, chapterIndexAt, chapterAt, chapters } from '../packages/player-ui/src/markers.js';
-import { bitfieldBytes, pieceOn, filePieceRange, buildCells, pieceMap } from '../packages/player-ui/src/pieces.js';
 
 const TORRENT = { kind: 'torrent', hash: 'abc123def456', index: 0 };
 const LOCAL = { kind: 'local', ref: 'bG9jYWwvbW92aWUubXA0' };
@@ -150,36 +149,6 @@ test('markers: span membership and the chapter under a position', () => {
   assert.equal(chapterAt([], 5), null);
 });
 
-test('pieces: base64 bitfield, file range and the aggregated cells', () => {
-  // 0xFF is eight pieces present; 0xF0 is four present then four missing.
-  assert.deepEqual(Array.from(bitfieldBytes('/w==')), [255]);
-  assert.deepEqual(Array.from(bitfieldBytes('8A==')), [240]);
-  assert.equal(pieceOn(bitfieldBytes('/w=='), 0), true, 'bit 0 is the MSB of the first byte');
-  assert.equal(pieceOn(bitfieldBytes('8A=='), 3), true);
-  assert.equal(pieceOn(bitfieldBytes('8A=='), 4), false);
-  assert.equal(pieceOn(bitfieldBytes(''), 0), false);
-
-  const range = filePieceRange({ offset: 250, length: 300 }, 100, 20);
-  assert.deepEqual(range, { first: 2, last: 5, count: 4 });
-  assert.equal(filePieceRange({ offset: 0, length: 0 }, 100, 20), null);
-  assert.equal(filePieceRange({ offset: 0, length: 10 }, 0, 20), null);
-
-  const cells = buildCells({ bytes: bitfieldBytes('8A=='), first: 0, last: 7, cells: 4 });
-  assert.deepEqual(cells, [2, 2, 0, 0], 'two cells done, two empty');
-  // 0xAA is "on, off, on, off": a bucket that straddles reads as partial.
-  const mixed = buildCells({ bytes: bitfieldBytes('qg=='), first: 0, last: 7, cells: 2 });
-  assert.deepEqual(mixed, [1, 1], 'some pieces under the cell is partial');
-  assert.deepEqual(buildCells({ bytes: bitfieldBytes('qg=='), first: 0, last: 7, cells: 1 }), [1]);
-  assert.deepEqual(buildCells({ bytes: bitfieldBytes('AA=='), first: 0, last: 7, cells: 1 }), [0],
-    '0x00 is eight missing pieces');
-
-  const map = pieceMap({ files: [{ index: 0, offset: 0, length: 800 }] }, 0,
-    { pieceCount: 8, pieceSize: 100, bitfield: '/w==' }, 200);
-  assert.equal(map.length, 200);
-  assert.ok(map.every((cell) => cell === 2), 'a fully downloaded file is a full map');
-  assert.equal(pieceMap({ files: [] }, 0, { pieceCount: 8, pieceSize: 100, bitfield: '/w==' }), null);
-});
-
 /* ------------------------------------------------------------------ pills */
 
 test('the skip pill is on screen exactly while the playhead is inside the intro', async () => {
@@ -291,61 +260,52 @@ test('the arrows walk pill -> OSD and are consumed instead of reaching the host'
 
 /* --------------------------------------------------------------- chapters */
 
-test('the chapter bar is built from markers, with a label per chapter and ticks on the seek', async () => {
+test('chapters from markers: ticks on the seek and one card per chapter in the drawer', async () => {
   const env = setup({ routes: [['/markers/', MARKERS]] });
   try {
     await settle();
-    const bar = env.$('#pl-chapters');
-    assert.equal(bar.hidden, false, 'the bar is up');
-    const cells = env.$('#pl-chapters-rail').children;
-    assert.equal(cells.length, 5, 'one segment per chapter, the 0 s one included');
-    assert.deepEqual(cells.map((cell) => cell.querySelector('.pl-chapter-name').textContent),
-      ['Intro', 'OP', 'Part A', 'Part B', 'ED']);
-    // Widths follow the chapter, so the bar covers the timeline in proportion.
-    assert.ok(Number(cells[2].style.flexGrow) > Number(cells[1].style.flexGrow));
-    // The 0 s chapter is not a mark (the bar already starts there).
+    // The 0 s chapter is not a mark (the strip already starts there).
     assert.equal(env.root.querySelectorAll('.seek-chapter-tick').length, 4);
-    // The bar reads the position: the segment under the playhead is marked.
-    seekTo(env, 500);
-    assert.equal(cells[2].classList.contains('is-current'), true);
-    seekTo(env, 50);
-    assert.equal(cells[1].classList.contains('is-current'), true);
+    const foot = env.root.querySelector('.seek-peek');
+    assert.ok(foot, 'the sessions foot exists');
+    assert.equal(foot.hidden, false, 'the foot is up while the HUD is');
+    assert.equal(foot.querySelectorAll('.seek-peek-card').length, 4, 'one sliver per chapter');
+    foot.click();
+    await settle();
+    const strip = env.root.querySelector('.seek-strip');
+    assert.ok(strip, 'clicking the foot opens the drawer');
+    assert.equal(strip.querySelectorAll('.seek-strip-card').length, 4, 'one card per chapter');
   } finally {
     env.player.destroy();
   }
 });
 
-test('the chapter under the pointer is spelled out above the bar', async () => {
+test('no chapter bar above the seek: the drawer is the only chapter UI', async () => {
   const env = setup({ routes: [['/markers/', MARKERS]] });
   try {
     await settle();
-    const seek = env.$('#pl-seek');
-    seek.dispatchEvent({ type: 'pointermove', pointerType: 'mouse', clientX: 160 });
-    const peek = env.$('#pl-chapter-peek');
-    assert.equal(peek.hidden, false);
-    assert.ok(['Intro', 'OP', 'Part A', 'Part B', 'ED'].includes(peek.textContent), peek.textContent);
-    seek.dispatchEvent({ type: 'pointerleave' });
-    assert.equal(peek.hidden, true, 'leaving the bar hides the label');
+    assert.equal(env.$('#pl-chapters'), null, 'the label bar is gone');
+    assert.equal(env.$('#pl-pieces'), null, 'and so is the seed map');
   } finally {
     env.player.destroy();
   }
 });
 
-test('no chapters in the answer: the bar hides silently instead of erroring', async () => {
+test('no chapters in the answer: nothing appears instead of erroring', async () => {
   const env = setup({ routes: [['/markers/', { duration: 1449 }]] });
   try {
     await settle();
-    assert.equal(env.$('#pl-chapters').hidden, true);
-    assert.equal(env.$('#pl-chapters-rail').children.length, 0);
     assert.equal(env.root.querySelectorAll('.seek-chapter-tick').length, 0);
     assert.equal(env.$('#seek-skip-intro').hidden, true);
+    const foot = env.root.querySelector('.seek-peek');
+    assert.ok(!foot || foot.hidden, 'no chapters, no foot');
 
-    // A 503 on the probe is the same: an empty timeline, no pill, no bar.
+    // A 503 on the probe is the same: an empty timeline, no pill, no drawer.
     const failed = setup({ routes: [['/markers/', 503]] });
     try {
       await settle();
-      assert.equal(failed.$('#pl-chapters').hidden, true);
       assert.equal(failed.$('#seek-skip-intro').hidden, true);
+      assert.equal(failed.root.querySelector('.seek-strip'), null);
     } finally {
       failed.player.destroy();
     }
@@ -354,51 +314,6 @@ test('no chapters in the answer: the bar hides silently instead of erroring', as
   }
 });
 
-/* ----------------------------------------------------------------- pieces */
-
-test('a torrent target paints the piece map from /pieces', async () => {
-  const fetchImpl = makeFetch([
-    ['/pieces', { pieceCount: 8, pieceSize: 100, bitfield: '8A==' }],
-    ['/api/torrents', { torrents: [TORRENT_ENTRY] }],
-    ['/markers/', MARKERS],
-    ['/subtitles', { tracks: [] }],
-  ]);
-  const env = setup({ fetch: fetchImpl });
-  try {
-    await settleTwice();
-    assert.ok(fetchImpl.calls.some((call) => call.url.indexOf(`/api/torrents/${TORRENT.hash}/pieces`) >= 0),
-      'the piece map asks the engine');
-    const map = env.$('#pl-pieces');
-    assert.ok(map, 'the strip exists for a torrent');
-    assert.equal(map.hidden, false);
-    const cells = map.children;
-    assert.equal(cells.length, 200, '200 cells, the count the contract documents');
-    // 8 pieces of 100 bytes for an 800-byte file: the first half is on disk.
-    const done = cells.filter((cell) => cell.classList.contains('is-on')).length;
-    const part = cells.filter((cell) => cell.classList.contains('is-part')).length;
-    assert.equal(done, 100, 'half the file is downloaded');
-    assert.equal(part + done, 100, 'nothing beyond the downloaded half is painted');
-  } finally {
-    env.player.destroy();
-  }
-});
-
-test('a library file has no piece map at all', async () => {
-  const fetchImpl = makeFetch([
-    ['/markers/local/', MARKERS],
-    ['/api/local/subtitles', { tracks: [] }],
-  ]);
-  const env = setup({ fetch: fetchImpl, mount: { target: LOCAL } });
-  try {
-    await settleTwice();
-    assert.equal(env.$('#pl-pieces'), null, 'the strip is not even in the markup');
-    assert.equal(env.root.querySelectorAll('.pl-piece').length, 0);
-    assert.ok(!fetchImpl.calls.some((call) => call.url.indexOf('/pieces') >= 0),
-      'and nothing asks for pieces: ' + fetchImpl.calls.map((c) => c.url).join(' '));
-  } finally {
-    env.player.destroy();
-  }
-});
 
 /* ------------------------------------------------------------------ modal */
 

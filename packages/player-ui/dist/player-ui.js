@@ -14963,7 +14963,7 @@ var RING_RADIUS = 54;
 var RING_CIRC = 2 * Math.PI * RING_RADIUS;
 function playerMarkup(options = {}) {
   const withClose = options.withClose !== false;
-  const withPieces = options.withPieces === true;
+  const withFull = options.withFull !== false;
   return `
 <section id="player" class="pl" hidden aria-label="Player">
   <div id="pl-stage" class="pl-stage">
@@ -14977,10 +14977,10 @@ function playerMarkup(options = {}) {
 
     <header class="pl-top">
       <h2 id="player-title" class="pl-title">\u2014</h2>
-      <button id="pl-full" class="pl-icon pl-full" type="button" aria-label="Tela cheia">
+      ${withFull ? `<button id="pl-full" class="pl-icon pl-full" type="button" aria-label="Tela cheia">
         <svg class="pl-ico-expand" viewBox="0 0 24 24" aria-hidden="true">${ICONS.expand}</svg>
-        <svg class="pl-ico-compress" viewBox="0 0 24 24" aria-hidden="true" hidden>${ICONS.compress}</svg>
-      </button>
+        <svg class="pl-ico-compress" viewBox="0 0 24 24" aria-hidden="true">${ICONS.compress}</svg>
+      </button>` : ""}
       ${withClose ? `<button id="player-close" class="pl-icon pl-close" type="button" aria-label="Fechar">
         <svg viewBox="0 0 24 24" aria-hidden="true">${ICONS.close}</svg>
       </button>` : ""}
@@ -15008,10 +15008,6 @@ function playerMarkup(options = {}) {
 
       <div id="pl-seek" class="pl-seek" role="slider" tabindex="0"
            aria-label="Progresso" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-        <div id="pl-chapters" class="pl-chapters" role="group" aria-label="Cap\xEDtulos" hidden>
-          <div id="pl-chapters-rail" class="pl-chapters-rail"></div>
-        </div>
-        ${withPieces ? '<div id="pl-pieces" class="pl-pieces" aria-hidden="true" hidden></div>' : ""}
         <div class="pl-seek-track">
           <div id="pl-seek-buffer" class="pl-seek-buffer"></div>
           <div id="pl-seek-played" class="pl-seek-played"></div>
@@ -15021,7 +15017,6 @@ function playerMarkup(options = {}) {
           <span id="pl-time-now">0:00</span>
           <span id="pl-time-total">--:--</span>
         </div>
-        <div id="pl-chapter-peek" class="pl-chapter-peek" hidden aria-hidden="true"></div>
         <div id="seek-preview" class="seek-preview" hidden aria-hidden="true">
           <img id="seek-preview-img" alt="" draggable="false" hidden>
         </div>
@@ -15044,8 +15039,7 @@ function playerMarkup(options = {}) {
           <button id="pl-mute" class="pl-icon pl-vol-btn" type="button"
                   aria-label="Silenciar" aria-pressed="false">
             <svg class="pl-ico-vol" viewBox="0 0 24 24" aria-hidden="true">${VOL_ICON}</svg>
-            <svg class="pl-ico-vol-mute" viewBox="0 0 24 24" aria-hidden="true" hidden>${VOL_MUTE_ICON}</svg>
-            <svg class="pl-ico-vol-zero" viewBox="0 0 24 24" aria-hidden="true" hidden>${VOL_MUTE_ICON}</svg>
+            <svg class="pl-ico-vol-zero" viewBox="0 0 24 24" aria-hidden="true">${VOL_MUTE_ICON}</svg>
           </button>
           <div id="pl-vol-pop" class="pl-vol-pop">
             <input id="pl-volume" class="pl-vol-slider" type="range"
@@ -15137,10 +15131,6 @@ function collectNodes(root) {
     pills: $("pl-pills"),
     skipIntro: $("seek-skip-intro"),
     nextEpisode: $("seek-next-episode"),
-    chapters: $("pl-chapters"),
-    chaptersRail: $("pl-chapters-rail"),
-    chapterPeek: $("pl-chapter-peek"),
-    pieces: $("pl-pieces"),
     play: $("pl-play"),
     back: $("pl-back"),
     fwd: $("pl-fwd"),
@@ -15215,7 +15205,10 @@ function createChrome(ctx) {
     touchVolTimer: null,
     duration: 0,
     lastVolume: 1,
-    fullscreenTarget: root
+    fullscreenTarget: root,
+    // A TV has no pointer: the arrows walk the column instead of the volume.
+    isTv: !!(ctx.opts && ctx.opts.tv === true),
+    lastControl: null
   };
   const bound = [];
   function listen(el, type, fn, opts) {
@@ -15391,13 +15384,8 @@ function createChrome(ctx) {
     nodes.volSlider.value = String(pct2);
     nodes.volSlider.setAttribute("aria-valuetext", "Volume " + pct2 + "%");
     nodes.volTip.textContent = pct2 + "%";
-    const muteIcon = nodes.mute.querySelector(".pl-ico-vol-mute");
-    const zeroIcon = nodes.mute.querySelector(".pl-ico-vol-zero");
-    const normalIcon = nodes.mute.querySelector(".pl-ico-vol");
     const muted = !!video.muted || level === 0;
-    if (normalIcon) normalIcon.hidden = muted;
-    if (muteIcon) muteIcon.hidden = !(video.muted && level > 0);
-    if (zeroIcon) zeroIcon.hidden = level !== 0 || video.muted && level > 0;
+    nodes.mute.classList.toggle("is-zero", level === 0);
     nodes.mute.setAttribute("aria-pressed", muted ? "true" : "false");
     nodes.mute.setAttribute("aria-label", muted ? "Restaurar som" : "Silenciar");
     if (ctx.subs) nodes.subsToggle.classList.toggle("is-on", !!ctx.subs.activeId());
@@ -15437,14 +15425,13 @@ function createChrome(ctx) {
     return doc.fullscreenElement || doc.webkitFullscreenElement || null;
   }
   function paintFullscreen() {
+    if (!nodes.full) return;
     const on = !!fullscreenElement();
-    const expand = nodes.full.querySelector(".pl-ico-expand");
-    const compress = nodes.full.querySelector(".pl-ico-compress");
-    if (expand) expand.hidden = on;
-    if (compress) compress.hidden = !on;
+    nodes.full.classList.toggle("is-fs", on);
     nodes.full.setAttribute("aria-label", on ? "Sair da tela cheia" : "Tela cheia");
   }
   function toggleFullscreen() {
+    if (state.isTv || !nodes.full) return;
     if (fullscreenElement()) {
       const exit = doc.exitFullscreen || doc.webkitExitFullscreen;
       if (exit) exit.call(doc);
@@ -15478,6 +15465,7 @@ function createChrome(ctx) {
     nodes.subsMenu.hidden = false;
     nodes.subsToggle.setAttribute("aria-expanded", "true");
     root.classList.add("is-menu-open");
+    stage.classList.add("is-menu-open");
     state.menuOpen = true;
     markSelection();
     const active = nodes.subsMenu.querySelector(".pl-menu-item.is-selected") || menuItems()[0];
@@ -15492,6 +15480,7 @@ function createChrome(ctx) {
     nodes.subsMenu.hidden = true;
     nodes.subsToggle.setAttribute("aria-expanded", "false");
     root.classList.remove("is-menu-open");
+    stage.classList.remove("is-menu-open");
     state.menuOpen = false;
   }
   function toggleMenu() {
@@ -15504,6 +15493,79 @@ function createChrome(ctx) {
     const current = items.indexOf(doc.activeElement);
     const next = current < 0 ? 0 : (current + delta + items.length) % items.length;
     items[next].focus();
+  }
+  function tvControls() {
+    return [nodes.back, nodes.play, nodes.fwd, nodes.mute, nodes.subsToggle, nodes.cfg].filter((node) => node && !node.hidden && node.offsetParent !== null);
+  }
+  function tvPills() {
+    return [nodes.skipIntro, nodes.nextEpisode].filter((pill) => pill && !pill.hidden && pill.offsetParent !== null);
+  }
+  function focusNode(node) {
+    if (!node || typeof node.focus !== "function") return false;
+    try {
+      node.focus({ preventScroll: true });
+    } catch (e) {
+      try {
+        node.focus();
+      } catch (e2) {
+        return false;
+      }
+    }
+    return true;
+  }
+  function hideNow() {
+    if (state.idleTimer) clearTimeout(state.idleTimer);
+    const focused = doc.activeElement;
+    if (focused && nodes.root.contains(focused) && typeof focused.blur === "function") {
+      try {
+        focused.blur();
+      } catch (e) {
+      }
+    }
+    stage.classList.add("is-idle");
+    hidePreview();
+    closeMenu();
+    if (ctx.extras) ctx.extras.hidePeek();
+  }
+  function tvUp() {
+    const focused = doc.activeElement;
+    const pills = tvPills();
+    if (pills.indexOf(focused) !== -1) {
+      hideNow();
+      return true;
+    }
+    if (focused === nodes.seek) {
+      if (pills.length) return focusNode(pills[pills.length - 1]);
+      hideNow();
+      return true;
+    }
+    if (focused && tvControls().indexOf(focused) !== -1) return focusNode(nodes.seek);
+    return focusNode(nodes.seek);
+  }
+  function tvDown() {
+    if (hidden()) {
+      reveal();
+      const pills2 = tvPills();
+      if (pills2.length) return focusNode(pills2[pills2.length - 1]);
+      return focusNode(nodes.seek);
+    }
+    const focused = doc.activeElement;
+    const pills = tvPills();
+    if (pills.indexOf(focused) !== -1) return focusNode(nodes.seek);
+    if (focused === nodes.seek) {
+      const row = tvControls();
+      const back = row.indexOf(state.lastControl) !== -1 ? state.lastControl : row[0];
+      return focusNode(back);
+    }
+    return false;
+  }
+  function tvSideways(dir) {
+    const focused = doc.activeElement;
+    if (focused === nodes.seek) return false;
+    const row = tvControls();
+    const index = row.indexOf(focused);
+    if (index < 0) return false;
+    return focusNode(row[(index + dir + row.length) % row.length]);
   }
   function handleKey(key) {
     const consumed = route(key);
@@ -15548,6 +15610,12 @@ function createChrome(ctx) {
       }
       ctx.eng.toggle();
       return true;
+    }
+    if (state.isTv) {
+      if (name === "ArrowUp") return tvUp();
+      if (name === "ArrowDown") return tvDown();
+      if (name === "ArrowLeft" && tvSideways(-1)) return true;
+      if (name === "ArrowRight" && tvSideways(1)) return true;
     }
     if (name === "ArrowLeft") {
       ctx.eng.seekBy(-SEEK_STEP, "left");
@@ -15661,6 +15729,10 @@ function createChrome(ctx) {
       ctx.eng.retry();
     });
     listen(nodes.mute, "click", toggleMute);
+    listen(stage, "focusin", (evt) => {
+      const target = evt.target;
+      if (target && tvControls().indexOf(target) !== -1) state.lastControl = target;
+    });
     listen(nodes.volSlider, "input", () => {
       revealVolumePopover();
       const value = Number(nodes.volSlider.value);
@@ -15736,6 +15808,7 @@ function createChrome(ctx) {
     activity,
     reveal,
     hidden,
+    hideNow,
     scheduleIdle,
     setHint,
     toast,
@@ -16884,86 +16957,13 @@ function createSubs(ctx) {
   };
 }
 
-// src/pieces.js
-var B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-function bitfieldBytes(bitfield) {
-  const text = String(bitfield == null ? "" : bitfield).replace(/[^A-Za-z0-9+/]/g, "");
-  if (!text) return new Uint8Array(0);
-  if (typeof atob === "function") {
-    try {
-      const raw = atob(text);
-      const out2 = new Uint8Array(raw.length);
-      for (let i = 0; i < raw.length; i++) out2[i] = raw.charCodeAt(i) & 255;
-      return out2;
-    } catch (e) {
-    }
-  }
-  const out = new Uint8Array(Math.floor(text.length * 3 / 4));
-  let at = 0;
-  for (let i = 0; i < text.length; i += 4) {
-    const a = B64.indexOf(text.charAt(i));
-    const b = B64.indexOf(text.charAt(i + 1));
-    const c = B64.indexOf(text.charAt(i + 2));
-    const d = B64.indexOf(text.charAt(i + 3));
-    if (a < 0 || b < 0) continue;
-    const triple = a << 18 | b << 12 | (c < 0 ? 0 : c) << 6 | (d < 0 ? 0 : d);
-    if (at < out.length) out[at++] = triple >> 16 & 255;
-    if (c >= 0 && at < out.length) out[at++] = triple >> 8 & 255;
-    if (d >= 0 && at < out.length) out[at++] = triple & 255;
-  }
-  return out;
-}
-function pieceOn(bytes, index) {
-  if (!bytes || !bytes.length) return false;
-  const at = Math.floor(index / 8);
-  if (at < 0 || at >= bytes.length) return false;
-  return (bytes[at] & 128 >> index % 8) !== 0;
-}
-function filePieceRange(file, pieceSize, pieceCount) {
-  const size = Number(pieceSize);
-  const total = Number(pieceCount);
-  if (!file || !Number.isFinite(size) || size <= 0 || !Number.isFinite(total) || total <= 0) {
-    return null;
-  }
-  const offset = Math.max(0, Number(file.offset) || 0);
-  const length = Math.max(0, Number(file.length) || 0);
-  if (!length) return null;
-  const first = Math.min(total - 1, Math.floor(offset / size));
-  const last = Math.min(total - 1, Math.max(first, Math.ceil((offset + length) / size) - 1));
-  return { first, last, count: last - first + 1 };
-}
-function buildCells(options = {}) {
-  const cells = Math.max(1, Math.floor(Number(options.cells) || 200));
-  const bytes = options.bytes || new Uint8Array(0);
-  const range = { first: Math.max(0, Number(options.first) || 0), last: Number(options.last) };
-  const last = Number.isFinite(range.last) ? range.last : -1;
-  if (last < range.first) return [];
-  const span2 = last - range.first + 1;
-  const out = new Array(cells);
-  for (let c = 0; c < cells; c++) {
-    const from = range.first + Math.floor(c * span2 / cells);
-    const to = range.first + Math.max(from, Math.floor((c + 1) * span2 / cells) - 1);
-    let on = 0;
-    let seen = 0;
-    for (let p = from; p <= to; p++) {
-      seen++;
-      if (pieceOn(bytes, p)) on++;
-    }
-    out[c] = seen === 0 || on === 0 ? 0 : on === seen ? 2 : 1;
-  }
-  return out;
-}
-function pieceMap(torrent, index, pieces, cells) {
-  const file = (torrent && Array.isArray(torrent.files) ? torrent.files : []).find((entry) => Number(entry && entry.index) === Number(index));
-  if (!file || !pieces) return null;
-  const range = filePieceRange(file, pieces.pieceSize, pieces.pieceCount);
-  if (!range) return null;
-  const bytes = bitfieldBytes(pieces.bitfield);
-  return buildCells({ bytes, first: range.first, last: range.last, cells });
-}
-
 // src/extras.js
-var PIECES_CELLS = 200;
+var STRIP_EXIT_MS = 210;
+var STRIP_STAGGER_MS = 34;
+var STRIP_STAGGER_MAX = 7;
+var STRIP_THUMB_BATCH = 2;
+var STRIP_THUMB_GAP_MS = 90;
+var STRIP_THUMB_W = 320;
 var SKIP_TEXT = "Pular abertura";
 var NEXT_TEXT = "Pr\xF3ximo epis\xF3dio";
 function createExtras(ctx) {
@@ -16978,10 +16978,23 @@ function createExtras(ctx) {
     chapters: [],
     shown: { intro: false, next: false },
     torrent: null,
-    pieces: null,
-    cells: 0,
-    pending: false,
     peeking: false,
+    // Sessions drawer (the panel) and its foot (the sliver behind the HUD).
+    strip: null,
+    stripRail: null,
+    stripCards: null,
+    stripIndex: -1,
+    stripThumbTimer: null,
+    stripOpener: null,
+    stripClosing: null,
+    // node fading out; a re-open cancels its hide
+    stripClosingCards: null,
+    stripCloseTimer: null,
+    peek: null,
+    peekRail: null,
+    peekKey: "",
+    stripTried: null,
+    // WeakSet of drawer cards whose thumb was asked
     destroyed: false
   };
   function duration() {
@@ -17085,6 +17098,10 @@ function createExtras(ctx) {
   }
   function handleKey(name) {
     if (state.destroyed) return false;
+    if (state.strip && stripKey(name)) return true;
+    if (nodes.chapters && doc.activeElement === nodes.chapters) {
+      if (name === "Enter" || name === "Space" || name === "ArrowDown") return openStrip();
+    }
     if (name !== "ArrowLeft" && name !== "ArrowRight") return false;
     const focused = doc.activeElement;
     if (!isPill(focused) || focused.hidden) return false;
@@ -17145,7 +17162,7 @@ function createExtras(ctx) {
   }
   function peekAtRatio(ratio) {
     const peek = nodes.chapterPeek;
-    if (!peek || nodes.chapters.hidden || !state.chapters.length) {
+    if (!peek || !nodes.chapters || nodes.chapters.hidden || !state.chapters.length) {
       hidePeek();
       return;
     }
@@ -17189,66 +17206,444 @@ function createExtras(ctx) {
       track.appendChild(tickNode);
     }
   }
+  function thumbUrl(seconds) {
+    return ctx.eng.thumbs.url(Number(seconds) || 0, STRIP_THUMB_W);
+  }
+  function removeNode(node) {
+    if (node && node.parentNode) node.parentNode.removeChild(node);
+  }
+  function readLayout(node) {
+    if (!node) return 0;
+    return node.offsetWidth || node.offsetHeight || 0;
+  }
+  function drawerChapters() {
+    const list = state.chapters || [];
+    const out = [];
+    for (let i = 0; i < list.length; i++) {
+      if (!list[i] || !(list[i].start >= 1)) continue;
+      out.push(list[i]);
+    }
+    return out;
+  }
+  function buildPeek() {
+    if (!nodes.stage) return;
+    if (state.peek && state.peek.parentNode === nodes.stage) return;
+    const box = doc.createElement("div");
+    box.className = "seek-peek";
+    box.setAttribute("aria-hidden", "true");
+    box.hidden = true;
+    box.addEventListener("click", (evt) => {
+      if (evt && evt.stopPropagation) evt.stopPropagation();
+      openStrip();
+    });
+    const rail = doc.createElement("div");
+    rail.className = "seek-peek-rail";
+    box.appendChild(rail);
+    nodes.stage.appendChild(box);
+    state.peek = box;
+    state.peekRail = rail;
+    state.peekKey = "";
+  }
+  function renderPeekCards() {
+    const rail = state.peekRail;
+    if (!rail) return;
+    const list = drawerChapters();
+    const first = list.length ? list[0].start : 0;
+    const key = list.length + "|" + first + "|" + (list.length ? list[list.length - 1].start : 0);
+    if (key === state.peekKey) return;
+    state.peekKey = key;
+    rail.textContent = "";
+    for (let i = 0; i < list.length; i++) {
+      const card = doc.createElement("div");
+      card.className = "seek-peek-card";
+      card.style.backgroundImage = 'url("' + thumbUrl(list[i].start + 2) + '")';
+      rail.appendChild(card);
+    }
+  }
+  function positionPeek() {
+    const box = state.peek;
+    if (!box) return;
+    box.style.bottom = "0px";
+  }
+  function positionStrip() {
+    const panel = state.strip;
+    if (!panel) return;
+    panel.style.bottom = "0px";
+  }
+  function syncPeek() {
+    if (state.destroyed) return;
+    const list = drawerChapters();
+    if (!list.length || state.strip || !nodes.stage) {
+      if (state.peek) state.peek.hidden = true;
+      return;
+    }
+    buildPeek();
+    const box = state.peek;
+    if (!box) return;
+    box.hidden = false;
+    renderPeekCards();
+    positionPeek();
+  }
+  function openStrip() {
+    if (state.destroyed || !nodes.stage) return false;
+    const list = drawerChapters();
+    if (!list.length) return false;
+    if (ctx.ui.state && ctx.ui.state.menuOpen) return false;
+    if (ctx.settings && ctx.settings.isOpen && ctx.settings.isOpen()) return false;
+    cancelStripClose();
+    if (state.strip) return true;
+    if (ctx.ui && typeof ctx.ui.reveal === "function") ctx.ui.reveal();
+    hidePeek();
+    if (state.peek) state.peek.hidden = true;
+    const panel = doc.createElement("div");
+    panel.className = "seek-strip is-pre";
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-label", "Cap\xEDtulos");
+    const rail = doc.createElement("div");
+    rail.className = "seek-strip-rail";
+    rail.setAttribute("role", "listbox");
+    panel.appendChild(rail);
+    const cards = [];
+    for (let i = 0; i < list.length; i++) {
+      const chapter = list[i];
+      const card = doc.createElement("button");
+      card.type = "button";
+      card.className = "seek-strip-card";
+      card.setAttribute("role", "option");
+      card.setAttribute("aria-selected", "false");
+      card.setAttribute("data-index", String(i));
+      card.setAttribute("data-start", String(chapter.start));
+      card.style.animationDelay = Math.min(i, STRIP_STAGGER_MAX) * STRIP_STAGGER_MS + "ms";
+      const img = doc.createElement("img");
+      img.alt = "";
+      img.hidden = true;
+      img.setAttribute("draggable", "false");
+      const thumb = doc.createElement("div");
+      thumb.className = "seek-strip-thumb";
+      thumb.appendChild(img);
+      card.appendChild(thumb);
+      const meta = doc.createElement("div");
+      meta.className = "seek-strip-meta";
+      const time = doc.createElement("span");
+      time.className = "seek-strip-time";
+      time.textContent = fmt(chapter.start);
+      meta.appendChild(time);
+      if (chapter.title) {
+        const name = doc.createElement("span");
+        name.className = "seek-strip-name";
+        name.textContent = chapter.title;
+        meta.appendChild(name);
+      }
+      card.appendChild(meta);
+      card.addEventListener("click", onStripCardClick);
+      rail.appendChild(card);
+      cards.push(card);
+    }
+    panel.addEventListener("click", (evt) => {
+      if (evt && evt.stopPropagation) evt.stopPropagation();
+    });
+    bindStripWheel(rail);
+    nodes.stage.appendChild(panel);
+    readLayout(panel);
+    panel.classList.remove("is-pre");
+    panel.classList.add("is-in");
+    state.strip = panel;
+    state.stripRail = rail;
+    state.stripCards = cards;
+    state.stripOpener = doc.activeElement;
+    state.stripIndex = -1;
+    if (state.stripTried == null) state.stripTried = /* @__PURE__ */ new WeakSet();
+    nodes.stage.classList.add("is-strip-open");
+    if (nodes.chapters) nodes.chapters.setAttribute("aria-expanded", "true");
+    positionStrip();
+    selectStrip(currentStripIndex(), true);
+    pumpStripThumbs();
+    return true;
+  }
+  function currentStripIndex() {
+    const list = drawerChapters();
+    const t = at();
+    let index = 0;
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].start <= t + 1e-3) index = i;
+    }
+    return index;
+  }
+  function onStripCardClick(evt) {
+    if (evt && evt.stopPropagation) evt.stopPropagation();
+    const card = evt && evt.currentTarget;
+    if (!card) return;
+    const start = Number(card.getAttribute("data-start"));
+    if (Number.isFinite(start) && start >= 0) {
+      jumpToTime(start);
+      return;
+    }
+    const idx = Number(card.getAttribute("data-index"));
+    if (Number.isFinite(idx)) jumpToChapter(idx);
+  }
+  function selectStrip(index, scroll) {
+    const cards = state.stripCards;
+    if (!cards || !cards.length) return;
+    let i = Math.round(Number(index));
+    if (!Number.isFinite(i)) i = 0;
+    i = Math.max(0, Math.min(cards.length - 1, i));
+    const prev = cards[state.stripIndex];
+    if (prev) {
+      prev.classList.remove("is-selected");
+      prev.setAttribute("aria-selected", "false");
+    }
+    const card = cards[i];
+    state.stripIndex = i;
+    card.classList.add("is-selected");
+    card.setAttribute("aria-selected", "true");
+    if (scroll !== false) scrollStripTo(card);
+    if (card.focus) {
+      try {
+        card.focus({ preventScroll: true });
+      } catch (e) {
+        try {
+          card.focus();
+        } catch (e2) {
+        }
+      }
+    }
+  }
+  function scrollStripTo(card) {
+    const rail = state.stripRail;
+    if (!rail || !card) return;
+    const left = card.offsetLeft;
+    const right = left + card.offsetWidth;
+    const viewLeft = rail.scrollLeft;
+    const viewRight = viewLeft + rail.clientWidth;
+    if (left < viewLeft + 8) {
+      rail.scrollLeft = Math.max(0, left - 24);
+    } else if (right > viewRight - 8) {
+      rail.scrollLeft = right - rail.clientWidth + 24;
+    }
+  }
+  function pumpStripThumbs() {
+    clearStripThumbTimer();
+    const cards = state.stripCards || [];
+    let i = 0;
+    const step = () => {
+      state.stripThumbTimer = null;
+      if (!state.strip) return;
+      let started = 0;
+      while (i < cards.length && started < STRIP_THUMB_BATCH) {
+        if (startStripThumb(cards[i])) started++;
+        i++;
+      }
+      if (i < cards.length) {
+        state.stripThumbTimer = setTimeout(step, STRIP_THUMB_GAP_MS);
+      }
+    };
+    step();
+  }
+  function startStripThumb(card) {
+    const img = card && card.querySelector("img");
+    if (!img || !state.strip) return false;
+    if (state.stripTried && state.stripTried.has(card)) return false;
+    const start = Number(card.getAttribute("data-start"));
+    if (!Number.isFinite(start)) return false;
+    if (state.stripTried) state.stripTried.add(card);
+    img.onload = () => {
+      if (!state.strip) return;
+      img.hidden = false;
+      card.classList.remove("is-no-thumb");
+    };
+    img.onerror = () => {
+      img.hidden = true;
+      card.classList.add("is-no-thumb");
+    };
+    img.src = thumbUrl(start + 2);
+    return true;
+  }
+  function clearStripThumbTimer() {
+    if (state.stripThumbTimer) {
+      clearTimeout(state.stripThumbTimer);
+      state.stripThumbTimer = null;
+    }
+  }
+  function bindStripWheel(rail) {
+    if (!rail || typeof rail.addEventListener !== "function") return;
+    const onWheel = (evt) => {
+      if (!state.strip || !evt) return;
+      if (Math.abs(evt.deltaY) < Math.abs(evt.deltaX)) return;
+      rail.scrollLeft += evt.deltaY;
+      if (evt.preventDefault) evt.preventDefault();
+    };
+    try {
+      rail.addEventListener("wheel", onWheel, { passive: false });
+    } catch (e) {
+      rail.addEventListener("wheel", onWheel, false);
+    }
+  }
+  function jumpToTime(start) {
+    const value = Number(start);
+    if (!Number.isFinite(value) || value < 0) {
+      closeStrip(true);
+      return;
+    }
+    closeStrip(true);
+    const total = duration();
+    const t = total > 0 ? Math.min(value, Math.max(0, total - 0.5)) : value;
+    ctx.eng.seekTo(t);
+    tick();
+  }
+  function jumpToChapter(index) {
+    const list = drawerChapters();
+    if (!list[index]) {
+      closeStrip(true);
+      return;
+    }
+    jumpToTime(list[index].start);
+  }
+  function closeStrip(restoreFocus, instant) {
+    const panel = state.strip;
+    cancelStripClose();
+    if (!panel && !state.stripCards) {
+      if (restoreFocus) restoreStripFocus(null);
+      syncPeek();
+      return;
+    }
+    const hadFocus = !!(panel && doc.activeElement && panel.contains && panel.contains(doc.activeElement));
+    const cards = state.stripCards;
+    const opener = state.stripOpener;
+    clearStripThumbTimer();
+    if (nodes.stage) nodes.stage.classList.remove("is-strip-open");
+    if (nodes.chapters) nodes.chapters.setAttribute("aria-expanded", "false");
+    state.strip = null;
+    state.stripRail = null;
+    state.stripCards = null;
+    state.stripIndex = -1;
+    state.stripOpener = null;
+    if (!panel || instant) {
+      releaseStripThumbs(cards);
+      removeNode(panel);
+      syncPeek();
+      if (restoreFocus && hadFocus) restoreStripFocus(opener);
+      return;
+    }
+    if (restoreFocus && hadFocus) restoreStripFocus(opener);
+    panel.classList.remove("is-in");
+    panel.classList.add("is-out");
+    panel.setAttribute("aria-hidden", "true");
+    state.stripClosing = panel;
+    state.stripClosingCards = cards;
+    state.stripCloseTimer = setTimeout(() => {
+      finishStripClose(panel, cards);
+    }, STRIP_EXIT_MS);
+  }
+  function finishStripClose(node, cards) {
+    if (state.stripCloseTimer) {
+      clearTimeout(state.stripCloseTimer);
+      state.stripCloseTimer = null;
+    }
+    if (state.stripClosing === node) state.stripClosing = null;
+    state.stripClosingCards = null;
+    releaseStripThumbs(cards);
+    removeNode(node);
+    syncPeek();
+  }
+  function cancelStripClose() {
+    const node = state.stripClosing;
+    const cards = state.stripClosingCards;
+    if (state.stripCloseTimer) {
+      clearTimeout(state.stripCloseTimer);
+      state.stripCloseTimer = null;
+    }
+    state.stripClosing = null;
+    state.stripClosingCards = null;
+    if (node) {
+      releaseStripThumbs(cards);
+      removeNode(node);
+    }
+  }
+  function releaseStripThumbs(cards) {
+    if (!cards) return;
+    for (let i = 0; i < cards.length; i++) {
+      const img = cards[i] && cards[i].getElementsByTagName("img")[0];
+      if (!img) continue;
+      img.onload = null;
+      img.onerror = null;
+      img.removeAttribute("src");
+    }
+  }
+  function restoreStripFocus(opener) {
+    if (!opener || opener === doc.body || opener === doc.documentElement) return;
+    if (typeof opener.focus !== "function") return;
+    if (doc.documentElement && doc.documentElement.contains && !doc.documentElement.contains(opener)) return;
+    try {
+      opener.focus();
+    } catch (e) {
+    }
+  }
+  function stripKey(name) {
+    if (!state.strip) return false;
+    if (name === "ArrowLeft") {
+      selectStrip(state.stripIndex - 1, true);
+      return true;
+    }
+    if (name === "ArrowRight") {
+      selectStrip(state.stripIndex + 1, true);
+      return true;
+    }
+    if (name === "Home") {
+      selectStrip(0, true);
+      return true;
+    }
+    if (name === "End") {
+      selectStrip((state.stripCards || []).length - 1, true);
+      return true;
+    }
+    if (name === "ArrowUp" || name === "Escape" || name === "Back") {
+      closeStrip(true);
+      return true;
+    }
+    if (name === "Enter" || name === "Space") {
+      jumpToChapter(state.stripIndex);
+      return true;
+    }
+    return true;
+  }
+  function onStageClickCapture(evt) {
+    const panel = state.strip;
+    if (!panel) return;
+    const target2 = evt && evt.target;
+    if (target2 && panel.contains && panel.contains(target2)) return;
+    if (evt.preventDefault) evt.preventDefault();
+    if (evt.stopPropagation) evt.stopPropagation();
+    closeStrip(false);
+  }
   function setMarkers(data) {
     if (state.destroyed) return;
+    if (state.strip) closeStrip(false, true);
     state.markers = data && data.chapters ? data : sanitizeMarkers(data);
     state.chapters = state.markers.chapters || [];
     renderChapters();
     renderTicks();
     tick();
-  }
-  function renderPieces(cells) {
-    const box = nodes.pieces;
-    if (!box) return;
-    if (!cells || !cells.length) {
-      box.textContent = "";
-      box.hidden = true;
-      state.cells = 0;
-      return;
-    }
-    if (state.cells !== cells.length) {
-      box.textContent = "";
-      for (let i = 0; i < cells.length; i++) {
-        const dot = doc.createElement("span");
-        dot.className = "pl-piece";
-        box.appendChild(dot);
-      }
-      state.cells = cells.length;
-    }
-    const kids = box.children;
-    for (let i = 0; i < cells.length; i++) {
-      const dot = kids[i];
-      if (!dot) continue;
-      dot.classList.toggle("is-on", cells[i] === 2);
-      dot.classList.toggle("is-part", cells[i] === 1);
-    }
-    box.hidden = false;
-  }
-  function pollPieces() {
-    if (state.destroyed || isLocal || !state.torrent || state.pending) return;
-    state.pending = true;
-    ctx.api.json("/api/torrents/" + enc(target.hash) + "/pieces").then((data) => {
-      state.pending = false;
-      if (state.destroyed || !state.torrent) return;
-      const cells = pieceMap(state.torrent, target.index, data, PIECES_CELLS);
-      state.pieces = cells;
-      renderPieces(cells);
-    }).catch(() => {
-      state.pending = false;
-    });
+    syncPeek();
   }
   function setTorrent(torrent) {
     if (state.destroyed || isLocal) return;
     state.torrent = torrent || null;
-    if (!state.torrent) {
-      renderPieces(null);
-      return;
-    }
-    pollPieces();
   }
   function destroy() {
     state.destroyed = true;
     hidePeek();
+    clearStripThumbTimer();
+    cancelStripClose();
+    releaseStripThumbs(state.stripCards);
+    removeNode(state.strip);
+    state.strip = null;
+    state.stripRail = null;
+    state.stripCards = null;
+    state.stripIndex = -1;
+    removeNode(state.peek);
+    state.peek = null;
+    state.peekRail = null;
+    if (nodes.stage) nodes.stage.classList.remove("is-strip-open");
   }
   if (nodes.skipIntro) {
     nodes.skipIntro.addEventListener("click", (evt) => {
@@ -17262,6 +17657,47 @@ function createExtras(ctx) {
       nextEpisode();
     });
   }
+  if (nodes.chapters) {
+    nodes.chapters.setAttribute("tabindex", "0");
+    nodes.chapters.setAttribute("role", "button");
+    nodes.chapters.setAttribute("aria-haspopup", "dialog");
+    nodes.chapters.setAttribute("aria-expanded", "false");
+    nodes.chapters.addEventListener("pointerdown", (evt) => {
+      if (evt && evt.stopPropagation) evt.stopPropagation();
+    });
+    nodes.chapters.addEventListener("click", (evt) => {
+      if (evt && evt.stopPropagation) evt.stopPropagation();
+      openStrip();
+    });
+  }
+  if (nodes.stage) nodes.stage.addEventListener("click", onStageClickCapture, true);
+  function onStageWheel(evt) {
+    if (!evt || evt.deltaY <= 0 || state.strip) return;
+    if (ctx.ui.hidden()) {
+      ctx.ui.reveal();
+      if (evt.preventDefault) evt.preventDefault();
+      return;
+    }
+    if (!openStrip()) return;
+    if (evt.preventDefault) evt.preventDefault();
+  }
+  if (nodes.stage) {
+    try {
+      nodes.stage.addEventListener("wheel", onStageWheel, { passive: false });
+    } catch (e) {
+      nodes.stage.addEventListener("wheel", onStageWheel, false);
+    }
+  }
+  function toggleStrip() {
+    if (state.strip) {
+      closeStrip(true);
+      return false;
+    }
+    return openStrip();
+  }
+  function isStripOpen() {
+    return !!state.strip;
+  }
   return {
     state,
     setMarkers,
@@ -17273,9 +17709,15 @@ function createExtras(ctx) {
     peekAtRatio,
     hidePeek,
     renderChapters,
-    renderPieces,
     destroy,
-    focusRing
+    focusRing,
+    // The drawer, for the host/chrome: open it on a wheel or a D-pad press
+    // without this module ever owning a global key listener.
+    openStrip,
+    closeStrip,
+    toggleStrip,
+    isStripOpen,
+    syncPeek
   };
 }
 function fmt(seconds) {
@@ -17804,12 +18246,12 @@ function mount(container, options = {}) {
   const api = createApi({ baseUrl: opts.baseUrl, token: opts.token, fetch: opts.fetch });
   const wrap = doc.createElement("div");
   wrap.className = "lp-root";
+  const tv = opts.tv === true;
   wrap.innerHTML = playerMarkup({
-    withClose: typeof opts.onClose === "function",
-    // A library file has no pieces to map: the strip is not even rendered, so
-    // there is no way to read "0% downloaded" over a file that is all on disk.
-    withPieces: target.kind === "torrent"
+    withClose: typeof opts.onClose === "function" && !tv,
+    withFull: !tv
   }).trim();
+  if (tv) wrap.querySelector("#player").classList.add("is-tv");
   const root = wrap.querySelector("#player");
   const nodes = collectNodes(root);
   container.appendChild(wrap);

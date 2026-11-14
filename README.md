@@ -231,10 +231,15 @@ o nome cru fica em `title`), barra de progresso com trecho já baixado, tempos e
   **topo da thumb** de cada uma, com o mesmo respiro de 20 px que o painel aberto deixa acima da thumb — a
   gaveta entreaberta. Sem borda branca e com o mesmo degradê do painel (transparente na borda de cima). Nasce
   **só quando a animação de fechar termina**, nunca durante. Some com a HUD oculta.
+- **A porta da gaveta**: o pé é clicável, a roda do mouse sobre o vídeo desce para a gaveta e, na TV, **↓**
+  no botão de volume abre a faixa (↓ na barra de progresso continua descendo para os botões). Não existe mais
+  barra de capítulos acima do slider: a gaveta é a única superfície de capítulos, e o pé é o convite.
 - **A faixa é uma gaveta**: abre subindo (`translateY(100%)` → 0, 260 ms ease-out) com os cartões em cascata
   de 34 ms, e fecha descendo em 210 ms ease-in — o nó só é removido quando a animação acaba. O fundo é um
   degradê que dissolve no vídeo na borda de cima: **sem borda, sem sombra e sem blur**; os cartões também não têm
   contorno em repouso — a única borda é a azul da seleção.
+- **Na TV** o player não tem botão de tela cheia nem X (a volta do controle é do app) e as setas **não** mexem
+  no volume: ↑/↓ percorrem pill → barra → botões e ←/→ andam dentro da fileira.
 - **A coluna do controle remoto** (de cima para baixo): **pill** de pular abertura/próximo episódio →
   **barra de progresso** → **fileira de botões**. ↑ da barra sobe para a pill; ↑ da pill (ou da barra, quando
   não há pill) **recolhe a HUD inteira**, pills incluídas; ↓ com a HUD oculta mostra tudo já com a pill
@@ -319,6 +324,8 @@ o nome cru fica em `title`), barra de progresso com trecho já baixado, tempos e
 - **Duração total desde o primeiro frame**: o tempo do episódio vem do `ffprobe` (`/markers`), não da
   playlist que cresce, então o total já aparece completo e a barra mapeia o episódio inteiro; o sombreado
   claro continua mostrando o que já está em cache.
+- **Sem mapa de peças no player**: a linha de pontos acima do slider foi removida — sobre um arquivo já baixado
+  ela lia como barra de download. Os cards da vitrine continuam mostrando o bitfield.
 - **Mapa de peças nos cards**: fora do player cada torrent mostra de novo o bitfield em barrinhas
   (10 no celular, 20 a partir de 560 px) com o rótulo "N de M peças", atualizado a cada 3 s só enquanto o
   torrent está incompleto. O aviso "aguardando dados do torrent…" vive no card, nunca dentro do player.

@@ -183,6 +183,17 @@
 .lp-root .pl.is-playing .pl-play .pl-ico-play { display: none; }
 .lp-root .pl.is-playing .pl-play .pl-ico-pause { display: block; }
 
+/* One glyph per state, and the state is a class on the button: `hidden` on an
+   <svg> is not a UA rule, so without this every icon of the pair paints on top
+   of the other (three speakers on the volume button, two corners on the
+   fullscreen one). */
+.lp-root .pl-vol-btn .pl-ico-vol-zero { display: none; }
+.lp-root .pl-vol-btn.is-zero .pl-ico-vol { display: none; }
+.lp-root .pl-vol-btn.is-zero .pl-ico-vol-zero { display: block; }
+.lp-root .pl-full .pl-ico-compress { display: none; }
+.lp-root .pl-full.is-fs .pl-ico-expand { display: none; }
+.lp-root .pl-full.is-fs .pl-ico-compress { display: block; }
+
 /* ------------------------------------------------------------ center play glyph */
 .lp-root .pl-center {
   position: absolute;
@@ -341,6 +352,11 @@
    dela, e as pills (.seek-pills, z-index 6) moram em outro contexto — sem isto
    elas pintariam por cima da lista. */
 .lp-root .pl.is-menu-open .pl-bottom { z-index: 30; }
+
+/* The subtitle list opens over the shortcuts: the pills sit at z-index 6 in
+   the same stacking context as the bar, so the menu's own wrap has to outrank
+   them or "Pular abertura" paints across the list. */
+.lp-root .pl.is-menu-open .pl-menu-wrap { z-index: 12; }
 .lp-root .pl-stage.is-idle .pl-scrim { opacity: 0; }
 .lp-root .pl-stage.is-idle { cursor: none; opacity: 1; }
 .lp-root .pl-stage.is-idle .pl-top,
@@ -802,6 +818,11 @@
    and a magic remote's cursor can still fire :hover, so the popover is removed
    outright once player-ui.js marks the root (search ?tv=1 or a webOS UA). */
 .lp-root #player.is-tv .pl-vol-pop { display: none; }
+/* A TV has no cursor and no fullscreen API in this context: neither button is
+   rendered (the markup omits them), and the rule is the belt for a host that
+   mounts a shared tree. */
+.lp-root #player.is-tv .pl-full,
+.lp-root #player.is-tv .pl-close { display: none; }
 
 /* Inside the popover the track can afford to be longer than the 90 px a
    permanent row item could: there is nothing beside it to crowd. */

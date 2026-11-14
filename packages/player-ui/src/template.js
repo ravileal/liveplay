@@ -41,12 +41,11 @@ const RING_CIRC = 2 * Math.PI * RING_RADIUS;
    cannot close anything is worse than no button (and on the TV the remote's
    back key is the host's).
 
-   `withPieces` is true for a torrent target only: a library file has no pieces
-   to map, and an empty map would read as "0% downloaded" over a file that is
-   entirely on disk. */
+   `withFull` is false under a TV: webOS ignores the Fullscreen API in this
+   context, so the button would be a control that does nothing. */
 export function playerMarkup(options = {}) {
   const withClose = options.withClose !== false;
-  const withPieces = options.withPieces === true;
+  const withFull = options.withFull !== false;
   return `
 <section id="player" class="pl" hidden aria-label="Player">
   <div id="pl-stage" class="pl-stage">
@@ -60,10 +59,10 @@ export function playerMarkup(options = {}) {
 
     <header class="pl-top">
       <h2 id="player-title" class="pl-title">—</h2>
-      <button id="pl-full" class="pl-icon pl-full" type="button" aria-label="Tela cheia">
+      ${withFull ? `<button id="pl-full" class="pl-icon pl-full" type="button" aria-label="Tela cheia">
         <svg class="pl-ico-expand" viewBox="0 0 24 24" aria-hidden="true">${ICONS.expand}</svg>
-        <svg class="pl-ico-compress" viewBox="0 0 24 24" aria-hidden="true" hidden>${ICONS.compress}</svg>
-      </button>
+        <svg class="pl-ico-compress" viewBox="0 0 24 24" aria-hidden="true">${ICONS.compress}</svg>
+      </button>` : ''}
       ${withClose ? `<button id="player-close" class="pl-icon pl-close" type="button" aria-label="Fechar">
         <svg viewBox="0 0 24 24" aria-hidden="true">${ICONS.close}</svg>
       </button>` : ''}
@@ -91,10 +90,6 @@ export function playerMarkup(options = {}) {
 
       <div id="pl-seek" class="pl-seek" role="slider" tabindex="0"
            aria-label="Progresso" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-        <div id="pl-chapters" class="pl-chapters" role="group" aria-label="Capítulos" hidden>
-          <div id="pl-chapters-rail" class="pl-chapters-rail"></div>
-        </div>
-        ${withPieces ? '<div id="pl-pieces" class="pl-pieces" aria-hidden="true" hidden></div>' : ''}
         <div class="pl-seek-track">
           <div id="pl-seek-buffer" class="pl-seek-buffer"></div>
           <div id="pl-seek-played" class="pl-seek-played"></div>
@@ -104,7 +99,6 @@ export function playerMarkup(options = {}) {
           <span id="pl-time-now">0:00</span>
           <span id="pl-time-total">--:--</span>
         </div>
-        <div id="pl-chapter-peek" class="pl-chapter-peek" hidden aria-hidden="true"></div>
         <div id="seek-preview" class="seek-preview" hidden aria-hidden="true">
           <img id="seek-preview-img" alt="" draggable="false" hidden>
         </div>
@@ -127,8 +121,7 @@ export function playerMarkup(options = {}) {
           <button id="pl-mute" class="pl-icon pl-vol-btn" type="button"
                   aria-label="Silenciar" aria-pressed="false">
             <svg class="pl-ico-vol" viewBox="0 0 24 24" aria-hidden="true">${VOL_ICON}</svg>
-            <svg class="pl-ico-vol-mute" viewBox="0 0 24 24" aria-hidden="true" hidden>${VOL_MUTE_ICON}</svg>
-            <svg class="pl-ico-vol-zero" viewBox="0 0 24 24" aria-hidden="true" hidden>${VOL_MUTE_ICON}</svg>
+            <svg class="pl-ico-vol-zero" viewBox="0 0 24 24" aria-hidden="true">${VOL_MUTE_ICON}</svg>
           </button>
           <div id="pl-vol-pop" class="pl-vol-pop">
             <input id="pl-volume" class="pl-vol-slider" type="range"
@@ -222,10 +215,6 @@ export function collectNodes(root) {
     pills: $('pl-pills'),
     skipIntro: $('seek-skip-intro'),
     nextEpisode: $('seek-next-episode'),
-    chapters: $('pl-chapters'),
-    chaptersRail: $('pl-chapters-rail'),
-    chapterPeek: $('pl-chapter-peek'),
-    pieces: $('pl-pieces'),
     play: $('pl-play'),
     back: $('pl-back'),
     fwd: $('pl-fwd'),
