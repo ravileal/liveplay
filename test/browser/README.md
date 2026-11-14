@@ -14,10 +14,11 @@ cd test/browser
 npm install puppeteer-core@23     # uma vez; node_modules fica no .gitignore
 
 # a lib: página real + documento em branco + iframe
-PLAYER_BASE=http://127.0.0.1:8501 PLAYER_TOKEN=<token> LOCAL_REF=<base64url> node lib_mount.js
+PLAYER_BASE=http://127.0.0.1:8498 PLAYER_TOKEN=<token do infra/sandbox/.env> \
+  LOCAL_REF=<base64url> node lib_mount.js
 
 # o chrome novo: arquivo real da biblioteca, com os markers que o engine devolve
-PLAYER_BASE=http://127.0.0.1:8501 PLAYER_TOKEN=<token> \
+PLAYER_BASE=http://127.0.0.1:8498 PLAYER_TOKEN=<token> \
   PLAYER_LOCAL_PATH="/mnt/hdd/animes/Show/Season 1/Ep.mkv" \
   PLAYER_HASH=<hash de um torrent em /api/torrents> node lib_chrome.js
 
@@ -46,7 +47,8 @@ node deeplink_v1.js              # deep link ?hash=&index=&autoplay=1: abre no a
 node local_v1.js                 # arquivo da biblioteca (?local=<ref>) e o Fechar escondido no iframe
 node report_v1.js                # &report= (POST a cada 15 s, pause, pagehide) e &translate=1 + OK alternando
 
-`local_v1.js` precisa de um player com `LIBRARY_ROOT` apontando para uma biblioteca
+`lib_mount.js`, `lib_chrome.js` e `local_v1.js` rodam contra o **sandbox** (o token sai de
+`infra/sandbox/.env`, em `PLAYER_TOKEN`) e precisam de um player com `LIBRARY_ROOT` apontando para uma biblioteca
 que tenha o arquivo (`LOCAL_PATH`, padrão: o episódio de Tokyo Revengers do sandbox)
 e do token do sandbox:
 
