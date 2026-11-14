@@ -2,17 +2,14 @@
  *
  *   node test/test_waiting.mjs        (ou: node --test test/test_waiting.mjs)
  *
- * O módulo testado é web/waiting.js, o mesmo que o app.js usa via
- * /static/waiting.js. Cobre os quatro casos pedidos: torrent em zero, quase
+ * O módulo testado é packages/player-ui/src/waiting.js — o overlay da lib,
+ * que é quem desenha o aviso agora. Cobre os quatro casos pedidos: torrent em zero, quase
  * pronto com peers, download parado (status 0) e o estado ausente — além do
  * relógio de 4 s, que a UI conta e o teste trava.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-
-const require = createRequire(import.meta.url);
-const waiting = require('../web/waiting.js');
+import * as waiting from '../packages/player-ui/src/waiting.js';
 
 test('torrent em zero: aviso com 0,0% e sem peers', () => {
   assert.equal(

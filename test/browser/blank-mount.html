@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>blank host</title>
+<style>
+  body { margin: 0; padding: 24px; background: #f4f1ea; color: #222; font: 16px/1.5 Georgia, serif; }
+  #marker { color: #8a2b2b; }
+</style>
+</head>
+<body>
+<!-- A page that knows nothing about the player: it only calls mount(). If the
+     library leaked CSS or globals, this document would change. -->
+<h1 id="marker">página em branco</h1>
+<p id="copy">o resto do documento não pode mudar: mesma fonte, mesma cor, mesmo título.</p>
+<div id="slot"></div>
+
+<script type="module">
+  const params = new URLSearchParams(location.search);
+  const base = params.get('base') || '';
+  const target = JSON.parse(params.get('target') || 'null');
+  const token = params.get('token') || '';
+
+  window.__before = {
+    title: document.title,
+    copy: document.getElementById('copy').textContent,
+    bodyBg: getComputedStyle(document.body).backgroundColor,
+    bodyFont: getComputedStyle(document.body).fontFamily,
+    h1Color: getComputedStyle(document.getElementById('marker')).color,
+    globalKeys: Object.keys(window).length,
+  };
+
+  const originalFetch = window.fetch;
+  const mod = await import(base + '/static/liveplay/player-ui.js');
+  const host = document.getElementById('slot');
+  const player = mod.mount(host, {
+    baseUrl: base,
+    token,
+    target,
+    autoplay: false,
+    onClose() { window.__closed = true; },
+    onReport(payload) { window.__report = payload; },
+  });
+
+  window.__lp = player;
+  window.__fetchUntouched = window.fetch === originalFetch;
+  window.__ready = true;
+</script>
+</body>
+</html>

@@ -54,6 +54,10 @@ zipfile.ZipFile('/tmp/argos.argosmodel').extractall('/app/models')"; \
 
 COPY app/ /app/app/
 COPY web/ /app/web/
+# The player UI bundle (built by scripts/gate.sh / npm run build in
+# packages/player-ui) is served under /static/liveplay/, so the image
+# carries the generated artifact instead of a copy inside web/.
+COPY packages/player-ui/dist/ /app/packages/player-ui/dist/
 # The two numbers /api/health reports (CONTRACT.md > Versionamento) land next
 # to `app/`, which is where main.py looks for them at boot.
 COPY VERSION CONTRACT /app/

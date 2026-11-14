@@ -918,3 +918,23 @@ summary:focus:not(:focus-visible) {
   background: var(--accent);
   border-radius: 0 2px 2px 0;
 }
+
+/* -------------------------------------------------------------- player host */
+
+/* A página é dona do corpo do documento; a lib é dona do que está dentro de
+   #player-host. Estas três regras são a fronteira: travar a rolagem enquanto o
+   player está aberto (o overlay é `position: fixed`), esconder a ferramenta de
+   POC quando quem abriu foi um arquivo da biblioteca (`?local=`), e não deixar
+   o host ocupar espaço na lista. */
+body.pl-open {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+body.pl-local .wrap {
+  display: none;
+}
+
+#player-host[hidden] {
+  display: none;
+}

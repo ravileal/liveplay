@@ -1,0 +1,559 @@
+/*
+ * Playback engine: the stream, the clock, the waiting overlay, resume and the
+ * progress callback. It knows the server's HTTP contract and nothing about the
+ * page it is embedded in — `baseUrl`/`token` come from `mount()`.
+ */
+
+import Hls from '../vendor/hls.min.cjs';
+import { waitingLabel, WAIT_MS } from './waiting.js';
+
+const RETRY_MS = 2000;
+const MAX_RETRIES = 60;
+const POLL_MS = 2000;
+const TICK_MS = 1000;
+const SAVE_EVERY_MS = 5000;
+const RESUME_MIN = 20;
+const RESUME_END = 0.93;
+const REPORT_EVERY_MS = 15000;
+const RING_MIN_S = 0.5;
+
+export function targetKey(target) {
+  if (!target) return '';
+  return target.kind === 'local' ? 'local:' + String(target.ref) : String(target.hash);
+}
+
+export function localName(ref) {
+  const text = String(ref || '');
+  let base = text.replace(/-/g, '+').replace(/_/g, '/');
+  while (base.length % 4) base += '=';
+  let path = '';
+  try { path = atob(base); } catch (e) { path = ''; }
+  if (!path) return 'arquivo local';
+  try {
+    const bytes = new Uint8Array(path.length);
+    for (let i = 0; i < path.length; i++) bytes[i] = path.charCodeAt(i) & 0xff;
+    if (typeof TextDecoder === 'function') path = new TextDecoder('utf-8').decode(bytes);
+  } catch (e) { /* latin1 fallback: a crooked name never blocks playback */ }
+  const parts = String(path).split(/[\\/]/);
+  return parts[parts.length - 1] || 'arquivo local';
+}
+
+export function createEngine(ctx) {
+  const api = ctx.api;
+  const opts = ctx.opts;
+  const target = ctx.target;
+  const video = ctx.nodes.video;
+  const isLocal = target.kind === 'local';
+  const key = targetKey(target);
+  const enc = encodeURIComponent;
+  const storePrefix = typeof opts.storagePrefix === 'string' ? opts.storagePrefix : 'liveplay.';
+
+  const state = {
+    gen: 0,
+    hls: null,
+    retries: 0,
+    retryTimer: null,
+    resumeAt: 0,
+    duration: 0,
+    localDuration: 0,
+    torrent: null,
+    pollTimer: null,
+    waitTimer: null,
+    waitPos: 0,
+    waitAt: 0,
+    waiting: false,
+    loading: false,
+    downloadPct: 0,
+    autoplay: opts.autoplay !== false,
+    reportAt: 0,
+    lastSaveAt: 0,
+    destroyed: false,
+  };
+
+  /* Listeners are tracked so `destroy()` can take every one of them back. */
+  const bound = [];
+  function listen(el, type, fn, opts) {
+    if (!el || typeof el.addEventListener !== 'function') return;
+    el.addEventListener(type, fn, opts);
+    bound.push([el, type, fn, opts]);
+  }
+  function unlistenAll() {
+    for (let i = 0; i < bound.length; i++) {
+      const [el, type, fn, opts] = bound[i];
+      try { el.removeEventListener(type, fn, opts); } catch (e) { /* noop */ }
+    }
+    bound.length = 0;
+  }
+
+  /* ------------------------------------------------------------------ paths */
+
+  function streamPath() {
+    return isLocal
+      ? '/hls/local/' + enc(target.ref) + '/master.m3u8'
+      : '/hls/' + enc(target.hash) + '/' + target.index + '/master.m3u8';
+  }
+
+  function streamFallbackPath() {
+    return isLocal ? '' : '/stream/' + enc(target.hash) + '/' + target.index;
+  }
+
+  function markersPath() {
+    return isLocal
+      ? '/markers/local/' + enc(target.ref)
+      : '/markers/' + enc(target.hash) + '/' + target.index;
+  }
+
+  const thumbs = {
+    url(seconds, width) {
+      const t = Math.max(0, Math.round(Number(seconds) || 0));
+      const w = width || 240;
+      return api.url(isLocal
+        ? '/thumb/local/' + enc(target.ref) + '?t=' + t + '&w=' + w
+        : '/thumb/' + enc(target.hash) + '/' + target.index + '?t=' + t + '&w=' + w);
+    },
+  };
+
+  /* ------------------------------------------------------------- resume/pos */
+
+  function store(action, k, value) {
+    if (opts.storage === false) return value === undefined ? null : undefined;
+    // Reading `localStorage` itself throws in a third-party iframe (SecurityError,
+    // not an exception from getItem): the whole access has to be inside the
+    // guard, or resume would take the player down.
+    try {
+      const storage = ctx.win && ctx.win.localStorage;
+      if (!storage) return null;
+      if (action === 'get') return storage.getItem(k);
+      if (action === 'remove') storage.removeItem(k);
+      else storage.setItem(k, String(value));
+    } catch (e) { /* private mode, quota, cross-origin frame: resume is a nicety */ }
+    return null;
+  }
+
+  function posKey() { return storePrefix + 'pos.' + key + ':' + (target.index || 0); }
+  function pctKey() { return storePrefix + 'pct.' + key + ':' + (target.index || 0); }
+
+  function savedPosition() {
+    const pos = Number(store('get', posKey()));
+    if (!Number.isFinite(pos) || pos < RESUME_MIN) return 0;
+    const pct = Number(store('get', pctKey()));
+    if (Number.isFinite(pct) && pct >= RESUME_END) return 0;
+    return pos;
+  }
+
+  function savePosition() {
+    if (opts.storage === false || !state.duration) {
+      const t = Number(video.currentTime) || 0;
+      if (opts.storage !== false && t > 0) store('set', posKey(), Math.round(t));
+      return;
+    }
+    const t = Number(video.currentTime) || 0;
+    if (!Number.isFinite(t) || t <= 0) return;
+    if (t >= state.duration * RESUME_END) {
+      store('remove', posKey());
+      store('remove', pctKey());
+      return;
+    }
+    store('set', posKey(), Math.round(t));
+    store('set', pctKey(), (t / state.duration).toFixed(4));
+  }
+
+  /* ----------------------------------------------------------------- report */
+
+  function reportSnapshot() {
+    if (typeof opts.onReport !== 'function') return;
+    const position = Number(video.currentTime) || 0;
+    const duration = state.duration > 0 ? state.duration : (Number(video.duration) || 0);
+    if (!(duration > 0)) return;
+    try {
+      opts.onReport({ position, duration });
+    } catch (e) { /* a broken consumer must not stop the film */ }
+  }
+
+  function reportTick() {
+    if (typeof opts.onReport !== 'function') return;
+    if (video.paused || video.ended) return;
+    const now = Date.now();
+    if (!state.reportAt) state.reportAt = now;
+    if (now - state.reportAt < REPORT_EVERY_MS) return;
+    state.reportAt = now;
+    reportSnapshot();
+  }
+
+  /* --------------------------------------------------------- waiting overlay */
+
+  function showWaiting() {
+    if (isLocal) return;
+    state.waiting = true;
+    const text = waitingLabel(torrentState());
+    if (ctx.nodes.waiting.textContent !== text) ctx.nodes.waiting.textContent = text;
+    ctx.nodes.waiting.hidden = false;
+    ctx.nodes.root.classList.add('is-waiting');
+    ctx.ui.setLoading(true, labelFromTorrent());
+  }
+
+  function hideWaiting() {
+    if (!state.waiting && ctx.nodes.waiting.hidden) return;
+    state.waiting = false;
+    ctx.nodes.waiting.hidden = true;
+    ctx.nodes.waiting.textContent = '';
+    ctx.nodes.root.classList.remove('is-waiting');
+    refreshLoading();
+  }
+
+  function resetWaitingClock() {
+    state.waitPos = Number(video.currentTime) || 0;
+    state.waitAt = Date.now();
+    hideWaiting();
+  }
+
+  function tickWaiting() {
+    if (state.destroyed || !state.gen) return;
+    // A library file waits for nothing: "aguardando dados" is torrent
+    // vocabulary and would be a lie there.
+    if (isLocal) { hideWaiting(); return; }
+    if (video.paused || video.ended) {
+      state.waitPos = Number(video.currentTime) || 0;
+      state.waitAt = Date.now();
+      hideWaiting();
+      return;
+    }
+    const pos = Number(video.currentTime) || 0;
+    const now = Date.now();
+    if (pos > state.waitPos + 0.05) {
+      state.waitPos = pos;
+      state.waitAt = now;
+      hideWaiting();
+      return;
+    }
+    if (!state.waitAt) state.waitAt = now;
+    if (now - state.waitAt >= WAIT_MS) showWaiting();
+    else hideWaiting();
+  }
+
+  function torrentState() {
+    const t = state.torrent || {};
+    return {
+      percentDone: typeof t.percentDone === 'number' ? t.percentDone : null,
+      peers: t.peersConnected !== undefined ? t.peersConnected : t.peers,
+      status: t.status,
+    };
+  }
+
+  function labelFromTorrent() {
+    const pct = Number(state.torrent && state.torrent.percentDone);
+    return Number.isFinite(pct) && pct > 0 ? Math.floor(pct * 100) + '%' : '';
+  }
+
+  /* Torrent-side numbers for the overlay and the ring. One request every 2 s
+     while the player is mounted; a failure is silent (the film is the point). */
+  function pollTorrents() {
+    if (isLocal || state.destroyed) return;
+    api.json('/api/torrents').then((data) => {
+      if (state.destroyed) return;
+      const list = data && Array.isArray(data.torrents) ? data.torrents : [];
+      const want = String(target.hash || '').toLowerCase();
+      let found = null;
+      for (let i = 0; i < list.length; i++) {
+        const t = list[i] || {};
+        const h = String(t.hash || t.hashString || '').toLowerCase();
+        if (h === want) { found = t; break; }
+      }
+      state.torrent = found;
+      const pct = Number(found && found.percentDone);
+      state.downloadPct = Number.isFinite(pct) ? pct * 100 : 0;
+      if (state.waiting) showWaiting();
+      else refreshLoading();
+    }).catch(() => { /* offline is not an error here */ });
+  }
+
+  /* ---------------------------------------------------------------- loading */
+
+  /* The ring means "the player is waiting for data", decided from the video,
+     never from percentDone alone: a 40%-downloaded torrent that plays smoothly
+     must show nothing. */
+  function refreshLoading() {
+    if (state.destroyed) return;
+    let loading = false;
+    let label = '';
+
+    if (state.waiting) {
+      loading = true;
+      label = labelFromTorrent();
+    } else if (!video.paused && !video.ended) {
+      const stalled = video.readyState < 2;
+      if (stalled) { loading = true; label = labelFromTorrent(); }
+    } else if (video.paused) {
+      // Paused with no data ahead AND something still to download.
+      const ahead = bufferedAhead();
+      const done = state.downloadPct >= 99.9 || isLocal;
+      if (!done && ahead < RING_MIN_S) { loading = true; label = labelFromTorrent(); }
+    }
+
+    if (loading === state.loading && !loading) return;
+    state.loading = loading;
+    ctx.ui.setLoading(loading, label);
+  }
+
+  function bufferedAhead() {
+    const at = Number(video.currentTime) || 0;
+    let ahead = 0;
+    try {
+      const ranges = video.buffered;
+      for (let i = 0; i < ranges.length; i++) {
+        if (ranges.start(i) <= at + 0.1 && ranges.end(i) > at) {
+          ahead = Math.max(ahead, ranges.end(i) - at);
+        }
+      }
+    } catch (e) { ahead = 0; }
+    return ahead;
+  }
+
+  /* --------------------------------------------------------------- playback */
+
+  function toggle() {
+    if (!video) return;
+    if (video.paused) {
+      const p = video.play();
+      if (p && typeof p.catch === 'function') p.catch(() => { /* autoplay policy */ });
+    } else {
+      video.pause();
+    }
+    ctx.ui.reveal();
+  }
+
+  function seekTo(seconds) {
+    const duration = state.duration > 0 ? state.duration : Number(video.duration) || 0;
+    const limit = duration > 0 ? duration : Number.MAX_SAFE_INTEGER;
+    const next = Math.min(limit, Math.max(0, Number(seconds) || 0));
+    try { video.currentTime = next; } catch (e) { /* seek before metadata */ }
+    resetWaitingClock();
+    ctx.ui.paintProgress();
+  }
+
+  function seekBy(delta, side) {
+    const from = Number(video.currentTime) || 0;
+    const duration = state.duration > 0 ? state.duration : Number(video.duration) || 0;
+    const next = Math.min(duration > 0 ? duration : Number.MAX_SAFE_INTEGER,
+      Math.max(0, from + delta));
+    seekTo(next);
+    const sign = delta < 0 ? '-' : '+';
+    ctx.ui.toast(sign + Math.abs(delta) + 's', side || (delta < 0 ? 'left' : 'right'));
+    ctx.ui.reveal();
+  }
+
+  function destroyHls() {
+    if (state.hls) {
+      try { state.hls.destroy(); } catch (e) { /* noop */ }
+      state.hls = null;
+    }
+  }
+
+  function clearTimers() {
+    if (state.retryTimer) clearTimeout(state.retryTimer);
+    state.retryTimer = null;
+    if (state.waitTimer) clearInterval(state.waitTimer);
+    state.waitTimer = null;
+    if (state.pollTimer) clearInterval(state.pollTimer);
+    state.pollTimer = null;
+  }
+
+  function loadDuration(token) {
+    api.json(markersPath()).then((data) => {
+      if (token !== state.gen) return;
+      const d = Number(data && data.duration);
+      if (Number.isFinite(d) && d > 0) {
+        state.duration = d;
+        ctx.ui.setDuration(d);
+      }
+    }).catch(() => { /* no probe yet: video.duration is the fallback */ });
+  }
+
+  /* A library file has no torrent UI, but its real duration still has to come
+     from the probe: `video.duration` grows with an EVENT playlist. */
+  function startHls(token) {
+    const supported = Hls && typeof Hls.isSupported === 'function' && Hls.isSupported();
+    if (!supported) {
+      if (isLocal) {
+        ctx.ui.setHint('este navegador não reproduz HLS.');
+        return;
+      }
+      startDirect(token);
+      return;
+    }
+    const url = api.url(streamPath());
+    const hls = new Hls({
+      enableWorker: true,
+      lowLatencyMode: false,
+      // With a token every playlist and segment needs it: hls.js resolves the
+      // master's URIs and drops the query.
+      xhrSetup: (xhr, xhrUrl) => {
+        const withToken = api.url(xhrUrl);
+        if (withToken !== xhrUrl) xhr.open('GET', withToken, true);
+      },
+      subtitleDisplay: false,
+      startPosition: state.resumeAt > 0 ? state.resumeAt : 0,
+      backBufferLength: 30,
+      manifestLoadingTimeOut: 20000,
+      fragLoadingTimeOut: 30000,
+    });
+    state.hls = hls;
+
+    hls.on(Hls.Events.ERROR, (_evt, data) => {
+      if (token !== state.gen) return;
+      if (!data || !data.fatal) return;
+      // A broken subtitle rendition must never take the video down.
+      if (String(data.details || '').toLowerCase().indexOf('subtitle') >= 0) return;
+      scheduleRetry(token);
+    });
+    hls.on(Hls.Events.MANIFEST_PARSED, () => {
+      if (token !== state.gen) return;
+      ctx.ui.setHint('');
+      tryPlay();
+    });
+    hls.on(Hls.Events.FRAG_LOADED, () => {
+      if (token !== state.gen) return;
+      ctx.ui.setHint('');
+      refreshLoading();
+    });
+
+    hls.loadSource(url);
+    hls.attachMedia(video);
+    tryPlay();
+  }
+
+  function startDirect(token) {
+    if (token !== state.gen) return;
+    ctx.ui.setHint('HLS não é suportado neste navegador — usando o fluxo direto.');
+    video.src = api.url(streamFallbackPath());
+    try { video.load(); } catch (e) { /* noop */ }
+    tryPlay();
+  }
+
+  function scheduleRetry(token) {
+    if (token !== state.gen) return;
+    if (state.retries >= MAX_RETRIES) {
+      ctx.ui.setHint('não foi possível carregar o vídeo. toque em “Tentar de novo”.');
+      return;
+    }
+    state.retries++;
+    // The rebuilt player must not rewind.
+    if (Number(video.currentTime) > 0) state.resumeAt = Number(video.currentTime);
+    if (state.retryTimer) clearTimeout(state.retryTimer);
+    state.retryTimer = setTimeout(() => {
+      if (token !== state.gen) return;
+      destroyHls();
+      startHls(token);
+    }, RETRY_MS);
+  }
+
+  function tryPlay() {
+    if (!state.autoplay) return;
+    const p = video.play();
+    if (p && typeof p.catch === 'function') {
+      p.catch((err) => {
+        // In an iframe without a gesture the browser only allows muted
+        // playback: play muted and give the sound back on the first input.
+        if (!err || err.name !== 'NotAllowedError' || video.muted) return;
+        video.muted = true;
+        const again = video.play();
+        if (again && typeof again.catch === 'function') again.catch(() => {});
+        const unmute = () => {
+          video.muted = false;
+          state.autoplay = true;
+        };
+        listen(ctx.nodes.stage, 'pointerdown', unmute, { once: true });
+        listen(ctx.nodes.stage, 'keydown', unmute, { once: true });
+      });
+    }
+  }
+
+  function retry() {
+    state.retries = 0;
+    state.gen++;
+    const token = state.gen;
+    destroyHls();
+    ctx.ui.setHint('');
+    startHls(token);
+  }
+
+  /* ------------------------------------------------------------------- boot */
+
+  function start() {
+    state.gen++;
+    const token = state.gen;
+    state.resumeAt = savedPosition();
+    loadDuration(token);
+    ctx.ui.setName(isLocal ? localName(target.ref) : ctx.name);
+    ctx.nodes.root.hidden = false;
+    if (!isLocal) {
+      pollTorrents();
+      state.pollTimer = setInterval(pollTorrents, POLL_MS);
+      state.waitTimer = setInterval(tickWaiting, TICK_MS);
+      resetWaitingClock();
+    }
+    // Subtitles: the translation request has to land BEFORE the list, or the
+    // pt-BR rendition is published after the default was already chosen.
+    const beforeList = opts.translate && ctx.subs.enableTranslation ? ctx.subs.enableTranslation() : Promise.resolve();
+    beforeList.then(() => ctx.subs.load()).catch(() => ctx.subs.load());
+    startHls(token);
+  }
+
+  /* Media wiring, once per mount. */
+  function bindMedia() {
+    listen(video, 'waiting', tickWaiting);
+    listen(video, 'stalled', tickWaiting);
+    listen(video, 'playing', () => { resetWaitingClock(); refreshLoading(); });
+    listen(video, 'seeking', () => { resetWaitingClock(); });
+    listen(video, 'seeked', refreshLoading);
+    listen(video, 'canplay', refreshLoading);
+    listen(video, 'loadedmetadata', () => {
+      const live = Number(video.duration);
+      if (!state.duration && Number.isFinite(live) && live > 0 && live !== Infinity) {
+        ctx.ui.setDuration(live);
+      }
+    });
+    listen(video, 'pause', () => { savePosition(); reportSnapshot(); refreshLoading(); });
+    listen(video, 'ended', () => {
+      savePosition();
+      reportSnapshot();
+      refreshLoading();
+    });
+    listen(video, 'timeupdate', () => {
+      reportTick();
+      const now = Date.now();
+      if (now - state.lastSaveAt < SAVE_EVERY_MS) return;
+      state.lastSaveAt = now;
+      savePosition();
+    });
+    listen(video, 'error', () => {
+      const err = video.error;
+      const code = err && typeof err.code === 'number' ? err.code : 0;
+      if (code === 3 || code === 4) ctx.ui.setHint('erro ao carregar o stream.');
+    });
+  }
+
+  function destroy() {
+    state.destroyed = true;
+    state.gen++;
+    savePosition();
+    reportSnapshot();
+    clearTimers();
+    destroyHls();
+    unlistenAll();
+    try { video.pause(); } catch (e) { /* noop */ }
+    try {
+      video.removeAttribute('src');
+      video.load();
+    } catch (e) { /* noop */ }
+  }
+
+  bindMedia();
+
+  return {
+    state, thumbs, streamPath, markersPath, posKey, pctKey,
+    start, destroy, toggle, seekTo, seekBy, retry, tryPlay, refreshLoading,
+    downloadPct: () => state.downloadPct,
+    setAutoplay: (value) => { state.autoplay = value !== false; },
+  };
+}

@@ -1,0 +1,36 @@
+{
+  "name": "@ravileal/liveplay-player",
+  "version": "0.1.0",
+  "description": "Liveplay player UI as a mountable ES module: HLS playback, subtitle menu, seek preview and TV-ready chrome, scoped to the container it mounts in.",
+  "type": "module",
+  "main": "./dist/player-ui.js",
+  "module": "./dist/player-ui.js",
+  "exports": {
+    ".": "./dist/player-ui.js",
+    "./player-ui.css": "./dist/player-ui.css",
+    "./style.css": "./dist/player-ui.css",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": [
+    "*.css"
+  ],
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "keywords": [
+    "hls",
+    "player",
+    "tv",
+    "webos"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.0"
+  }
+}

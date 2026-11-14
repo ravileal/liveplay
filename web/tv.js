@@ -118,8 +118,6 @@
     }
   }
 
-  function onClose() { paint(true); }
-
   document.addEventListener('keydown', onKey, true);
   window.addEventListener('resize', function () { paint(false); });
 
@@ -129,10 +127,6 @@
     index: function () { return idx; }
   };
 
-  // O player avisa quando fecha: o cursor volta a valer.
-  function bindPlayer() {
-    if (!window.LP || !window.LP.on) { window.setTimeout(bindPlayer, 200); return; }
-    window.LP.on('close', onClose);
-  }
-  bindPlayer();
+  /* O player avisa quando fecha chamando `onClose` do próprio host da página:
+     é o app.js que recoloca o cursor, via LPTv.refresh(). */
 })();

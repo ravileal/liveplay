@@ -1,0 +1,45 @@
+/*
+ * Library scaffolding: the only rules that are not a copy of the PoC skin.
+ *
+ * Theming: the player reads `--accent` (every use is `var(--accent, #4ea1ff)`),
+ * so a host themes it by setting the custom property on the container or any
+ * ancestor. Nothing is defined on `:root` here, on purpose — the host's theme
+ * wins, and no rule of this sheet reaches outside `.lp-root`.
+ */
+
+.lp-root {
+  position: relative;
+  /* The overlay itself is fixed/inset:0, so the wrapper only needs to exist as
+     the scope for this sheet. */
+  width: 100%;
+  height: 100%;
+}
+
+.lp-root,
+.lp-root *,
+.lp-root *::before,
+.lp-root *::after {
+  box-sizing: border-box;
+}
+
+/* The retry button used to be the page's `.btn small`. The library cannot
+   depend on the host stylesheet, so it carries that one button here. */
+.lp-root .pl-retry {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font: 500 13px/1.1 system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+  cursor: pointer;
+}
+
+.lp-root .pl-retry:hover,
+.lp-root .pl-retry:focus-visible {
+  background: rgba(255, 255, 255, 0.24);
+}

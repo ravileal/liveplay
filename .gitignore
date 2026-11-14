@@ -5,3 +5,4 @@ __pycache__/
 .webos-toolchain/
 .webos-dist/
 *.ipk
+node_modules/

@@ -4,6 +4,10 @@ Puppeteer contra o app de verdade em `http://127.0.0.1:8099` (o mesmo Chromium
 do host, sem download de browser). Eles provam o que o teste de unidade não
 alcança: gesto de dedo, layout medido, miniatura servida, HUD e legendas.
 
+# O player é um pacote desde a 0.3.0: `lib_mount.js` é o harness atual (monta a lib na
+# página real, num documento em branco e dentro de um iframe). Os scripts abaixo são a
+# história da UI anterior (globais window.LP/LPChrome, faixa de capítulos, modal de
+# configurações) e não valem mais como prova.
 ```bash
 cd test/browser
 npm install puppeteer-core@23     # uma vez; node_modules fica no .gitignore

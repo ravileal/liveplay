@@ -9,11 +9,11 @@ Duas versões, dois arquivos na raiz, e cada uma responde a uma pergunta diferen
 
 | Arquivo | Valor hoje | O que é | Quem olha |
 |---|---|---|---|
-| `VERSION` | `0.2.0` | a release da imagem (SemVer `X.Y.Z`) | tag git `vX.Y.Z`, tag da imagem no GHCR, campo `version` em `/api/health` |
+| `VERSION` | `0.3.0` | a release da imagem (SemVer `X.Y.Z`) | tag git `vX.Y.Z`, tag da imagem no GHCR, campo `version` em `/api/health` |
 | `CONTRACT` | `1` | revisão inteira da superfície HTTP que outros repos consomem — `/api/torrents`, `/hls/…`, `/thumb/…`, `/api/session`, `/markers/…` | campo `contract` em `/api/health`, e quem integra o player |
 
 Os dois são lidos do disco no boot (`app/main.py`), não são constante no código: `/api/health`
-responde `{"ok":true,"version":"0.2.0","contract":1}`, então a imagem que está rodando diz de onde
+responde `{"ok":true,"version":"0.3.0","contract":1}`, então a imagem que está rodando diz de onde
 veio sem ninguém adivinhar pela data do build.
 
 A regra é uma só, aplicada nos dois sentidos:
@@ -64,12 +64,20 @@ torrent-play-poc/
     transmission.py    # Transmission RPC client
     stream.py          # StreamEngine: piece-aware blocking reader + HLS remux manager
     translate.py       # real-time pt-BR translation of WebVTT cues (http service, or local CTranslate2)
+  packages/player-ui/  # @ravileal/liveplay-player — a UI do player como pacote
+    package.json       # name/version/exports (dist/player-ui.js + dist/player-ui.css)
+    build.mjs          # esbuild -> dist/ (o gate roda isto antes dos testes)
+    vendor/hls.min.js  # hls.js 1.7.4 empacotado no bundle (nunca CDN)
+    src/               # index (mount), api, engine, chrome, subs, vtt, template, styles/
+    dist/              # artefato gerado — é o que a página carrega
   web/
-    index.html
-    app.js
+    index.html         # form de magnet + estante (ferramenta de POC)
+    app.js             # módulo: importa o pacote e monta o player em #player-host
     deeplink.js        # deep link decision (pure, node-tested)
-    waiting.js         # "Aguardando dados…" label (pure, node-tested)
-    style.css
+    backnav.js         # "voltar" de página aberta por link (pure, node-tested)
+    report.js          # POST de progresso (pure, node-tested)
+    tv.js              # cursor da estante no modo Controle
+    style.css, tv.css
   test/                # NÃO entra na imagem — roda do checkout (scripts/gate.sh)
     smoke.sh
     test_waiting.mjs   # node: waitingLabel
@@ -190,7 +198,8 @@ Rules:
 |---|---|---|
 | GET | `/` | serve `web/index.html` |
 | GET | `/static/{file}` | serve `web/{file}` (js/css) |
-| GET | `/api/health` | `{"ok":true,"version":"0.2.0","contract":1}` — liveness plus the two versions (see Versionamento); also used by healthcheck |
+| GET | `/static/liveplay/{file}` | serve `packages/player-ui/dist/{file}` — o bundle da lib (`PLAYER_UI_DIR`); mesma checagem de nome e o mesmo realpath jail de `/static/`, com CORS porque é um módulo ES importado por um host de outra origem |
+| GET | `/api/health` | `{"ok":true,"version":"0.3.0","contract":1}` — liveness plus the two versions (see Versionamento); also used by healthcheck |
 | POST | `/api/torrents` | body `{"magnet":"..."}` → `{"hash","id","name"}`; 400 on bad input |
 | GET | `/api/torrents` | `{"torrents":[{hash,id,name,percentDone,rateDownload,rateUpload,eta,status,sizeWhenDone,leftUntilDone,peersConnected,sequentialDownload,files:[...]}]}` |
 | POST | `/api/torrents/{hash}/pause` \| `/resume` | `{"ok":true}` |
@@ -215,10 +224,13 @@ Rules:
 | GET | `/markers/local/{ref}` | the same payload for a **library file**: `{ref}` is the absolute path in base64url, validated against `LIBRARY_ROOT` (403 `outside_library`, 404 `not_found`) |
 | GET | `/thumb/{hash}/{index}?t={seconds}&w={px}` | one JPEG frame at that instant (`image/jpeg`, `Cache-Control: public, max-age=86400`); `w` clamped to the engine's range, missing → default width; 400 `invalid t`/`invalid w`, 404 while ffmpeg has no frame yet |
 | GET | `/thumb/local/{ref}?t={seconds}&w={px}` | the same frame for a **library file**, through the same ffmpeg path and with the same `LIBRARY_ROOT` jail (403 `outside_library`, 404 `not_found`) |
-Errors as JSON `{"error":"..."}` with proper status. CORS `*` on `/api/*`, or only the `ALLOWED_ORIGINS` list when that env is set (see below).
+Errors as JSON `{"error":"..."}` with proper status. CORS `*` on `/api/*`, `/hls/*`, `/markers/*`, `/thumb/*`, `/stream/*` and `/static/liveplay/*` (the routes a host on another origin calls), or only the `ALLOWED_ORIGINS` list when that env is set (see below).
 
 ## Front — `web/`
-Single page, no build step, no framework. hls.js from `https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js`.
+Single page, no framework. The page itself has no build step; the **player** is a package
+(`packages/player-ui`, `@ravileal/liveplay-player`) and `web/app.js` is an ES module that imports its built
+bundle from `/static/liveplay/player-ui.js` and mounts it into `#player-host`. hls.js is bundled inside that
+artifact — never a CDN, and `web/` no longer carries an `hls.min.js`.
 - magnet input + “Adicionar” (POST /api/torrents), Enter also submits, error shown inline.
 - torrent cards: name, progress %, ↓/↑ speed, peers, ETA, Pausar/Retomar, Remover; poll `/api/torrents` every 1.5 s.
 - **Remover** (`btn small danger`) confirms with the torrent name, sends `DELETE /api/torrents/{hash}` (URL-encoded),
@@ -229,15 +241,57 @@ Single page, no build step, no framework. hls.js from `https://cdn.jsdelivr.net/
   Non-video rows keep the `não reproduzível` tag and have no button.
 - a `span.tag` reading `sequencial` appears in the card meta while `sequentialDownload` is true
   (`title="peças baixadas em ordem, do começo para o fim"`), hidden otherwise.
-- player panel: `<video controls autoplay playsinline>` (not muted); mode toggle **HLS** (default) / **Direto**;
-  retry button; `play()` is called after `loadSource`/`src` and on `MANIFEST_PARSED` (rejection ignored);
-  on HLS error `NETWORK`/404 keep retrying every 2 s; hls.js is created with `startPosition: 0` so playback
-  always begins at 0 even when the event playlist is already long, and a retry after a fatal error resumes at
-  the position the viewer had (a subtitle rendition failure is never fatal and never rebuilds the player);
-  while the picture is not advancing a centred overlay reads `Aguardando dados… 12,3% · 26 peers` (see
-  “Waiting for data” below).
+- **o player é da lib, não da página**: `web/app.js` chama `mount(host, { baseUrl: location.origin, token,
+  target, title, autoplay, translate, onClose, onReport })` e guarda o handle; fechar é `player.destroy()`.
+  O teclado da página (`keydown` em `document`, com o player montado) chama `player.handleKey(evt.key)` e só
+  deixa a tecla seguir quando ele devolve `false` — é o mesmo contrato que um host de TV usa (ver
+  “Pacote do player” abaixo).
 - buffer map: 200 cells from `/api/torrents/{hash}/pieces`, refreshed every 2 s, green = downloaded.
 - PT-BR labels, dark UI, readable on mobile.
+
+## Pacote do player — `@ravileal/liveplay-player`
+
+A UI do player é um pacote ESM em `packages/player-ui/` e a página do POC é só mais um host: uma fonte de
+código, sem cópia entre página e pacote. O que muda para quem integra é onde a UI monta e quem manda nas
+teclas — o HTTP abaixo não muda (`CONTRACT` continua `1`).
+
+```js
+const p = mount(containerEl, {
+  baseUrl: 'http://host:8498',      // origem do liveplayer server
+  token: '…',                        // token das rotas protegidas (vai em ?token= e X-Player-Token)
+  target: { kind: 'torrent', hash, index } | { kind: 'local', ref },
+  autoplay: true,
+  translate: false,
+  onClose: () => {},                 // X e Esc; sem callback o botão não existe
+  onReport: ({ position, duration }) => {},
+});
+p.handleKey('ArrowDown');            // true = consumido
+p.destroy();
+```
+
+- **Mapa de teclas de `handleKey`**: `Space`/`Enter`/`k` play-pause, `ArrowLeft`/`ArrowRight` ±10 s (com OSD),
+  `ArrowUp`/`ArrowDown` volume ±10 %, `m` mudo, `f` tela cheia, `s` alterna a legenda (original ↔ pt-BR quando
+  o par existe, senão cicla as faixas), `Escape`/voltar fecha o menu aberto e, sem menu, chama `onClose`.
+  `Tab`, `F5` e o resto devolvem `false`.
+- **Sem efeito global**: nenhum patch de `window.fetch` (as chamadas saem de um `api()` interno que aplica
+  `baseUrl` + `token`), nenhuma leitura de `location`/`history` (o alvo é `target`, o fechamento é `onClose`),
+  nenhum listener em `window`; o único `keydown` próprio está no elemento raiz do player. `destroy()` remove a
+  árvore, os listeners e os timers.
+- **CSS escopado**: tudo sob `.lp-root` (wrapper criado pelo `mount()`), sem `body.*`, `* { }` ou `:root`;
+  cores em custom property com fallback (`var(--accent, #4ea1ff)`), então o tema do host vale.
+- **Build**: `npm run build` no pacote (esbuild devDependency; o gate aceita um esbuild no PATH para rodar
+  offline) gera `dist/player-ui.js` (ESM, com hls.js 1.7.4 empacotado) e `dist/player-ui.css`. `scripts/gate.sh`
+  roda esse build antes do pytest.
+- **TV e desktop usam a mesma UI**: o que muda é quem roteia as teclas (o host) e o player ser uma rota de
+  tela cheia (`position: fixed; inset: 0`), não um modal — tecla de controle não atravessa fronteira de iframe,
+  e por isso a lib monta na mesma árvore.
+- **Não portado nesta etapa**: o modal de configurações de legenda (`web/settings.js`/`settings.css`, presets e
+  estilos persistidos), a faixa de capítulos com prévia (o "seek strip" do Plex), as pills de pular
+  abertura/próximo episódio e o mapa de peças pontilhado do player. O resto do chrome veio: HLS com seek,
+  miniatura da prévia (`/thumb/…`), menu de legenda com todas as renditions do servidor + `Desligada`
+  (`Português (auto)` quando `translate`), camada de legenda própria, overlay `Aguardando dados…` com anel,
+  OSD com fade, auto-hide da HUD e retomada por episódio (`storagePrefix` da página = `tp.`, as mesmas chaves
+  que os cartões leem).
 
 ## Subtitles
 
@@ -406,7 +460,7 @@ the embedder's job — the tracker modal has its own close.
 with `location.href`, so the remote's back key must not behave like "close": behind the player there is
 no liveplay list, only the blank page nobody asked for. The rule lives in `web/backnav.js` (pure
 `decide()` + `run()`, no DOM) and is executed by `web/app.js` as `window.LPBack.fromKey()`, which
-`web/player-ui.js` calls first in its `461`/`Escape` branch:
+the player UI calls first in its `461`/`Escape` branch:
 
 | situação | o que o voltar faz |
 |---|---|
@@ -444,17 +498,17 @@ at zero with no message at all — indistinguishable from a frozen player.
   (clamped, rounded to 6 decimals) and the connected peer count. Only `index.m3u8` gets this body; segments keep
   `{"error":"segment not ready"}` and an unknown file index is still 404. A failing or absent RPC never changes
   the status code: the numbers fall back to `0.0` / `0`.
-- **UI** (`#pl-waiting` inside `.pl-stage`, `web/app.js`): the overlay shows when the picture is not advancing —
+- **UI** (`#pl-waiting` inside `.pl-stage`, `packages/player-ui/src/engine.js`): the overlay shows when the picture is not advancing —
   `paused == false`, not `ended`, and `video.currentTime` has not moved by more than 0.05 s for **4 s**
-  (`WAIT_MS` in `web/waiting.js`). `waiting`/`stalled` only trigger an immediate reading; the 1 s clock decides.
+  (`WAIT_MS` in `packages/player-ui/src/waiting.js`). `waiting`/`stalled` only trigger an immediate reading; the 1 s clock decides.
   It disappears on the first `playing`/progress, on a seek, on pause, on `ended` and on close. Text comes from
-  `waitingLabel({percentDone, peers, status})` in `web/waiting.js` (pure, no DOM): one decimal with a pt-BR comma
+  `waitingLabel({percentDone, peers, status})` in `packages/player-ui/src/waiting.js` (pure, no DOM): one decimal with a pt-BR comma
   (`Aguardando dados… 0,0%`, `Aguardando dados… 99,4% · 3 peers`, `· 1 peer` in the singular) and
   `Download parado` when the torrent status is 0. No `alert`, no extra polling: the numbers are read from the
   `state.torrents` snapshot the page already gets every 1.5 s from `/api/torrents`; a torrent missing from that
   snapshot yields the label without a percentage. #player-hint stays reserved for fatal playback errors.
 
-Tests, both offline: `node test/test_waiting.mjs` covers the label (0%, almost done with peers, stopped, absent
+Tests, both offline: `node test/test_waiting.mjs` covers the label (now imported from the package) (0%, almost done with peers, stopped, absent
 state, clamping, the 4 s constant); `pytest test/test_waiting_503.py` drives `Handler._hls` with a stub engine and
 a stub Transmission (no socket, no daemon) and pins the 503 body, `Content-Type`, `Retry-After`, the flaky-RPC
 fallback, and that a missing segment still answers the old body.

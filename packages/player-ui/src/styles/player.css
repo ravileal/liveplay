@@ -1,8 +1,10 @@
+/* Scoped copy of web/player.css — see scripts/scope-css.mjs. */
+
 /* Fullscreen player skin — TV first, Plex-like. Layered on top of style.css. */
 
 /* The overlay covers the viewport and nothing behind it may peek through:
    fixed + inset 0, with dvh so mobile browser chrome cannot clip it. */
-.pl {
+.lp-root .pl {
   position: fixed;
   top: 0;
   right: 0;
@@ -22,20 +24,14 @@
 }
 
 /* The page behind the player must not scroll while it is open. */
-body.pl-open {
-  overflow: hidden;
-  overscroll-behavior: none;
-}
-
-.pl-stage {
+.lp-root .pl-stage {
   position: relative;
   width: 100%;
   height: 100%;
   overflow: hidden;
   background: #000;
 }
-
-.pl-stage video {
+.lp-root .pl-stage video {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -46,7 +42,7 @@ body.pl-open {
 
 /* style.css still carries the old inline-video box (max-height, border and
    rounded corners); override it here, where it loads later. */
-#video {
+.lp-root #video {
   max-height: none;
   border: 0;
   border-radius: 0;
@@ -55,7 +51,7 @@ body.pl-open {
 /* ------------------------------------------------------------- subtitles */
 
 /* Native cue rendering: white text outlined by a soft shadow, no black box. */
-video::cue {
+.lp-root video::cue {
   color: #fff;
   background-color: transparent;
   font-family: inherit;
@@ -73,11 +69,10 @@ video::cue {
 
 /* WebKit paints its own plate behind cue text; clear it as well. Kept as
    separate rules so an unknown pseudo-element only drops its own rule. */
-video::-webkit-media-text-track-container {
+.lp-root video::-webkit-media-text-track-container {
   background-color: transparent !important;
 }
-
-video::-webkit-media-text-track-display {
+.lp-root video::-webkit-media-text-track-display {
   background-color: transparent !important;
 }
 
@@ -86,13 +81,12 @@ video::-webkit-media-text-track-display {
    edge, right on top of our control bar, so lift the whole track container by
    9% of the video height. A percentage resolves against the video box (not
    the text box), so it scales with the picture at any resolution. */
-video::-webkit-media-text-track-container {
+.lp-root video::-webkit-media-text-track-container {
   transform: translateY(-9%);
 }
 
 /* ------------------------------------------------------------------ scrims */
-
-.pl-scrim {
+.lp-root .pl-scrim {
   position: absolute;
   left: 0;
   right: 0;
@@ -100,22 +94,19 @@ video::-webkit-media-text-track-container {
   opacity: 1;
   transition: opacity 220ms ease;
 }
-
-.pl-scrim-top {
+.lp-root .pl-scrim-top {
   top: 0;
   height: 34%;
   background: linear-gradient(to bottom, rgba(0, 0, 0, 0.82), rgba(0, 0, 0, 0));
 }
-
-.pl-scrim-bottom {
+.lp-root .pl-scrim-bottom {
   bottom: 0;
   height: 46%;
   background: linear-gradient(to top, rgba(0, 0, 0, 0.9), rgba(0, 0, 0, 0));
 }
 
 /* ------------------------------------------------------------------- top bar */
-
-.pl-top {
+.lp-root .pl-top {
   position: absolute;
   top: 0;
   left: 0;
@@ -133,8 +124,7 @@ video::-webkit-media-text-track-container {
   opacity: 1;
   transition: opacity 220ms ease, transform 220ms ease;
 }
-
-.pl-title {
+.lp-root .pl-title {
   margin: 0;
   min-width: 0;
   flex: 1;
@@ -149,8 +139,7 @@ video::-webkit-media-text-track-container {
 }
 
 /* --------------------------------------------------------------- round buttons */
-
-.pl-icon {
+.lp-root .pl-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -165,8 +154,7 @@ video::-webkit-media-text-track-container {
   cursor: pointer;
   transition: background 140ms ease, transform 140ms ease, filter 140ms ease;
 }
-
-.pl-icon svg {
+.lp-root .pl-icon svg {
   width: 26px;
   height: 26px;
   fill: none;
@@ -182,24 +170,21 @@ video::-webkit-media-text-track-container {
    match :focus-visible on the TV engine, so both states carry the treatment —
    the background triples (.10 -> .3), the glyph brightens and the circle
    grows 8 %: three cues a compressed stream cannot swallow. */
-.pl-icon:hover,
-.pl-icon:focus,
-.pl-icon:focus-visible {
+.lp-root .pl-icon:hover,
+.lp-root .pl-icon:focus,
+.lp-root .pl-icon:focus-visible {
   background: rgba(255, 255, 255, 0.3);
   filter: brightness(1.2);
   transform: scale(1.08);
   outline: none;
 }
-
-.pl-close svg { width: 22px; height: 22px; }
-
-.pl-play .pl-ico-pause { display: none; }
-.pl.is-playing .pl-play .pl-ico-play { display: none; }
-.pl.is-playing .pl-play .pl-ico-pause { display: block; }
+.lp-root .pl-close svg { width: 22px; height: 22px; }
+.lp-root .pl-play .pl-ico-pause { display: none; }
+.lp-root .pl.is-playing .pl-play .pl-ico-play { display: none; }
+.lp-root .pl.is-playing .pl-play .pl-ico-pause { display: block; }
 
 /* ------------------------------------------------------------ center play glyph */
-
-.pl-center {
+.lp-root .pl-center {
   position: absolute;
   inset: 0;
   display: flex;
@@ -207,8 +192,7 @@ video::-webkit-media-text-track-container {
   justify-content: center;
   pointer-events: none;
 }
-
-.pl-big-play {
+.lp-root .pl-big-play {
   width: 116px;
   height: 116px;
   border: 0;
@@ -229,30 +213,28 @@ video::-webkit-media-text-track-container {
 /* No offset margin here: the svg box is already centred by flex, and the play
    path is drawn the way Material does it (mass centroid on the box centre),
    so an extra margin is what used to shove the glyph to the right. */
-.pl-big-play svg { width: 52px; height: 52px; }
-
-.pl-big-play:hover,
-.pl-big-play:focus,
-.pl-big-play:focus-visible {
+.lp-root .pl-big-play svg { width: 52px; height: 52px; }
+.lp-root .pl-big-play:hover,
+.lp-root .pl-big-play:focus,
+.lp-root .pl-big-play:focus-visible {
   background: rgba(46, 52, 60, 0.92);
   filter: brightness(1.12);
   transform: scale(1.04);
   outline: none;
 }
-
-.pl.is-playing .pl-big-play { opacity: 0; pointer-events: none; }
+.lp-root .pl.is-playing .pl-big-play { opacity: 0; pointer-events: none; }
 
 /* Idle wins over the paused rule above: hiding the chrome takes the centre
    glyph with it even while the film is paused (a clean picture is the whole
    point of the tap that hid it). It comes back the moment the chrome does,
    because is-idle is the only thing that set it. */
+
 /* Hidden with the rest of the chrome only while the film is running: paused,
    the centre button stays on screen so the picture never looks dead. It stays
    untouchable either way while the chrome is hidden - a finger on the picture
    is a play/pause for the tap machine to judge, not a button of the HUD. */
-.pl.is-playing .pl-stage.is-idle .pl-big-play { opacity: 0; }
-
-.pl-stage.is-idle .pl-big-play { pointer-events: none; }
+.lp-root .pl.is-playing .pl-stage.is-idle .pl-big-play { opacity: 0; }
+.lp-root .pl-stage.is-idle .pl-big-play { pointer-events: none; }
 
 /* ---------------------------------------------------------- gesture toast */
 
@@ -260,7 +242,7 @@ video::-webkit-media-text-track-container {
    the picture, above the scrims and never in the way of the next tap. It is a
    status line (role="status" in the markup), so the fade is decoration only —
    the text is already in the accessibility tree. */
-.pl-toast {
+.lp-root .pl-toast {
   position: absolute;
   left: 22%;
   top: 50%;
@@ -283,21 +265,19 @@ video::-webkit-media-text-track-container {
   transform: translate(-14px, -50%) scale(0.94);
   transition: opacity 160ms ease, transform 160ms ease;
 }
-
-.pl-toast.is-on {
+.lp-root .pl-toast.is-on {
   opacity: 1;
   transform: translate(0, -50%) scale(1);
 }
 
 /* Retroceder fica a' esquerda, avancar a' direita: o aviso nasce do lado do
    gesto, como no player de TV, em vez de aparecer no meio do quadro. */
-.pl-toast.is-right {
+.lp-root .pl-toast.is-right {
   left: auto;
   right: 22%;
   transform: translate(14px, -50%) scale(0.94);
 }
-
-.pl-toast.is-right.is-on {
+.lp-root .pl-toast.is-right.is-on {
   transform: translate(0, -50%) scale(1);
 }
 
@@ -307,7 +287,7 @@ video::-webkit-media-text-track-container {
    download está trabalhando e quanto já veio (texto montado por waiting.js).
    Mora acima dos scrims e abaixo do toast de gesto, no centro do quadro — o
    mesmo lugar do glyph de play, que sai de cena enquanto ele está na tela. */
-.pl-waiting {
+.lp-root .pl-waiting {
   position: absolute;
   left: 50%;
   top: 50%;
@@ -330,15 +310,13 @@ video::-webkit-media-text-track-container {
   white-space: nowrap;
   pointer-events: none;
 }
-
-.pl-waiting[hidden] { display: none; }
+.lp-root .pl-waiting[hidden] { display: none; }
 
 /* Os dois dividem o centro do quadro: um em cima do outro só parecia bug. */
-.pl.is-waiting .pl-big-play { opacity: 0; pointer-events: none; }
+.lp-root .pl.is-waiting .pl-big-play { opacity: 0; pointer-events: none; }
 
 /* ---------------------------------------------------------------- bottom bar */
-
-.pl-bottom {
+.lp-root .pl-bottom {
   position: absolute;
   left: 0;
   right: 0;
@@ -356,21 +334,20 @@ video::-webkit-media-text-track-container {
 }
 
 /* idle: controls fade out while the video plays */
-.pl-stage.is-idle .pl-top { opacity: 0; transform: translateY(-8px); }
-.pl-stage.is-idle .pl-bottom { opacity: 0; transform: translateY(8px); }
+.lp-root .pl-stage.is-idle .pl-top { opacity: 0; transform: translateY(-8px); }
+.lp-root .pl-stage.is-idle .pl-bottom { opacity: 0; transform: translateY(8px); }
 
 /* Com o menu de legendas aberto a barra inteira sobe de camada: o menu é filho
    dela, e as pills (.seek-pills, z-index 6) moram em outro contexto — sem isto
    elas pintariam por cima da lista. */
-.pl.is-menu-open .pl-bottom { z-index: 30; }
-.pl-stage.is-idle .pl-scrim { opacity: 0; }
-.pl-stage.is-idle { cursor: none; opacity: 1; }
-.pl-stage.is-idle .pl-top,
-.pl-stage.is-idle .pl-bottom { pointer-events: none; }
+.lp-root .pl.is-menu-open .pl-bottom { z-index: 30; }
+.lp-root .pl-stage.is-idle .pl-scrim { opacity: 0; }
+.lp-root .pl-stage.is-idle { cursor: none; opacity: 1; }
+.lp-root .pl-stage.is-idle .pl-top,
+.lp-root .pl-stage.is-idle .pl-bottom { pointer-events: none; }
 
 /* ---------------------------------------------------------------- seek slider */
-
-.pl-seek {
+.lp-root .pl-seek {
   --pl-seek-h: 6px;
   display: flex;
   flex-direction: column;
@@ -379,17 +356,15 @@ video::-webkit-media-text-track-container {
   cursor: pointer;
   padding: 6px 0;
 }
-
-.pl-seek-track {
+.lp-root .pl-seek-track {
   position: relative;
   height: var(--pl-seek-h);
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.24);
   transition: height 140ms ease, filter 140ms ease;
 }
-
-.pl-seek-buffer,
-.pl-seek-played {
+.lp-root .pl-seek-buffer,
+.lp-root .pl-seek-played {
   position: absolute;
   left: 0;
   top: 0;
@@ -397,11 +372,9 @@ video::-webkit-media-text-track-container {
   border-radius: 999px;
   width: 0;
 }
-
-.pl-seek-buffer { background: rgba(255, 255, 255, 0.34); }
-.pl-seek-played { background: var(--accent, #4ea1ff); }
-
-.pl-seek-thumb {
+.lp-root .pl-seek-buffer { background: rgba(255, 255, 255, 0.34); }
+.lp-root .pl-seek-played { background: var(--accent, #4ea1ff); }
+.lp-root .pl-seek-thumb {
   position: absolute;
   top: 50%;
   left: 0;
@@ -414,30 +387,28 @@ video::-webkit-media-text-track-container {
   transform: translateY(-50%) scale(0.85);
   transition: transform 140ms ease;
 }
-
-.pl-seek:hover .pl-seek-track,
-.pl-seek:focus .pl-seek-track,
-.pl-seek:focus-visible .pl-seek-track { height: calc(var(--pl-seek-h) + 4px); }
-
-.pl-seek:hover .pl-seek-thumb,
-.pl-seek:focus .pl-seek-thumb,
-.pl-seek:focus-visible .pl-seek-thumb { transform: translateY(-50%) scale(1); }
+.lp-root .pl-seek:hover .pl-seek-track,
+.lp-root .pl-seek:focus .pl-seek-track,
+.lp-root .pl-seek:focus-visible .pl-seek-track { height: calc(var(--pl-seek-h) + 4px); }
+.lp-root .pl-seek:hover .pl-seek-thumb,
+.lp-root .pl-seek:focus .pl-seek-thumb,
+.lp-root .pl-seek:focus-visible .pl-seek-thumb { transform: translateY(-50%) scale(1); }
 
 /* Keyboard / D-pad: the bar brightens instead of growing a ring. */
-.pl-seek:focus .pl-seek-track,
-.pl-seek:focus-visible .pl-seek-track { filter: brightness(1.3); }
+.lp-root .pl-seek:focus .pl-seek-track,
+.lp-root .pl-seek:focus-visible .pl-seek-track { filter: brightness(1.3); }
 
 /* No real hover (touch, most TV browsers): a tap leaves a sticky :hover that
    would keep the 10 px track and shift the whole bottom row, so the drawn bar
    returns to its resting height. Kept here, before the phone layout, so a
    narrower screen keeps its own --pl-seek-h. */
 @media (hover: none) {
-  .pl-seek:hover .pl-seek-track,
-  .pl-seek:focus .pl-seek-track { height: var(--pl-seek-h); }
-  .pl-seek:hover .pl-seek-thumb { transform: translateY(-50%) scale(0.85); }
-}
+.lp-root .pl-seek:hover .pl-seek-track,
+.lp-root .pl-seek:focus .pl-seek-track { height: var(--pl-seek-h); }
+.lp-root .pl-seek:hover .pl-seek-thumb { transform: translateY(-50%) scale(0.85); }
 
-.pl-times {
+}
+.lp-root .pl-times {
   display: flex;
   justify-content: space-between;
   font-size: 14px;
@@ -446,28 +417,25 @@ video::-webkit-media-text-track-container {
 }
 
 /* ------------------------------------------------------------------ controls */
-
-.pl-controls {
+.lp-root .pl-controls {
   display: flex;
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
 }
-
-.pl-spacer { flex: 1 1 auto; }
+.lp-root .pl-spacer { flex: 1 1 auto; }
 
 /* Hidden must win over the flex rule below: the control only exists while the
    stream actually carries subtitle tracks. */
-.pl-subs[hidden] { display: none; }
-
-.pl-subs {
+.lp-root .pl-subs[hidden] { display: none; }
+.lp-root .pl-subs {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
 /* Visually hidden, still announced: the selected track name lives here. */
-.pl-sr-only {
+.lp-root .pl-sr-only {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -484,7 +452,7 @@ video::-webkit-media-text-track-container {
 
 /* The native control stays in the DOM (app.js reads its options and listens
    for 'change') but is never seen: the custom menu is the visible widget. */
-.pl .subs-select {
+.lp-root .pl .subs-select {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -498,31 +466,26 @@ video::-webkit-media-text-track-container {
   white-space: nowrap;
   pointer-events: none;
 }
-
-.pl-menu-wrap {
+.lp-root .pl-menu-wrap {
   position: relative;
 }
 
 /* The control is an icon button shaped like the transport buttons (.pl-icon
    supplies size, circle and hover); only the on/off state lives here. */
-.pl-subs-btn { position: relative; }
+.lp-root .pl-subs-btn { position: relative; }
 
 /* Legendas desligadas: the glyph sits back at half strength. A selected track
    brings it to full white and lights the caption lines in the accent colour. */
-.pl-ico-subs {
+.lp-root .pl-ico-subs {
   opacity: 0.5;
   transition: opacity 140ms ease;
 }
-
-.pl-subs.is-on .pl-ico-subs { opacity: 1; }
-
-.pl-subs.is-on .pl-subs-line { stroke: var(--accent, #4ea1ff); }
-
-.pl-subs.is-open .pl-subs-btn {
+.lp-root .pl-subs.is-on .pl-ico-subs { opacity: 1; }
+.lp-root .pl-subs.is-on .pl-subs-line { stroke: var(--accent, #4ea1ff); }
+.lp-root .pl-subs.is-open .pl-subs-btn {
   background: rgba(255, 255, 255, 0.22);
 }
-
-.pl-menu {
+.lp-root .pl-menu {
   position: absolute;
   right: 0;
   bottom: calc(100% + 10px);
@@ -538,15 +501,13 @@ video::-webkit-media-text-track-container {
   border-radius: 12px;
   background: #101214;
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.7);
-  animation: pl-menu-in 140ms ease;
+  animation: lp-pl-menu-in 140ms ease;
 }
-
-@keyframes pl-menu-in {
+@keyframes lp-pl-menu-in {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
 }
-
-.pl-menu-item {
+.lp-root .pl-menu-item {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -558,24 +519,19 @@ video::-webkit-media-text-track-container {
   cursor: pointer;
   outline: none;
 }
-
-.pl-menu-item:hover { background: rgba(255, 255, 255, 0.08); }
-
-.pl-menu-item.is-focus,
-.pl-menu-item:focus-visible {
+.lp-root .pl-menu-item:hover { background: rgba(255, 255, 255, 0.08); }
+.lp-root .pl-menu-item.is-focus,
+.lp-root .pl-menu-item:focus-visible {
   background: rgba(255, 255, 255, 0.92);
   color: #101214;
 }
-
-.pl-menu-item.is-selected .pl-menu-text::before {
+.lp-root .pl-menu-item.is-selected .pl-menu-text::before {
   content: "✓";
   margin-right: 8px;
   color: var(--accent, #4ea1ff);
 }
-
-.pl-menu-item.is-focus.is-selected .pl-menu-text::before { color: #101214; }
-
-.pl-menu-text {
+.lp-root .pl-menu-item.is-focus.is-selected .pl-menu-text::before { color: #101214; }
+.lp-root .pl-menu-text {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -583,8 +539,7 @@ video::-webkit-media-text-track-container {
 }
 
 /* --------------------------------------------------------------------- hints */
-
-.pl-hint {
+.lp-root .pl-hint {
   margin: 0;
   padding: 10px 16px;
   align-self: flex-start;
@@ -593,10 +548,8 @@ video::-webkit-media-text-track-container {
   color: rgba(255, 255, 255, 0.92);
   font-size: 15px;
 }
-
-.pl-actions { display: flex; gap: 10px; }
-
-.pl-actions .btn.small {
+.lp-root .pl-actions { display: flex; gap: 10px; }
+.lp-root .pl-actions .btn.small {
   background: rgba(255, 255, 255, 0.14);
   color: #fff;
   border: 1px solid rgba(255, 255, 255, 0.2);
@@ -607,62 +560,58 @@ video::-webkit-media-text-track-container {
    in the layout with .is-out until the opacity transition ends, then `hidden`
    is set. The arc, the track and the percentage leave together, so a torrent
    that hits 100% stops drawing attention without a pop or a double flash. */
-
-#seek-ring {
+.lp-root #seek-ring {
   opacity: 1;
   transition: opacity 220ms ease;
 }
-
-#seek-ring.is-out,
-#seek-ring.is-out .seek-ring-track,
-#seek-ring.is-out .seek-ring-arc,
-#seek-ring.is-out .seek-ring-label {
+.lp-root #seek-ring.is-out,
+.lp-root #seek-ring.is-out .seek-ring-track,
+.lp-root #seek-ring.is-out .seek-ring-arc,
+.lp-root #seek-ring.is-out .seek-ring-label {
   opacity: 0;
 }
 
 /* ------------------------------------------------------------------ small screens */
-
 @media (max-width: 760px) {
-  .pl-top { padding: 14px 18px; }
-  .pl-title { font-size: 17px; }
-  .pl-bottom { padding: 0 18px 18px; gap: 10px; }
-  .pl-icon { width: 44px; height: 44px; }
-  .pl-icon svg { width: 22px; height: 22px; }
-  .pl-big-play { width: 84px; height: 84px; }
-  .pl-big-play svg { width: 38px; height: 38px; }
-  .pl-menu { min-width: 180px; }
-  video::cue { font-size: 6vh; }
+.lp-root .pl-top { padding: 14px 18px; }
+.lp-root .pl-title { font-size: 17px; }
+.lp-root .pl-bottom { padding: 0 18px 18px; gap: 10px; }
+.lp-root .pl-icon { width: 44px; height: 44px; }
+.lp-root .pl-icon svg { width: 22px; height: 22px; }
+.lp-root .pl-big-play { width: 84px; height: 84px; }
+.lp-root .pl-big-play svg { width: 38px; height: 38px; }
+.lp-root .pl-menu { min-width: 180px; }
+.lp-root video::cue { font-size: 6vh; }
+
 }
 
 /* ------------------------------------------------------------ reduced motion */
-
 @media (prefers-reduced-motion: reduce) {
-  .pl-top,
-  .pl-bottom,
-  .pl-scrim,
-  .pl-icon,
-  .pl-big-play,
-  .pl-seek-track,
-  .pl-seek-thumb,
-  .pl-ico-subs,
-  #seek-ring,
-  .pl-vol-pop,
-  .pl-toast,
-  .pl-vol-tip,
-  .pl-menu {
+.lp-root .pl-top,
+.lp-root .pl-bottom,
+.lp-root .pl-scrim,
+.lp-root .pl-icon,
+.lp-root .pl-big-play,
+.lp-root .pl-seek-track,
+.lp-root .pl-seek-thumb,
+.lp-root .pl-ico-subs,
+.lp-root #seek-ring,
+.lp-root .pl-vol-pop,
+.lp-root .pl-toast,
+.lp-root .pl-vol-tip,
+.lp-root .pl-menu {
     transition: none !important;
     animation: none !important;
   }
+.lp-root .pl-stage.is-idle .pl-top,
+.lp-root .pl-stage.is-idle .pl-bottom { transform: none; }
+.lp-root .pl-icon:hover,
+.lp-root .pl-icon:focus,
+.lp-root .pl-icon:focus-visible,
+.lp-root .pl-big-play:hover,
+.lp-root .pl-big-play:focus,
+.lp-root .pl-big-play:focus-visible { transform: none; }
 
-  .pl-stage.is-idle .pl-top,
-  .pl-stage.is-idle .pl-bottom { transform: none; }
-
-  .pl-icon:hover,
-  .pl-icon:focus,
-  .pl-icon:focus-visible,
-  .pl-big-play:hover,
-  .pl-big-play:focus,
-  .pl-big-play:focus-visible { transform: none; }
 }
 
 /* ==========================================================================
@@ -681,26 +630,24 @@ video::-webkit-media-text-track-container {
    wildcard; the subtree is scoped to #player so the page behind keeps its own
    defaults. Text fields keep their own behaviour — a magnet link the user
    pastes somewhere must stay selectable. */
-#player,
-#player *,
-#player *::before,
-#player *::after {
+.lp-root #player,
+.lp-root #player *,
+.lp-root #player *::before,
+.lp-root #player *::after {
   -webkit-tap-highlight-color: transparent;
 }
-
-#player,
-#player * {
+.lp-root #player,
+.lp-root #player * {
   -webkit-touch-callout: none;
   -webkit-user-select: none;
   -moz-user-select: none;
   -ms-user-select: none;
   user-select: none;
 }
-
-#player input,
-#player textarea,
-#player [contenteditable],
-#player [contenteditable] * {
+.lp-root #player input,
+.lp-root #player textarea,
+.lp-root #player [contenteditable],
+.lp-root #player [contenteditable] * {
   -webkit-user-select: text;
   -moz-user-select: text;
   -ms-user-select: text;
@@ -714,42 +661,41 @@ video::-webkit-media-text-track-container {
    the menu rows above — never a ring. The rule is broad on purpose: it also
    covers the ones that come from style.css (.btn:focus-visible would otherwise
    put a 2 px accent outline on the retry button). */
-#player :focus,
-#player :focus-visible,
-#player *:focus,
-#player *:focus-visible {
+.lp-root #player :focus,
+.lp-root #player :focus-visible,
+.lp-root #player *:focus,
+.lp-root #player *:focus-visible {
   outline: none;
 }
-
-#player button:focus:not(:focus-visible),
-#player a:focus:not(:focus-visible),
-#player [role="slider"]:focus:not(:focus-visible),
-#player .pl-menu-item,
-#player .pl-menu-item:focus:not(:focus-visible) {
+.lp-root #player button:focus:not(:focus-visible),
+.lp-root #player a:focus:not(:focus-visible),
+.lp-root #player [role="slider"]:focus:not(:focus-visible),
+.lp-root #player .pl-menu-item,
+.lp-root #player .pl-menu-item:focus:not(:focus-visible) {
   outline: none;
 }
 
 /* The retry button is a .btn from style.css: with its ring gone it gets the
    same translucent step as the transport buttons. */
-#player .btn:focus,
-#player .btn:focus-visible {
+.lp-root #player .btn:focus,
+.lp-root #player .btn:focus-visible {
   background: rgba(255, 255, 255, 0.24);
   outline: none;
 }
 
 /* Firefox draws its own inner ring on buttons, which ignores `outline`. */
-#player button::-moz-focus-inner {
+.lp-root #player button::-moz-focus-inner {
   border: 0;
 }
 
 /* `manipulation` drops the 300 ms double-tap wait and the double-tap zoom so a
    press reacts at once. It is not an inherited property, so every interactive
    node names it. */
-.pl button,
-.pl .pl-menu,
-.pl .pl-menu-item,
-.pl .pl-subs-btn,
-.pl video {
+.lp-root .pl button,
+.lp-root .pl .pl-menu,
+.lp-root .pl .pl-menu-item,
+.lp-root .pl .pl-subs-btn,
+.lp-root .pl video {
   touch-action: manipulation;
 }
 
@@ -757,39 +703,36 @@ video::-webkit-media-text-track-container {
    pointerdown/pointermove keep reaching the handlers in player-ui.js and the
    native range slider keeps following the finger. `pan-x` would hand a
    sideways drag to the compositor and stall the thumb. */
-.pl .pl-seek,
-.pl .pl-seek *,
-.pl .pl-vol-slider {
+.lp-root .pl .pl-seek,
+.lp-root .pl .pl-seek *,
+.lp-root .pl .pl-vol-slider {
   touch-action: none;
 }
 
 /* No ring on the slider either: the thumb grows a little and the track
    brightens, the same language the buttons speak. */
-.pl-vol-slider:focus,
-.pl-vol-slider:focus-visible {
+.lp-root .pl-vol-slider:focus,
+.lp-root .pl-vol-slider:focus-visible {
   outline: none;
 }
-
-.pl-vol-slider:focus::-webkit-slider-thumb,
-.pl-vol-slider:focus-visible::-webkit-slider-thumb { transform: scale(1.15); }
-
-.pl-vol-slider:focus::-moz-range-thumb,
-.pl-vol-slider:focus-visible::-moz-range-thumb { transform: scale(1.15); }
+.lp-root .pl-vol-slider:focus::-webkit-slider-thumb,
+.lp-root .pl-vol-slider:focus-visible::-webkit-slider-thumb { transform: scale(1.15); }
+.lp-root .pl-vol-slider:focus::-moz-range-thumb,
+.lp-root .pl-vol-slider:focus-visible::-moz-range-thumb { transform: scale(1.15); }
 
 /* --------------------------------------------------- volume + fullscreen */
 
 /* Mute button + slider. The button is the only thing standing in the row; the
    slider rides above it in a popover, so an appearing bar cannot move a single
    other control. The group stays a rigid flex item. */
-.pl-vol {
+.lp-root .pl-vol {
   position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
   flex: 0 0 auto;
 }
-
-.pl-vol-btn { flex: 0 0 auto; }
+.lp-root .pl-vol-btn { flex: 0 0 auto; }
 
 /* The bar floats over the row (absolute, above the group) instead of taking
    width from it: nothing in .pl-controls reflows when it opens or closes.
@@ -801,7 +744,7 @@ video::-webkit-media-text-track-container {
    hover and focus-within are fenced inside a fine-pointer media query, so a
    phone can never leave the sticky :hover / :focus-within a tap produces and
    keep the bar on screen for the rest of the film. */
-.pl-vol-pop {
+.lp-root .pl-vol-pop {
   position: absolute;
   /* À direita do botão, centrado na altura dele: o slider cresce para o lado
      onde há espaço, em vez de subir por cima da barra. */
@@ -827,7 +770,7 @@ video::-webkit-media-text-track-container {
 }
 
 /* The only path every device has: the class the JS sets for 3 s. */
-.pl-vol.is-visible .pl-vol-pop {
+.lp-root .pl-vol.is-visible .pl-vol-pop {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
@@ -841,8 +784,8 @@ video::-webkit-media-text-track-container {
 /* A real cursor only. `pointer: fine` also keeps a touchscreen laptop's sticky
    tap-hover out when its primary pointer is still a mouse. */
 @media (hover: hover) and (pointer: fine) {
-  .pl-vol:hover .pl-vol-pop,
-  .pl-vol:focus-within .pl-vol-pop {
+.lp-root .pl-vol:hover .pl-vol-pop,
+.lp-root .pl-vol:focus-within .pl-vol-pop {
     opacity: 1;
     visibility: visible;
     pointer-events: auto;
@@ -852,22 +795,23 @@ video::-webkit-media-text-track-container {
       transform 140ms ease,
       visibility 0s;
   }
+
 }
 
 /* The TV has no pointer at all: the mute button is the volume control there,
    and a magic remote's cursor can still fire :hover, so the popover is removed
    outright once player-ui.js marks the root (search ?tv=1 or a webOS UA). */
-#player.is-tv .pl-vol-pop { display: none; }
+.lp-root #player.is-tv .pl-vol-pop { display: none; }
 
 /* Inside the popover the track can afford to be longer than the 90 px a
    permanent row item could: there is nothing beside it to crowd. */
-.pl-vol-pop .pl-vol-slider { width: 132px; }
+.lp-root .pl-vol-pop .pl-vol-slider { width: 132px; }
 
 /* The percentage bubble over the thumb. It lives inside the popover, so the
    bar's own show/hide carries it, and player-ui.js places it in the popover's
    coordinates (clamped to the viewport) while the thumb moves. Never a
    target: pointer-events stay off it. */
-.pl-vol-tip {
+.lp-root .pl-vol-tip {
   position: absolute;
   left: 0;
   bottom: calc(100% + 8px);
@@ -888,8 +832,7 @@ video::-webkit-media-text-track-container {
   opacity: 0;
   transition: opacity 120ms ease;
 }
-
-.pl-vol-tip.is-on { opacity: 1; }
+.lp-root .pl-vol-tip.is-on { opacity: 1; }
 
 /* A range input pared down to a 4 px track with a 14 px round thumb. The box
    is 28 px tall: the 12 px of dead space above and below the track still takes
@@ -899,7 +842,7 @@ video::-webkit-media-text-track-container {
    (one line in player-ui.js: style.setProperty('--vol', pct + '%')) lights the
    accent fill too; without it the track stays neutral rather than lying about
    the current level. Firefox needs neither: ::-moz-range-progress fills. */
-.pl-vol-slider {
+.lp-root .pl-vol-slider {
   -webkit-appearance: none;
   appearance: none;
   display: block;
@@ -914,8 +857,7 @@ video::-webkit-media-text-track-container {
   cursor: pointer;
   accent-color: var(--accent, #4ea1ff);
 }
-
-.pl-vol-slider::-webkit-slider-runnable-track {
+.lp-root .pl-vol-slider::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 999px;
   background-color: rgba(255, 255, 255, 0.24);
@@ -925,7 +867,7 @@ video::-webkit-media-text-track-container {
 }
 
 /* (4 - 14) / 2: centres the dot on the track in WebKit. */
-.pl-vol-slider::-webkit-slider-thumb {
+.lp-root .pl-vol-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
   width: 14px;
@@ -937,25 +879,21 @@ video::-webkit-media-text-track-container {
   box-shadow: 0 1px 6px rgba(0, 0, 0, 0.55);
   transition: transform 120ms ease;
 }
-
-.pl-vol-slider:hover::-webkit-slider-thumb { transform: scale(1.1); }
-
-.pl-vol-slider:active::-webkit-slider-thumb { transform: scale(1.25); }
+.lp-root .pl-vol-slider:hover::-webkit-slider-thumb { transform: scale(1.1); }
+.lp-root .pl-vol-slider:active::-webkit-slider-thumb { transform: scale(1.25); }
 
 /* Firefox paints the filled part itself, so no custom property is needed. */
-.pl-vol-slider::-moz-range-track {
+.lp-root .pl-vol-slider::-moz-range-track {
   height: 4px;
   border-radius: 999px;
   background-color: rgba(255, 255, 255, 0.24);
 }
-
-.pl-vol-slider::-moz-range-progress {
+.lp-root .pl-vol-slider::-moz-range-progress {
   height: 4px;
   border-radius: 999px;
   background: var(--accent, #4ea1ff);
 }
-
-.pl-vol-slider::-moz-range-thumb {
+.lp-root .pl-vol-slider::-moz-range-thumb {
   width: 14px;
   height: 14px;
   border: 0;
@@ -964,13 +902,12 @@ video::-webkit-media-text-track-container {
   box-shadow: 0 1px 6px rgba(0, 0, 0, 0.55);
   transition: transform 120ms ease;
 }
-
-.pl-vol-slider:active::-moz-range-thumb { transform: scale(1.25); }
+.lp-root .pl-vol-slider:active::-moz-range-thumb { transform: scale(1.25); }
 
 /* Same circle as every other .pl-icon. :where() keeps this fallback at zero
    specificity, so when the markup carries both classes the shared .pl-icon
    rules (including their 44 px mobile size) always win. */
-:where(.pl-full) {
+.lp-root :where(.pl-full) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -985,8 +922,7 @@ video::-webkit-media-text-track-container {
   cursor: pointer;
   transition: background 140ms ease, transform 140ms ease, filter 140ms ease;
 }
-
-:where(.pl-full) svg {
+.lp-root :where(.pl-full) svg {
   width: 26px;
   height: 26px;
   fill: none;
@@ -997,9 +933,9 @@ video::-webkit-media-text-track-container {
 }
 
 /* Same selection as every .pl-icon, minus the ring it used to draw here. */
-.pl-full:hover,
-.pl-full:focus,
-.pl-full:focus-visible {
+.lp-root .pl-full:hover,
+.lp-root .pl-full:focus,
+.lp-root .pl-full:focus-visible {
   background: rgba(255, 255, 255, 0.3);
   filter: brightness(1.2);
   transform: scale(1.06);
@@ -1014,32 +950,30 @@ video::-webkit-media-text-track-container {
    rows for both entry shapes (<li class="pl-menu-item"> or a real <button>),
    an accent tint on the selected track, and a viewport-edge guard so the panel
    can never be clipped by a narrow screen. */
-#subs-menu {
+.lp-root #subs-menu {
   max-width: calc(100vw - 24px);
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
 }
-
-#subs-menu::-webkit-scrollbar { width: 6px; }
-#subs-menu::-webkit-scrollbar-track { background: transparent; }
-#subs-menu::-webkit-scrollbar-thumb {
+.lp-root #subs-menu::-webkit-scrollbar { width: 6px; }
+.lp-root #subs-menu::-webkit-scrollbar-track { background: transparent; }
+.lp-root #subs-menu::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.28);
   border-radius: 999px;
 }
 
 /* Wrapper row when the build uses <li><button>: the row itself carries no
    padding so the 44 px belongs to the button. */
-#subs-menu > li {
+.lp-root #subs-menu > li {
   margin: 0;
   padding: 0;
   list-style: none;
 }
-
-#subs-menu .pl-menu-item,
-#subs-menu > button,
-#subs-menu > li > button {
+.lp-root #subs-menu .pl-menu-item,
+.lp-root #subs-menu > button,
+.lp-root #subs-menu > li > button {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1060,10 +994,9 @@ video::-webkit-media-text-track-container {
   appearance: none;
   touch-action: manipulation;
 }
-
-#subs-menu .pl-menu-item:active,
-#subs-menu > button:active,
-#subs-menu > li > button:active {
+.lp-root #subs-menu .pl-menu-item:active,
+.lp-root #subs-menu > button:active,
+.lp-root #subs-menu > li > button:active {
   background: rgba(255, 255, 255, 0.14);
 }
 
@@ -1071,15 +1004,14 @@ video::-webkit-media-text-track-container {
    reads as chosen at a glance. The ID gives it enough weight to keep its tint
    when the D-pad lands on it; focus then shows as an inset ring instead of the
    white plate, which would erase the selection cue. */
-#subs-menu [aria-selected="true"],
-#subs-menu .is-selected {
+.lp-root #subs-menu [aria-selected="true"],
+.lp-root #subs-menu .is-selected {
   background: rgba(78, 161, 255, 0.18);
   background: color-mix(in srgb, var(--accent, #4ea1ff) 18%, transparent);
   color: #fff;
 }
-
-#subs-menu [aria-selected="true"] .pl-menu-text::before,
-#subs-menu .is-selected .pl-menu-text::before {
+.lp-root #subs-menu [aria-selected="true"] .pl-menu-text::before,
+.lp-root #subs-menu .is-selected .pl-menu-text::before {
   color: var(--accent, #4ea1ff);
 }
 
@@ -1088,13 +1020,13 @@ video::-webkit-media-text-track-container {
    accent tint of the selected row, so the cursor is never lost on the track
    that happens to be playing. :focus as well as :focus-visible, because the
    TV engine (Chromium 79) has no :focus-visible. */
-#subs-menu .pl-menu-item:focus,
-#subs-menu .pl-menu-item:focus-visible,
-#subs-menu > button:focus,
-#subs-menu > button:focus-visible,
-#subs-menu > li > button:focus,
-#subs-menu > li > button:focus-visible,
-#subs-menu .is-focus {
+.lp-root #subs-menu .pl-menu-item:focus,
+.lp-root #subs-menu .pl-menu-item:focus-visible,
+.lp-root #subs-menu > button:focus,
+.lp-root #subs-menu > button:focus-visible,
+.lp-root #subs-menu > li > button:focus,
+.lp-root #subs-menu > li > button:focus-visible,
+.lp-root #subs-menu .is-focus {
   background: rgba(255, 255, 255, 0.92);
   color: #101214;
   outline: none;
@@ -1107,7 +1039,7 @@ video::-webkit-media-text-track-container {
    edges (the left/right ones matter for a landscape notch). Each padding pair
    has a plain fallback first so a browser without env() keeps sane values. */
 @media (max-width: 900px) {
-  .pl-top {
+.lp-root .pl-top {
     gap: 12px;
     padding: 12px 16px;
     padding:
@@ -1119,15 +1051,13 @@ video::-webkit-media-text-track-container {
 
   /* One line, truncated by the existing ellipsis: flex 1 + min-width 0 already
      give the title a shrinking track next to the close button. */
-  .pl-title {
+.lp-root .pl-title {
     font-size: 20px;
     line-height: 1.25;
   }
-
-  .pl-close { width: 44px; height: 44px; }
-  .pl-close svg { width: 20px; height: 20px; }
-
-  .pl-bottom {
+.lp-root .pl-close { width: 44px; height: 44px; }
+.lp-root .pl-close svg { width: 20px; height: 20px; }
+.lp-root .pl-bottom {
     gap: 10px;
     padding: 0 16px 14px;
     padding:
@@ -1136,32 +1066,26 @@ video::-webkit-media-text-track-container {
       calc(14px + env(safe-area-inset-bottom))
       max(16px, env(safe-area-inset-left));
   }
-
-  .pl-icon { width: 44px; height: 44px; }
-  .pl-icon svg { width: 22px; height: 22px; }
-
-  .pl-controls { gap: 10px; }
-
-  .pl-times { font-size: 13px; }
+.lp-root .pl-icon { width: 44px; height: 44px; }
+.lp-root .pl-icon svg { width: 22px; height: 22px; }
+.lp-root .pl-controls { gap: 10px; }
+.lp-root .pl-times { font-size: 13px; }
 
   /* A pill the width of a thumb, not a banner: the picture is 390 px wide and
      the toast must not cover the thing it is reporting on. */
-  .pl-toast { font-size: 18px; padding: 8px 16px; }
-
-  .pl-vol-tip { font-size: 11px; padding: 3px 6px; }
+.lp-root .pl-toast { font-size: 18px; padding: 8px 16px; }
+.lp-root .pl-vol-tip { font-size: 11px; padding: 3px 6px; }
 
   /* 6 px track, 6 + 2 × 11 = 28 px of grab band. Horizontal padding stays at
      0: player-ui.js maps the pointer onto the full .pl-seek width. */
-  .pl-seek { padding: 11px 0; gap: 6px; }
-
-  .pl-seek-thumb { width: 14px; height: 14px; margin-left: -7px; }
-
-  .pl-vol-pop .pl-vol-slider { width: 120px; }
-
-  #subs-menu {
+.lp-root .pl-seek { padding: 11px 0; gap: 6px; }
+.lp-root .pl-seek-thumb { width: 14px; height: 14px; margin-left: -7px; }
+.lp-root .pl-vol-pop .pl-vol-slider { width: 120px; }
+.lp-root #subs-menu {
     min-width: 190px;
     max-width: min(300px, calc(100vw - 24px));
   }
+
 }
 
 /* <= 480 px: portrait phones (360-430 px). The whole chrome steps down one
@@ -1173,7 +1097,7 @@ video::-webkit-media-text-track-container {
    cover ~60 % of the viewBox, so the visible mark stays ~18 px — bigger than
    the 44 px design managed while the button itself shrinks. */
 @media (max-width: 480px) {
-  .pl-top {
+.lp-root .pl-top {
     gap: 6px;
     padding-top: 10px;
     padding-top: max(10px, env(safe-area-inset-top));
@@ -1182,16 +1106,12 @@ video::-webkit-media-text-track-container {
     padding-right: 12px;
     padding-right: max(12px, env(safe-area-inset-right));
   }
-
-  .pl-title { font-size: 13px; }
-
-  .pl-icon { width: 38px; height: 38px; }
-  .pl-icon svg { width: 30px; height: 30px; }
-
-  .pl-close { width: 38px; height: 38px; }
-  .pl-close svg { width: 24px; height: 24px; }
-
-  .pl-bottom {
+.lp-root .pl-title { font-size: 13px; }
+.lp-root .pl-icon { width: 38px; height: 38px; }
+.lp-root .pl-icon svg { width: 30px; height: 30px; }
+.lp-root .pl-close { width: 38px; height: 38px; }
+.lp-root .pl-close svg { width: 24px; height: 24px; }
+.lp-root .pl-bottom {
     gap: 6px;
     padding: 0 12px 10px;
     padding:
@@ -1200,31 +1120,25 @@ video::-webkit-media-text-track-container {
       calc(10px + env(safe-area-inset-bottom))
       max(12px, env(safe-area-inset-left));
   }
-
-  .pl-controls { gap: 6px; }
-
-  .pl-times { font-size: 11.5px; }
-
-  .pl-toast { font-size: 16px; padding: 7px 13px; }
+.lp-root .pl-controls { gap: 6px; }
+.lp-root .pl-times { font-size: 11.5px; }
+.lp-root .pl-toast { font-size: 16px; padding: 7px 13px; }
 
   /* 5 px track inside a 25 px band: the finger still owns a target well past
      the drawn line, and player-ui.js maps the pointer to the whole .pl-seek. */
-  .pl-seek { --pl-seek-h: 5px; padding: 10px 0; gap: 6px; }
-
-  .pl-seek-thumb { width: 12px; height: 12px; margin-left: -6px; }
-
-  .pl-big-play { width: 60px; height: 60px; }
-  .pl-big-play svg { width: 28px; height: 28px; }
-
-  #subs-menu {
+.lp-root .pl-seek { --pl-seek-h: 5px; padding: 10px 0; gap: 6px; }
+.lp-root .pl-seek-thumb { width: 12px; height: 12px; margin-left: -6px; }
+.lp-root .pl-big-play { width: 60px; height: 60px; }
+.lp-root .pl-big-play svg { width: 28px; height: 28px; }
+.lp-root #subs-menu {
     min-width: 0;
     width: max-content;
     max-width: min(280px, calc(100vw - 24px));
   }
+.lp-root #subs-menu .pl-menu-item,
+.lp-root #subs-menu > button,
+.lp-root #subs-menu > li > button { font-size: 14px; }
 
-  #subs-menu .pl-menu-item,
-  #subs-menu > button,
-  #subs-menu > li > button { font-size: 14px; }
 }
 
 /* The row no longer has to fit the slider: it is a popover above the mute
@@ -1236,7 +1150,7 @@ video::-webkit-media-text-track-container {
    single 13 px truncated line instead of disappearing, so the file name is
    still there while nothing crowds the picture. */
 @media (max-height: 500px) and (max-width: 960px) {
-  .pl-top {
+.lp-root .pl-top {
     gap: 6px;
     padding-top: 8px;
     padding-top: max(8px, env(safe-area-inset-top));
@@ -1246,16 +1160,12 @@ video::-webkit-media-text-track-container {
     padding-right: 12px;
     padding-right: max(12px, env(safe-area-inset-right));
   }
-
-  .pl-title { font-size: 13px; }
-
-  .pl-icon { width: 38px; height: 38px; }
-  .pl-icon svg { width: 30px; height: 30px; }
-
-  .pl-close { width: 38px; height: 38px; }
-  .pl-close svg { width: 24px; height: 24px; }
-
-  .pl-bottom {
+.lp-root .pl-title { font-size: 13px; }
+.lp-root .pl-icon { width: 38px; height: 38px; }
+.lp-root .pl-icon svg { width: 30px; height: 30px; }
+.lp-root .pl-close { width: 38px; height: 38px; }
+.lp-root .pl-close svg { width: 24px; height: 24px; }
+.lp-root .pl-bottom {
     gap: 6px;
     padding-bottom: 10px;
     padding-bottom: calc(10px + env(safe-area-inset-bottom));
@@ -1264,30 +1174,24 @@ video::-webkit-media-text-track-container {
     padding-right: 12px;
     padding-right: max(12px, env(safe-area-inset-right));
   }
+.lp-root .pl-controls { gap: 6px; }
+.lp-root .pl-seek { --pl-seek-h: 5px; padding: 10px 0; }
+.lp-root .pl-seek-thumb { width: 12px; height: 12px; margin-left: -6px; }
+.lp-root .pl-times { font-size: 11.5px; }
+.lp-root .pl-vol-pop .pl-vol-slider { width: 104px; }
+.lp-root .pl-big-play { width: 60px; height: 60px; }
+.lp-root .pl-big-play svg { width: 28px; height: 28px; }
+.lp-root video::cue { font-size: 7vh; }
 
-  .pl-controls { gap: 6px; }
-
-  .pl-seek { --pl-seek-h: 5px; padding: 10px 0; }
-
-  .pl-seek-thumb { width: 12px; height: 12px; margin-left: -6px; }
-
-  .pl-times { font-size: 11.5px; }
-
-  .pl-vol-pop .pl-vol-slider { width: 104px; }
-
-  .pl-big-play { width: 60px; height: 60px; }
-  .pl-big-play svg { width: 28px; height: 28px; }
-
-  video::cue { font-size: 7vh; }
 }
 
 /* No real hover (touch, most TV browsers): the hover reveal above is what
    these two fences keep out. The same reason applies to the seek bar, whose
    sticky hover is reset in its own block. */
-
 @media (prefers-reduced-motion: reduce) {
-  .pl-vol-slider::-webkit-slider-thumb,
-  .pl-vol-slider::-moz-range-thumb { transition: none; }
+.lp-root .pl-vol-slider::-webkit-slider-thumb,
+.lp-root .pl-vol-slider::-moz-range-thumb { transition: none; }
+
 }
 
 /* ==========================================================================
@@ -1302,8 +1206,7 @@ video::-webkit-media-text-track-container {
    class (no coarse pointer, no fullscreen), so their layout never sees any of
    this; the measurement in the commit message proves it at 1920x1080.
    ========================================================================== */
-
-.pl.is-fs-mobile .pl-top {
+.lp-root .pl.is-fs-mobile .pl-top {
   gap: 4px;
   padding-top: 3px;
   padding-top: max(3px, env(safe-area-inset-top));
@@ -1316,26 +1219,24 @@ video::-webkit-media-text-track-container {
 
 /* A single 12 px line, truncated by the shared ellipsis: the file name stays
    readable while the bar costs 42 px of height instead of 112. */
-.pl.is-fs-mobile .pl-title {
+.lp-root .pl.is-fs-mobile .pl-title {
   font-size: 13px;
   line-height: 1.2;
 }
 
 /* 38 px with a 25 px glyph: still a compact row on a 390 px-high screen, but
    the circles read as controls again from arm's length. */
-.pl.is-fs-mobile .pl-icon,
-.pl.is-fs-mobile .pl-close {
+.lp-root .pl.is-fs-mobile .pl-icon,
+.lp-root .pl.is-fs-mobile .pl-close {
   width: 38px;
   height: 38px;
 }
-
-.pl.is-fs-mobile .pl-icon svg { width: 25px; height: 25px; }
-
-.pl.is-fs-mobile .pl-close svg { width: 20px; height: 20px; }
+.lp-root .pl.is-fs-mobile .pl-icon svg { width: 25px; height: 25px; }
+.lp-root .pl.is-fs-mobile .pl-close svg { width: 20px; height: 20px; }
 
 /* No gap of its own: the seek band above carries its own padding, and the
    empty .pl-actions row must not add a second gap below the buttons. */
-.pl.is-fs-mobile .pl-bottom {
+.lp-root .pl.is-fs-mobile .pl-bottom {
   gap: 0;
   padding: 0 10px 3px;
   padding:
@@ -1350,7 +1251,7 @@ video::-webkit-media-text-track-container {
    390 px-tall landscape screen that difference is the picture. The seek box
    still spans the full width, which is the box player-ui.js and
    seek-extras.js map the pointer against, so the mapping is unchanged. */
-.pl.is-fs-mobile .pl-seek {
+.lp-root .pl.is-fs-mobile .pl-seek {
   --pl-seek-h: 5px;
   flex-direction: row;
   align-items: center;
@@ -1360,53 +1261,43 @@ video::-webkit-media-text-track-container {
 
 /* The wrapper stops being a box: its two spans become flex items of the seek
    row and keep inheriting their type from it. */
-.pl.is-fs-mobile .pl-times { display: contents; }
-
-.pl.is-fs-mobile #pl-time-now,
-.pl.is-fs-mobile #pl-time-total {
+.lp-root .pl.is-fs-mobile .pl-times { display: contents; }
+.lp-root .pl.is-fs-mobile #pl-time-now,
+.lp-root .pl.is-fs-mobile #pl-time-total {
   font-size: 12px;
   line-height: 13px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-
-.pl.is-fs-mobile #pl-time-now { order: -1; }
-.pl.is-fs-mobile #pl-time-total { order: 1; }
-
-.pl.is-fs-mobile .pl-seek-track {
+.lp-root .pl.is-fs-mobile #pl-time-now { order: -1; }
+.lp-root .pl.is-fs-mobile #pl-time-total { order: 1; }
+.lp-root .pl.is-fs-mobile .pl-seek-track {
   order: 0;
   flex: 1 1 auto;
   min-width: 0;
 }
-
-.pl.is-fs-mobile .pl-seek-thumb {
+.lp-root .pl.is-fs-mobile .pl-seek-thumb {
   width: 13px;
   height: 13px;
   margin-left: -6.5px;
 }
-
-.pl.is-fs-mobile .pl-controls { gap: 6px; }
-
-.pl.is-fs-mobile .pl-big-play {
+.lp-root .pl.is-fs-mobile .pl-controls { gap: 6px; }
+.lp-root .pl.is-fs-mobile .pl-big-play {
   width: 58px;
   height: 58px;
 }
-
-.pl.is-fs-mobile .pl-big-play svg { width: 27px; height: 27px; }
-
-.pl.is-fs-mobile .pl-vol-pop { padding: 8px 12px; }
-.pl.is-fs-mobile .pl-vol-pop .pl-vol-slider { width: 104px; }
-
-.pl.is-fs-mobile .pl-toast { font-size: 16px; padding: 8px 14px; }
-.pl.is-fs-mobile .pl-vol-tip { font-size: 11px; }
+.lp-root .pl.is-fs-mobile .pl-big-play svg { width: 27px; height: 27px; }
+.lp-root .pl.is-fs-mobile .pl-vol-pop { padding: 8px 12px; }
+.lp-root .pl.is-fs-mobile .pl-vol-pop .pl-vol-slider { width: 104px; }
+.lp-root .pl.is-fs-mobile .pl-toast { font-size: 16px; padding: 8px 14px; }
+.lp-root .pl.is-fs-mobile .pl-vol-tip { font-size: 11px; }
 
 /* The gap went to zero above; the error line and the retry button bring their
    own breathing room for the rare open where they exist. The margin lives on
    the button, never on the empty wrapper: a margin on .pl-actions would cost
    its 6 px on every open, including the ones with nothing to show. */
-.pl.is-fs-mobile .pl-hint,
-.pl.is-fs-mobile .pl-actions .btn { margin-top: 6px; }
-
+.lp-root .pl.is-fs-mobile .pl-hint,
+.lp-root .pl.is-fs-mobile .pl-actions .btn { margin-top: 6px; }
 
 /* --------------------------------------------------- seleção da barra (D-pad)
    O bloco `@media (hover: none)` acima devolve a trilha para a altura de
@@ -1416,27 +1307,23 @@ video::-webkit-media-text-track-container {
 
 /* Seleção da barra = ela cresce. Sem caixa, sem moldura: numa TV o que se lê
    de longe é o volume da trilha, não um contorno. */
-
 @media (hover: none) {
-  .pl-seek:focus-visible .pl-seek-track,
-  .pl-seek.is-kbd-seek .pl-seek-track { height: calc(var(--pl-seek-h) + 8px); }
+.lp-root .pl-seek:focus-visible .pl-seek-track,
+.lp-root .pl-seek.is-kbd-seek .pl-seek-track { height: calc(var(--pl-seek-h) + 8px); }
+.lp-root .pl-seek:focus-visible .pl-seek-thumb,
+.lp-root .pl-seek.is-kbd-seek .pl-seek-thumb { transform: translateY(-50%) scale(1.3); }
 
-  .pl-seek:focus-visible .pl-seek-thumb,
-  .pl-seek.is-kbd-seek .pl-seek-thumb { transform: translateY(-50%) scale(1.3); }
 }
-
-.pl-seek:focus-visible .pl-seek-track,
-.pl-seek.is-kbd-seek .pl-seek-track {
+.lp-root .pl-seek:focus-visible .pl-seek-track,
+.lp-root .pl-seek.is-kbd-seek .pl-seek-track {
   height: calc(var(--pl-seek-h) + 8px);
   background: rgba(255, 255, 255, 0.38);
   filter: brightness(1.25);
 }
-
-.pl-seek:focus-visible .pl-seek-played,
-.pl-seek.is-kbd-seek .pl-seek-played { box-shadow: 0 0 12px rgba(78, 161, 255, 0.8); }
-
-.pl-seek:focus-visible .pl-seek-thumb,
-.pl-seek.is-kbd-seek .pl-seek-thumb {
+.lp-root .pl-seek:focus-visible .pl-seek-played,
+.lp-root .pl-seek.is-kbd-seek .pl-seek-played { box-shadow: 0 0 12px rgba(78, 161, 255, 0.8); }
+.lp-root .pl-seek:focus-visible .pl-seek-thumb,
+.lp-root .pl-seek.is-kbd-seek .pl-seek-thumb {
   width: 22px;
   height: 22px;
   margin-left: -11px;
@@ -1447,10 +1334,7 @@ video::-webkit-media-text-track-container {
 /* Um arquivo da biblioteca (?local=…) não é um torrent: a página fica só com o
    player. Some o cabeçalho do PoC, o formulário de magnet e a estante, para não
    sobrar nenhuma referência a download em volta do vídeo. */
-body.pl-local .header,
-body.pl-local #magnet-form,
-body.pl-local .section { display: none; }
 
 /* Embutido num iframe, fechar daqui não fecha o overlay de quem embute (o modal
    do tracker tem o próprio botão), então o botão não existe. */
-body.pl-embedded #player-close { display: none; }
+

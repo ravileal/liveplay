@@ -159,31 +159,61 @@ controle.
 
 ## Configurações (legendas)
 
-O botão de ajustes (ícone de três réguas) fecha a fileira de botões do player — antes das legendas não, **depois
-delas**, e faz parte do anel do controle remoto. Abrir o modal **pausa o filme** e **esconde a HUD inteira**:
+**Não portado nesta etapa.** O modal de ajustes de legenda (presets, tamanho, cor, sombra, posição e fonte,
+com a navegação de controle remoto descrita na versão anterior deste README) vivia em `web/settings.js` +
+`web/settings.css` e não foi trazido para o pacote: ele depende de um estado de UI que o host hoje não tem
+(foco próprio do controle dentro do player, que a lib entrega ao host via `handleKey`). A legenda do pacote
+usa o estilo fixo do player — branca, sombra preta em camadas, `clamp()` por altura de tela e a camada
+própria sobre o vídeo (a única forma de a legenda aparecer no celular, onde a caixa nativa nasce no pé do
+`<video>` e fica atrás do chrome). As fontes em `web/fonts/` ficaram no repositório para quando o modal
+voltar; nenhuma folha as declara hoje.
 
-- **Presets** num carrossel: **←/→ andam entre eles e já aplicam**; ↓ cai direto no primeiro item da lista.
-  São quatro (Clássico, Contorno, Cinema, Suave) — não existe preset "automático", porque ele seria idêntico ao
-  **Restaurar padrão**, que fica na ponta direita da mesma linha (←/→ param nele, OK restaura).
-- **Sete opções**: Tamanho (automático ou 18–52 px), Cor (5), Sombra (nenhuma/fraca/média/forte — forte vira
-  contorno nos quatro lados), Posição da sombra (8 direções), Cor da sombra (4), Posição na tela (automático ou
-  4–20 % da altura) e Fonte.
-- **As fontes são arquivos servidos pelo host** (`/static/fonts/*.ttf`, declarados em `settings.css`): a TV não
-  tem Georgia, Verdana nem Trebuchet, e com pilhas de sistema o menu de fonte não mudava nada em webOS.
-- **Preview ao vivo** dentro do modal, com o mesmo estilo da legenda real — inclusive a **posição na tela**.
-- **Navegação**: ↑/↓ andam entre presets, linhas e botões; ←/→ mudam o valor da linha em foco (na linha de
-  presets, andam e aplicam); ↓ nos presets cai no Tamanho e ↑ sobe para o **X**; OK aplica; o X do cabeçalho (ou
-  voltar/Esc) fecha e devolve o foco ao botão de ajustes. **Na TV o cabeçalho não existe** — sem título e sem X,
-  porque lá quem fecha é o botão voltar. Enquanto o modal está aberto o teclado é dele e o player não responde.
-- Tudo em `localStorage` (`tp.subsStyle`). O `app.js` continua dono do estilo inline da camada de legenda; o
-  modal só publica a configuração (`window.LPSubs.config()`) e chama `window.LPApplyCaptionStyle()`.
+## Pacote do player (`@ravileal/liveplay-player`)
+
+A UI do player é um **pacote npm** em `packages/player-ui/`, com uma única fonte de código: a página
+`web/` não tem mais markup nem script de player — ela monta o pacote como qualquer outro host (um app
+React, por exemplo) faria. Isso é o que permite a mesma UI rodar dentro da árvore de outra aplicação e,
+na TV, no mesmo documento (tecla de controle não atravessa fronteira de iframe).
+
+```js
+import { mount } from '@ravileal/liveplay-player';
+import '@ravileal/liveplay-player/player-ui.css';
+
+const player = mount(containerElement, {
+  baseUrl: 'http://host:8498',       // origem do liveplayer server
+  token: '…',                        // token das rotas protegidas (opcional)
+  target: { kind: 'torrent', hash, index },   // ou { kind: 'local', ref }
+  autoplay: true,
+  translate: false,                  // liga o pt-BR automático antes de listar as faixas
+  onClose: () => {},                 // botão X e Esc: quem age é o host (sem ele, o botão não existe)
+  onReport: ({ position, duration }) => {},   // a cada 15 s de play e em pause/ended
+});
+
+player.handleKey('ArrowDown');   // true = o player consumiu a tecla
+player.destroy();                // remove DOM, listeners e timers
+```
+
+- **Zero efeito global**: nada de `window.fetch` sequestrado (as chamadas passam por um `api()` interno
+  que aplica `baseUrl`/`token`), nada de `location`/`history` (o alvo vem em `target`, o fechamento em
+  `onClose`) e nenhum listener em `window` — teclas entram por `handleKey()`, e o único `keydown` próprio
+  fica no elemento raiz do player, para o desktop funcionar sem o host fazer nada.
+- **CSS escopado**: tudo sob `.lp-root` (o `mount()` cria esse wrapper), sem `body.*`, `* { }` nem
+  `:root`. Cores por custom property com fallback (`var(--accent, #4ea1ff)`), então o tema do host manda.
+- **Build**: `npm run build` no pacote (esbuild como devDependency) gera `dist/player-ui.js` (ESM) e
+  `dist/player-ui.css`. O `hls.js` 1.7.4 vai empacotado no bundle (`packages/player-ui/vendor/`), nunca
+  por CDN. O `scripts/gate.sh` roda esse build antes dos testes, sem rede.
+- **A página serve o bundle**, não uma cópia: `index.html` carrega `/static/liveplay/player-ui.css` e
+  `/static/liveplay/player-ui.js`, que o app entrega de `packages/player-ui/dist/`.
+
+Na TV e no desktop é a **mesma UI** — muda só quem roteia as teclas (o host) e o fato de o player ser
+uma rota de tela cheia, não um modal.
 
 ## Player
 
-A reprodução abre em tela cheia ocupando toda a viewport (o `body` trava o scroll) com chrome própria
-(`web/player.css` + `web/player-ui.js` + `web/seek-extras.js`), sem `controls` nativo: scrims em
-gradiente, título limpo (nome do arquivo sem resolução/codec/hash, o nome cru fica em `title`), barra
-de progresso com trecho já baixado, tempos e botões redondos de −10 s / play / +10 s.
+A reprodução abre em tela cheia ocupando toda a viewport (a página trava o scroll) com o chrome do
+pacote, sem `controls` nativo: scrims em gradiente, título limpo (nome do arquivo sem resolução/codec,
+o nome cru fica em `title`), barra de progresso com trecho já baixado, tempos e botões redondos de
+−10 s / play / +10 s.
 
 - **HUD**: recolhe sozinho **5 s** depois da última interação e volta com mouse, tecla, toque ou pausa.
   O prazo vale igual com o foco num botão (controle remoto): ao recolher, o foco é solto para que o próximo
@@ -314,8 +344,8 @@ de progresso com trecho já baixado, tempos e botões redondos de −10 s / play
   mais de um arquivo, senão procura o episódio seguinte da mesma série em outro torrent da lista.
 - **Legenda**: desenhada em camada própria, branca, sem caixa de fundo, com sombra preta em camadas; o seletor é um botão redondo só com ícone CC que abre um dropdown
   escuro próprio e espelha a escolha no `<select>` nativo escondido.
-- **hls.js 1.7.4 é servido pelo próprio app** (`web/hls.min.js`), não por CDN: a TV não tem rota para o
-  jsdelivr.
+- **hls.js 1.7.4 vai empacotado no bundle do pacote** (`packages/player-ui/vendor/hls.min.js`), não por
+  CDN: a TV não tem rota para o jsdelivr.
 
 ## Limites conhecidos
 

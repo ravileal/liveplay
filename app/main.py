@@ -38,7 +38,19 @@ def _font_type(path: str) -> str:
 
 
 _STATIC_NAME_RE = re.compile(r"^(?:[A-Za-z0-9._-]+/)*[A-Za-z0-9._-]+$")
+# Routes a page on another origin fetches: the player library is imported by the
+# host's bundle (`/static/liveplay/`) and then talks to the engine by HTTP
+# (`hls`/`markers`/`thumb`/`stream`), so those answers need CORS. `/api/` already
+# had it; the media and the bundle join it here.
+_CORS_PREFIXES = ("/api/", "/hls/", "/markers/", "/thumb/", "/stream/",
+                  "/static/liveplay/")
 WEB_DIR = os.environ.get("WEB_DIR", "/app/web")
+# The player UI is a package (packages/player-ui) and the page loads its built
+# bundle from `/static/liveplay/`: one source of truth, no copy of the code in
+# web/. Defaults to the sibling of WEB_DIR, which is /app/packages/... in the
+# image and <repo>/packages/... in a checkout.
+PLAYER_UI_DIR = os.environ.get("PLAYER_UI_DIR") or os.path.join(
+    os.path.dirname(os.path.abspath(WEB_DIR)), "packages", "player-ui", "dist")
 DOWNLOAD_DIR = os.environ.get("DOWNLOAD_DIR", "/downloads")
 HLS_DIR = os.environ.get("HLS_DIR", "/tmp/hls")
 SELF_URL = os.environ.get("SELF_URL", "http://127.0.0.1:8080")
@@ -301,27 +313,30 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         for header, value in (extra_headers or {}).items():
             self.send_header(header, value)
-        if self.path.startswith("/api/"):
+        if self.path.startswith(_CORS_PREFIXES):
             self._cors_headers()
         self.end_headers()
         self.wfile.write(body)
 
     def _send_bytes(self, body: bytes, ctype: str, status: int = 200,
-                    cache: str = "no-store"):
+                    cache: str = "no-store", cors: bool = False):
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", cache)
+        if cors or self.path.startswith(_CORS_PREFIXES):
+            self._cors_headers()
         self.end_headers()
         self.wfile.write(body)
 
-    def _send_file(self, path: str, ctype: str, cache: str = "no-store"):
+    def _send_file(self, path: str, ctype: str, cache: str = "no-store",
+                   cors: bool = False):
         try:
             with open(path, "rb") as fh:
                 body = fh.read()
         except OSError:
             return self._json(404, {"error": "not found"})
-        self._send_bytes(body, ctype, cache=cache)
+        self._send_bytes(body, ctype, cache=cache, cors=cors)
 
     # ---------------------------------------------------------------- verbs
     def do_OPTIONS(self):
@@ -340,6 +355,9 @@ class Handler(BaseHTTPRequestHandler):
                     os.path.join(WEB_DIR, "index.html"),
                     "text/html; charset=utf-8",
                 )
+
+            if path.startswith("/static/liveplay/"):
+                return self._serve_player_ui(path[len("/static/liveplay/"):])
 
             if path.startswith("/static/"):
                 return self._serve_static(path[len("/static/"):])
@@ -493,20 +511,30 @@ class Handler(BaseHTTPRequestHandler):
 
     # --------------------------------------------------------------- static
     def _serve_static(self, name: str):
+        return self._serve_file_from(WEB_DIR, name)
+
+    def _serve_player_ui(self, name: str):
+        # O bundle da lib (@ravileal/liveplay-player): o mesmo checador de nome e
+        # o mesmo realpath jail, só com outra raiz. CORS porque o bundle é um
+        # módulo ES: um host em outra origem precisa poder importá-lo.
+        return self._serve_file_from(PLAYER_UI_DIR, name, cors=True)
+
+    def _serve_file_from(self, directory: str, name: str, cors: bool = False):
         # Um nível de pasta é permitido (/static/fonts/<arquivo>.ttf); qualquer
         # outro segmento continua barrado, e o realpath abaixo prende o alvo
-        # dentro de WEB_DIR de qualquer jeito.
+        # dentro do diretório base de qualquer jeito.
         if (not name or "\\" in name or name.startswith(".")
                 or ".." in name.split("/")
                 or not _STATIC_NAME_RE.match(name)):
             return self._json(404, {"error": "not found"})
-        base = os.path.realpath(WEB_DIR)
+        base = os.path.realpath(directory)
         target = os.path.realpath(os.path.join(base, name))
         if not target.startswith(base + os.sep):
             return self._json(404, {"error": "not found"})
         if not os.path.isfile(target):
             return self._json(404, {"error": "not found"})
-        self._send_file(target, _font_type(target) or guess_type(target), cache="no-cache")
+        self._send_file(target, _font_type(target) or guess_type(target), cache="no-cache",
+                        cors=cors)
 
     # ------------------------------------------------------------------ api
     def _add_torrent(self, raw: bytes):
@@ -712,6 +740,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Range",
                              "bytes %d-%d/%d" % (start, end, total))
         self.send_header("Cache-Control", "no-store")
+        self._cors_headers()
         self.end_headers()
 
         remaining = length

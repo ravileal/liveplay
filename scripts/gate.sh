@@ -10,9 +10,12 @@
  *   ./scripts/gate.sh      (the shebang above does the same)
  *
  * Steps, in this order, stopping at the first failure:
+ *   0. `node packages/player-ui/build.mjs` — the player bundle in packages/player-ui/dist
+ *                                    (esbuild is a devDependency; the build also accepts an
+ *                                    `esbuild` already on PATH, so the gate needs no network)
  *   1. `pytest test/ -q`          — the server side (stream, HLS, subtitles, deep link, library)
  *   2. `node --test test/*.mjs`    — the browser modules tested without a DOM (deeplink, waiting,
- *                                    backnav)
+ *                                    backnav, player-ui)
  *
  * `pytest` is looked up as a binary first and then as `python3 -m pytest`, because the box has more
  * than one interpreter and only some of them see the package. Logs go to stderr, so stdout carries
@@ -62,6 +65,10 @@ const count = (text, pattern) => {
 const pytestCount = (text) => count(text, /(\d+) passed/);
 // node --test's spec reporter ends with `ℹ pass 52`; older TAP output says `# pass 52`.
 const nodeCount = (text) => count(text, /(?:^|\n)(?:#|ℹ)\s*pass (\d+)/);
+
+// 0. the player package: dist/ is what the page loads, so it is built before
+// anything asserts on it.
+run('player-ui build', 'node', ['packages/player-ui/build.mjs']);
 
 // 1. the python side
 const pytestOutput = has('pytest')
