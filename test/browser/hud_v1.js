@@ -10,6 +10,7 @@ const puppeteer = require('puppeteer-core');
 
 const BASE = (process.env.PLAYER_BASE || 'http://127.0.0.1:8099').replace(/\/+$/, '');
 const FILE = process.env.PLAYER_LOCAL_PATH || '';
+const TOKEN = process.env.PLAYER_TOKEN || '';
 const CHROME = process.env.CHROME || '/usr/bin/chromium';
 
 if (!FILE) {
@@ -31,7 +32,8 @@ async function open(browser, extra) {
   page.on('pageerror', (e) => errors.push(String(e.message)));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await page.setViewport({ width: 1280, height: 720 });
-  await page.goto(BASE + '/?local=' + REF + '&autoplay=1' + extra, { waitUntil: 'domcontentloaded' });
+  const auth = TOKEN ? '&token=' + encodeURIComponent(TOKEN) : '';
+  await page.goto(BASE + '/?local=' + REF + '&autoplay=1' + auth + extra, { waitUntil: 'domcontentloaded' });
   for (let i = 0; i < 25; i++) {
     await sleep(800);
     const t = await page.evaluate(() => {
@@ -191,33 +193,33 @@ async function open(browser, extra) {
     const v = document.getElementById('video');
     return { vol: Number(v.volume), muted: !!v.muted };
   });
-  const navegou = await tvp.evaluate(async () => {
-    // o host da TV entrega as teclas ao player por handleKey(); o caminho real
-    // é o mesmo que o app usa, então o teste aperta as teclas na página.
-    const press = (key) => {
-      const evt = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
-      (document.activeElement && document.activeElement !== document.body ? document.activeElement : document.body).dispatchEvent(evt);
-      document.dispatchEvent(evt);
-    };
-    const seen = [];
-    document.getElementById('pl-seek').focus();
-    seen.push('seek:' + (document.activeElement && document.activeElement.id));
-    press('ArrowUp');
-    await new Promise((r) => setTimeout(r, 250));
-    seen.push('up:' + (document.activeElement && (document.activeElement.id || document.activeElement.tagName)));
-    press('ArrowDown');
-    await new Promise((r) => setTimeout(r, 250));
-    seen.push('down:' + (document.activeElement && (document.activeElement.id || document.activeElement.tagName)));
-    return seen;
-  });
+  // Real key presses through the browser, the way the TV's remote arrives:
+  // a synthetic KeyboardEvent does not go through the same listener path.
+  await tvp.evaluate(() => document.getElementById('pl-seek').focus());
+  const navegou = [];
+  const where = () => tvp.evaluate(() => (document.activeElement && (document.activeElement.id || document.activeElement.tagName)) || 'none');
+  navegou.push('seek:' + (await where()));
+  await tvp.keyboard.press('ArrowUp');
+  await sleep(350);
+  navegou.push('up:' + (await where()));
+  await tvp.keyboard.press('ArrowDown');
+  await sleep(350);
+  navegou.push('down:' + (await where()));
+  await tvp.keyboard.press('ArrowDown');
+  await sleep(350);
+  navegou.push('down2:' + (await where()));
   const volDepois = await tvp.evaluate(() => {
     const v = document.getElementById('video');
     return { vol: Number(v.volume), muted: !!v.muted };
   });
   check('na TV as setas não mexem no volume', volDepois.vol === volAntes.vol && volDepois.muted === volAntes.muted,
     { volAntes, volDepois });
-  check('na TV seta cima/baixo navega pela HUD', navegou[1] !== 'up:' && navegou[1] !== 'up:BODY' &&
-    navegou[2] !== 'down:' && navegou[2] !== 'down:BODY', navegou);
+  // The column walks: seek -> pill (when there is one) -> seek -> control row.
+  const id = (entry) => entry.split(':').slice(1).join(':');
+  check('na TV seta cima/baixo navega pela HUD (o foco anda e não some)',
+    navegou.every((entry) => id(entry) !== 'BODY' && id(entry) !== 'none') && id(navegou[1]) !== 'pl-seek', navegou);
+  check('a coluna desce da barra para os botões',
+    /^pl-(back|play|fwd|mute|cfg)$/.test(id(navegou[3])) || id(navegou[2]) === 'pl-seek', navegou);
 
   check('sem erros de página (TV)', tv.errors.length === 0, tv.errors.slice(0, 3));
   await tvp.screenshot({ path: '/tmp/hud_tv.png' });
