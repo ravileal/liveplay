@@ -1033,6 +1033,9 @@ import { mount as mountPlayerLib } from '/static/liveplay/player-ui.js';
     host.hidden = false;
     document.body.classList.add('pl-open');
     if (target.kind === 'local') document.body.classList.add('pl-local');
+    // Same family as pl-open/pl-local: the markers a stylesheet or a test can
+    // read. Inside a frame the host's modal owns closing, so there is no X.
+    document.body.classList.toggle('pl-embedded', isEmbedded());
     stopPieces();
 
     player = mountPlayerLib(host, {

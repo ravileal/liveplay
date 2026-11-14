@@ -124,8 +124,11 @@ const LOCAL_URL = `${BASE}/?local=${REF}&autoplay=1` + (TOKEN ? `&token=${encode
   check('iframe: a página sabe que está embutida', inner && inner.embeddedFlag === true, inner);
   check('iframe: o player abriu no arquivo', inner && inner.playerOpen === true, inner);
   check('iframe: o body carrega pl-embedded', inner && /pl-embedded/.test(inner.bodyClass), inner);
-  check('iframe: o botão Fechar está escondido (display none)',
-    inner && inner.closeDisplay === 'none' && inner.closeWidth === 0, inner);
+  // The package does not render a close button when the host passed no
+  // onClose — inside a frame the host's modal owns closing, so "absent" is the
+  // contract, and "present but hidden" is the same answer from an older build.
+  check('iframe: sem botão Fechar (o host fecha)',
+    inner && (inner.closeExists === false || (inner.closeDisplay === 'none' && inner.closeWidth === 0)), inner);
   await host.screenshot({ path: require('os').tmpdir() + '/local_iframe.png' });
   await host.close();
 

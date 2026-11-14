@@ -115,6 +115,12 @@ export function createChrome(ctx) {
       hidePreview();
       closeMenu();
       if (ctx.extras) ctx.extras.hidePeek();
+      // A control nobody can see must not keep the focus: left on a hidden
+      // pill, the next arrow moves the selection instead of doing its job.
+      const focused = doc.activeElement;
+      if (focused && nodes.root.contains(focused) && typeof focused.blur === 'function') {
+        try { focused.blur(); } catch (e) { /* noop */ }
+      }
     }, IDLE_MS);
   }
 

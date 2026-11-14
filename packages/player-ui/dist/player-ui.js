@@ -15244,6 +15244,13 @@ function createChrome(ctx) {
       hidePreview();
       closeMenu();
       if (ctx.extras) ctx.extras.hidePeek();
+      const focused = doc.activeElement;
+      if (focused && nodes.root.contains(focused) && typeof focused.blur === "function") {
+        try {
+          focused.blur();
+        } catch (e) {
+        }
+      }
     }, IDLE_MS);
   }
   function reveal() {
