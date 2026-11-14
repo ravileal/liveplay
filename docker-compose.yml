@@ -26,6 +26,10 @@ services:
     build:
       context: .
       dockerfile: app/Dockerfile
+      args:
+        # The image is the player only. Set WITH_LOCAL_TRANSLATION=1 to bake the
+        # Argos model back in and run standalone, with TRANSLATOR_MODE=local.
+        WITH_LOCAL_TRANSLATION: "${WITH_LOCAL_TRANSLATION:-0}"
     container_name: torrent-play-app
     restart: unless-stopped
     depends_on:
@@ -45,9 +49,10 @@ services:
       SUB_TRANSLATE: "${SUB_TRANSLATE:-auto}"
       SUB_SOURCE_LANG: "${SUB_SOURCE_LANG:-}"
       ARGOS_MODEL_DIR: /app/models/translate-en_pb-1_9
-      # Translation backend: "local" (model inside this image, default) or
-      # "http" (the stack's translator service; no model is loaded here).
-      TRANSLATOR_MODE: "${TRANSLATOR_MODE:-local}"
+      # Translation backend: "http" (default; the stack's translator service,
+      # no model in this container) or "local" (only meaningful in an image
+      # built with WITH_LOCAL_TRANSLATION=1).
+      TRANSLATOR_MODE: "${TRANSLATOR_MODE:-http}"
       TRANSLATOR_URL: "${TRANSLATOR_URL:-}"
       TRANSLATOR_TIMEOUT: "${TRANSLATOR_TIMEOUT:-8}"
       # Optional session guard and CORS allow-list. Empty keeps both off, i.e.

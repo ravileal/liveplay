@@ -154,7 +154,19 @@ class NoTextSubtitleTrack(Exception):
 
 
 class TranslatorUnavailable(Exception):
-    """This instance has no translator: SUB_TRANSLATE=off or no service URL."""
+    """This instance has no usable translator (409 at the HTTP layer).
+
+    ``code`` is the ``error`` string the route answers. ``translator_unavailable``
+    covers "translation is off" and "http mode with no service URL";
+    ``local_translator_unavailable`` means TRANSLATOR_MODE=local was asked for on
+    an image built without the model (``WITH_LOCAL_TRANSLATION=0``), which is a
+    deployment mistake the caller must be told about explicitly.
+    """
+
+    def __init__(self, message: str = "no translator configured",
+                 code: str = "translator_unavailable"):
+        super().__init__(message)
+        self.code = code
 
 
 class SubtitleNotReady(Exception):
@@ -433,8 +445,13 @@ class StreamEngine:
             else:
                 self._translator = SubtitleTranslator()
                 # Load the model off the request path: the first master playlist
-                # must not pay the one-time model load.
-                threading.Thread(target=self._translator.warmup, daemon=True).start()
+                # must not pay the one-time model load. A slim image (no model
+                # at all) takes the same branch: `warmup` logs the explicit
+                # error at boot instead of spawning a doomed load.
+                if self._translator.missing_requirement() is None:
+                    threading.Thread(target=self._translator.warmup, daemon=True).start()
+                else:
+                    self._translator.warmup()
         self._reaper: threading.Thread | None = None
         self._stop = threading.Event()
 
@@ -1494,6 +1511,21 @@ class StreamEngine:
             "source": "embedded" if tracks else "none",
         }
 
+    def translator_available(self) -> bool:
+        """Whether a translate request could work now — cheaply, no model load.
+
+        For ``local`` this checks the runtime libraries and the model directory
+        (an image built with ``WITH_LOCAL_TRANSLATION=0`` answers ``False``);
+        for ``http`` it only checks that ``TRANSLATOR_URL`` is set.
+        """
+        translator = self._translator
+        if translator is None:
+            return False
+        try:
+            return translator.missing_requirement() is None
+        except AttributeError:      # a translator injected by a test
+            return bool(translator.available())
+
     def enable_translation(self, hash_str: str, file_index: int) -> str:
         """Turn live translation on for one (torrent, file) pair; idempotent.
 
@@ -1502,8 +1534,14 @@ class StreamEngine:
         ``NoTextSubtitleTrack`` when there is nothing to translate, and
         ``SubtitleNotReady``/``KeyError``/``IndexError`` like ``subtitle_info``.
         """
-        if self._translator is None or not self._translator.available():
-            raise TranslatorUnavailable("no translator configured")
+        if self._translator is None:
+            raise TranslatorUnavailable("translation is off (SUB_TRANSLATE=off)")
+        if not self._translator.available():
+            raise TranslatorUnavailable(
+                getattr(self._translator, "unavailable_reason", "")
+                or "no translator configured",
+                code=getattr(self._translator, "error_code", "translator_unavailable"),
+            )
         torrent = self._torrent(hash_str)
         self._file_entry(torrent, file_index)
         probed = self._probe_subtitle_streams(hash_str, file_index)

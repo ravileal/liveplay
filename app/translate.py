@@ -52,6 +52,11 @@ CACHE_LIMIT = 8192
 class SubtitleTranslator:
     """Lazy CPU translator for WebVTT cues (English -> Brazilian Portuguese)."""
 
+    # TRANSLATOR_MODE this class serves, and the JSON ``error`` a consumer sees
+    # when the mode was asked for but cannot work here (409, see main.py).
+    mode = "local"
+    error_code = "local_translator_unavailable"
+
     def __init__(self, model_dir: str | None = None, threads: int = DEFAULT_THREADS):
         self.model_dir = model_dir or os.environ.get("ARGOS_MODEL_DIR") or DEFAULT_MODEL_DIR
         self.threads = max(1, int(threads))
@@ -69,6 +74,32 @@ class SubtitleTranslator:
         if not self._loaded:
             self._load()
         return self._loaded
+
+    @property
+    def unavailable_reason(self) -> str:
+        """Why translation cannot run here, in the words logged and reported."""
+        if self._loaded:
+            return ""
+        return self._error or self.missing_requirement() or "model not loaded"
+
+    def missing_requirement(self) -> str | None:
+        """What is missing for local translation, or ``None`` when nothing is.
+
+        Checks the runtime libraries and the model directory without loading
+        anything: the boot path uses it to say out loud that this image was
+        built without a local translator (``WITH_LOCAL_TRANSLATION=0``),
+        instead of leaving the first subtitle request to discover it.
+        """
+        try:
+            import ctranslate2  # noqa: F401
+            import sentencepiece  # noqa: F401
+        except Exception as exc:  # noqa: BLE001 - a missing runtime is the answer
+            return "ctranslate2/sentencepiece not installed (%s)" % exc
+        model_bin = os.path.join(self.model_dir, "model")
+        spm_file = os.path.join(self.model_dir, "sentencepiece.model")
+        if not os.path.isdir(model_bin) or not os.path.isfile(spm_file):
+            return "no model at %s" % self.model_dir
+        return None
 
     def _load(self) -> None:
         with self._load_lock:
@@ -95,7 +126,23 @@ class SubtitleTranslator:
                 log.warning("subtitle translator unavailable: %s", exc)
 
     def warmup(self) -> None:
-        """Load the model and translate one short cue (safe to call in a thread)."""
+        """Load the model and translate one short cue (safe to call in a thread).
+
+        A local mode that cannot work is announced here, at boot, with the
+        reason and the two ways out — never left to the first subtitle request
+        to fail quietly.
+        """
+        missing = self.missing_requirement()
+        if missing is not None:
+            log.error(
+                "TRANSLATOR_MODE=local but the local translator cannot run: %s. "
+                "This image ships the player only (WITH_LOCAL_TRANSLATION=0): "
+                "set TRANSLATOR_MODE=http and TRANSLATOR_URL to the stack's "
+                "translator service, or rebuild the image with "
+                "--build-arg WITH_LOCAL_TRANSLATION=1. Translation endpoints "
+                "answer 409 local_translator_unavailable until then.",
+                missing)
+            return
         if self.available():
             self._translate_sentence("Hello.")
 
@@ -299,9 +346,20 @@ class HttpTranslator:
         self._post = poster or _http_post
 
     # ------------------------------------------------------------------ model
+    mode = "http"
+    error_code = "translator_unavailable"
+
     def available(self) -> bool:
         """True when a translator URL is configured (no model to load)."""
         return bool(self.url)
+
+    @property
+    def unavailable_reason(self) -> str:
+        return "" if self.url else "TRANSLATOR_URL is empty"
+
+    def missing_requirement(self) -> str | None:
+        """Nothing is installed for this mode: the only requirement is the URL."""
+        return None if self.url else "TRANSLATOR_URL is empty"
 
     def warmup(self) -> None:
         if not self.available():

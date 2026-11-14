@@ -612,11 +612,17 @@ class Handler(BaseHTTPRequestHandler):
         self._json(200, {"ok": True, "version": VERSION, "contract": CONTRACT})
 
     def _session(self):
-        """What another service needs to know before embedding the player."""
+        """What another service needs to know before embedding the player.
+
+        ``translator_available`` is the cheap, no-model-load answer to "can this
+        container translate right now": a slim image (no local model) reports
+        ``false`` in ``local`` mode, and ``true`` in ``http`` mode with a URL.
+        """
         self._json(200, {
             "ok": True,
             "sub_translate": SUB_TRANSLATE_MODE,
             "translator_mode": TRANSLATOR_MODE,
+            "translator_available": bool(ENGINE and ENGINE.translator_available()),
             "version": VERSION,
         })
 
@@ -651,8 +657,8 @@ class Handler(BaseHTTPRequestHandler):
         assert ENGINE is not None
         try:
             playlist = ENGINE.enable_translation(hash_str, index)
-        except TranslatorUnavailable:
-            return self._json(409, {"error": "translator_unavailable"})
+        except TranslatorUnavailable as exc:
+            return self._json(409, {"error": exc.code})
         except NoTextSubtitleTrack:
             return self._json(409, {"error": "no_text_track"})
         except SubtitleNotReady as exc:
@@ -1113,8 +1119,8 @@ class Handler(BaseHTTPRequestHandler):
         assert key is not None
         try:
             playlist = ENGINE.enable_translation(key, 0)
-        except TranslatorUnavailable:
-            return self._json(409, {"error": "translator_unavailable"})
+        except TranslatorUnavailable as exc:
+            return self._json(409, {"error": exc.code})
         except NoTextSubtitleTrack:
             return self._json(409, {"error": "no_text_track"})
         except SubtitleNotReady as exc:

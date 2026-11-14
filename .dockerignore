@@ -1,6 +1,20 @@
-# Only app/, web/ and test/ go into the image; keep the build context small.
+# Build context = repository root, but the image takes only app/, web/,
+# VERSION and CONTRACT. Everything else is excluded here so the context stays
+# small and nothing accidental (fixtures, downloads, VCS history) can land in
+# the image.
 data/
+test/
 .git/
+.github/
+.webos-dist/
+.webos-toolchain/
+.venv/
+venv/
 **/__pycache__/
 **/.ruff_cache/
+**/.pytest_cache/
 *.pyc
+*.pyo
+*.log
+.env
+.env.*

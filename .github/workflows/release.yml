@@ -71,13 +71,17 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       # Context is the repository root: app/Dockerfile copies app/, web/,
-      # test/, VERSION and CONTRACT from there.
+      # VERSION and CONTRACT from there (test/ is excluded by .dockerignore).
       - name: Build and push
         uses: docker/build-push-action@v6
         with:
           context: .
           file: app/Dockerfile
           push: true
+          # Published images are the player only: no Argos model, no
+          # ctranslate2. `1` is only for a standalone PoC built by hand.
+          build-args: |
+            WITH_LOCAL_TRANSLATION=0
           tags: |
             ghcr.io/${{ steps.version.outputs.owner }}/liveplay:v${{ steps.version.outputs.version }}
             ghcr.io/${{ steps.version.outputs.owner }}/liveplay:sha-${{ steps.version.outputs.sha }}

@@ -21,6 +21,20 @@ arquivos direto em `/downloads`, sem as subpastas `complete/` e `incomplete/` �
 Se as pastas de `./data` forem criadas pelo próprio Docker como `root`, o app não consegue escrever em `data/hls`;
 nesse caso rode `sudo chown -R 1000:1000 data` e suba de novo.
 
+### Imagem: só o player
+
+A imagem padrão leva o player e mais nada — python 3.12 + ffmpeg + `app/` + `web/`. Saíram o modelo Argos
+(83 MB), as wheels de `ctranslate2`/`sentencepiece` (234 MB) e `test/` (49,8 MB): de 356 MB comprimidos
+(1,32 GB em disco) para 215 MB (808 MB em disco).
+
+- Quem traduz é o serviço `translator` do stack: `TRANSLATOR_MODE=http` + `TRANSLATOR_URL=http://translator:8080`.
+  Nada de modelo é baixado no build.
+- Para rodar standalone com o modelo dentro da imagem (comportamento antigo):
+  `WITH_LOCAL_TRANSLATION=1 TRANSLATOR_MODE=local docker compose up -d --build` (volta a ~1,3 GB).
+- `TRANSLATOR_MODE=local` numa imagem slim não vira 500: o boot grava um erro explícito dizendo o que falta e
+  `POST …/translate` responde **409 `local_translator_unavailable`**.
+- `test/` não entra na imagem (`.dockerignore`): a suíte roda do checkout com `node scripts/gate.sh`.
+
 ### Seed do Transmission
 
 O padrão da imagem esconde o arquivo enquanto baixa: ele vai para `/downloads/complete`, para
@@ -98,8 +112,9 @@ Quando a faixa escolhida não é português e é inglesa, o app publica uma segu
 ao lado da original **Inglês**. Nada é gravado em disco e nenhum ffmpeg extra roda: a playlist
 `index_vtt_pt.m3u8` é montada da mesma lista de segmentos, com as URIs trocadas para `vtt00000.pt.vtt`,
 `vtt00001.pt.vtt`…, e cada segmento é traduzido na hora em que o player pede (cache em memória por versão do
-arquivo). A tradução usa o modelo Argos `en→pb` (português do Brasil, 64 MB) rodando em CPU com CTranslate2 —
-sem torch, sem GPU, sem VRAM.
+arquivo). Quem traduz é o serviço `translator` do stack (`TRANSLATOR_MODE=http`, `POST /cues`): a imagem do
+player não carrega modelo nenhum. Rodando standalone com `WITH_LOCAL_TRANSLATION=1`, a tradução volta a ser o
+modelo Argos `en→pb` em CPU com CTranslate2 — sem torch, sem GPU, sem VRAM.
 
 Cada fala é traduzida inteira (as linhas são unidas) e dividida em frases antes de ir para o modelo, porque
 ele come frases curtas no começo da linha ("Don't you dare!" desaparecia). O tempo e a quantidade de falas de

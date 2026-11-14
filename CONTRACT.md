@@ -9,11 +9,11 @@ Duas versões, dois arquivos na raiz, e cada uma responde a uma pergunta diferen
 
 | Arquivo | Valor hoje | O que é | Quem olha |
 |---|---|---|---|
-| `VERSION` | `0.1.0` | a release da imagem (SemVer `X.Y.Z`) | tag git `vX.Y.Z`, tag da imagem no GHCR, campo `version` em `/api/health` |
+| `VERSION` | `0.2.0` | a release da imagem (SemVer `X.Y.Z`) | tag git `vX.Y.Z`, tag da imagem no GHCR, campo `version` em `/api/health` |
 | `CONTRACT` | `1` | revisão inteira da superfície HTTP que outros repos consomem — `/api/torrents`, `/hls/…`, `/thumb/…`, `/api/session`, `/markers/…` | campo `contract` em `/api/health`, e quem integra o player |
 
 Os dois são lidos do disco no boot (`app/main.py`), não são constante no código: `/api/health`
-responde `{"ok":true,"version":"0.1.0","contract":1}`, então a imagem que está rodando diz de onde
+responde `{"ok":true,"version":"0.2.0","contract":1}`, então a imagem que está rodando diz de onde
 veio sem ninguém adivinhar pela data do build.
 
 A regra é uma só, aplicada nos dois sentidos:
@@ -51,29 +51,58 @@ o gate, mostra os comandos de tag e push, e só cria e envia a tag quando recebe
 torrent-play-poc/
   CONTRACT.md
   CONTRACT             # 1 — revisão do contrato HTTP (ver Versionamento)
-  VERSION              # 0.1.0 — release da imagem (ver Versionamento)
+  VERSION              # 0.2.0 — release da imagem (ver Versionamento)
+  .dockerignore        # contexto de build: só app/, web/, VERSION e CONTRACT entram
   docker-compose.yml
   README.md
   scripts/
     gate.sh            # pytest + node --test; imprime "GATE: PASS <n> tests"
     release.sh         # dry-run por padrão; --push cria e envia a tag v$VERSION
   app/
-    Dockerfile
+    Dockerfile         # ARG WITH_LOCAL_TRANSLATION=0 (ver "Imagem")
     main.py            # HTTP server + routing + static files
     transmission.py    # Transmission RPC client
     stream.py          # StreamEngine: piece-aware blocking reader + HLS remux manager
-    translate.py       # optional real-time pt-BR translation of WebVTT cues (CTranslate2)
+    translate.py       # real-time pt-BR translation of WebVTT cues (http service, or local CTranslate2)
   web/
     index.html
     app.js
     deeplink.js        # deep link decision (pure, node-tested)
     waiting.js         # "Aguardando dados…" label (pure, node-tested)
     style.css
-  test/
+  test/                # NÃO entra na imagem — roda do checkout (scripts/gate.sh)
     smoke.sh
     test_waiting.mjs   # node: waitingLabel
     test_waiting_503.py # pytest: the /hls 503 body the overlay reads
 ```
+
+## Image (player only)
+
+`app/Dockerfile` builds **the player**, nothing else: python 3.12 + ffmpeg + `app/` + `web/`.
+Real-time translation is a service in the stack, so the image carries no model and no
+CTranslate2 runtime.
+
+| Build arg | Default | Effect |
+|---|---|---|
+| `WITH_LOCAL_TRANSLATION` | `0` | `0`: no Argos model, no `ctranslate2`/`sentencepiece`, no `/app/models` — the image is 215 MB compressed / 808 MB on disk (build context 198 kB — `test/` never leaves the checkout). `1`: the historical bundle is installed and downloaded at build time — 348 MB compressed / 1.26 GB on disk — for running the PoC standalone. |
+| `ARGOS_MODEL_URL` | `https://argos-net.com/v1/translate-en_pb-1_9.argosmodel` | Model URL used only when `WITH_LOCAL_TRANSLATION=1`. |
+
+What the default image does **not** have: `/app/models`, `ctranslate2`, `sentencepiece`, `test/`.
+`test/` (~50 MB of fixtures) is excluded by `.dockerignore` and never copied; the suite runs from a
+checkout (`node scripts/gate.sh`). Everything the player serves at runtime — `app/`, `web/`,
+`VERSION`, `CONTRACT` — is in the image, so `GET /api/health` still reports both numbers.
+
+Consequence for translation: with `TRANSLATOR_MODE=local` on a slim image there is no model to load.
+That is never silent and never a 500:
+
+- boot logs one `ERROR` naming the reason (`ctranslate2/sentencepiece not installed` or
+  `no model at /app/models/translate-en_pb-1_9`), the build arg, and the two ways out;
+- `POST …/translate` answers **409 `{"error":"local_translator_unavailable"}`** (the local code,
+  distinct from the generic `translator_unavailable` of "translation is off" / no `TRANSLATOR_URL`);
+- `/api/session` reports `"translator_available": false` without loading anything.
+
+`TRANSLATOR_MODE=http` + `TRANSLATOR_URL` is the mode of the stack's consumers and needs neither model
+nor `/app/models`.
 
 ## Services
 - `transmission` — `lscr.io/linuxserver/transmission:latest`, container name `torrent-play-transmission`.
@@ -161,15 +190,15 @@ Rules:
 |---|---|---|
 | GET | `/` | serve `web/index.html` |
 | GET | `/static/{file}` | serve `web/{file}` (js/css) |
-| GET | `/api/health` | `{"ok":true,"version":"0.1.0","contract":1}` — liveness plus the two versions (see Versionamento); also used by healthcheck |
+| GET | `/api/health` | `{"ok":true,"version":"0.2.0","contract":1}` — liveness plus the two versions (see Versionamento); also used by healthcheck |
 | POST | `/api/torrents` | body `{"magnet":"..."}` → `{"hash","id","name"}`; 400 on bad input |
 | GET | `/api/torrents` | `{"torrents":[{hash,id,name,percentDone,rateDownload,rateUpload,eta,status,sizeWhenDone,leftUntilDone,peersConnected,sequentialDownload,files:[...]}]}` |
 | POST | `/api/torrents/{hash}/pause` \| `/resume` | `{"ok":true}` |
 | DELETE | `/api/torrents/{hash}` | no body; stops its HLS remuxers, `torrent-remove` with `delete-local-data`, drops `{hash}_*` from `HLS_DIR` → `{"ok":true,"deleted":true}`; 404 if unknown |
 | GET | `/api/torrents/{hash}/pieces` | `{"pieceCount","pieceSize","bitfield"}` (base64) for the buffer map |
-| GET | `/api/session` | `{"ok":true,"sub_translate":"auto","translator_mode":"http","version":"..."}` — what another service checks before embedding the player |
+| GET | `/api/session` | `{"ok":true,"sub_translate":"auto","translator_mode":"http","translator_available":true,"version":"..."}` — what another service checks before embedding the player; `translator_available` is the cheap answer (no model load) to "can this container translate now" |
 | GET | `/api/torrents/{hash}/{index}/subtitle-info` | `{"tracks":[{"index":2,"lang":"en","title":"English","text":true}],"ptbr":false,"source":"embedded"\|"none"}` — the segmenter's own probe; no text track → `"tracks":[],"ptbr":false,"source":"none"` |
-| POST | `/api/torrents/{hash}/{index}/translate` | switches live pt-BR translation on for that pair, idempotent → `{"enabled":true,"playlist":"index_vtt_pt.m3u8"}`; 404 unknown torrent/file, 409 `{"error":"no_text_track"}` (or `translator_unavailable`), 503 while the probe has not succeeded |
+| POST | `/api/torrents/{hash}/{index}/translate` | switches live pt-BR translation on for that pair, idempotent → `{"enabled":true,"playlist":"index_vtt_pt.m3u8"}`; 404 unknown torrent/file, 409 `{"error":"no_text_track"}` (or `translator_unavailable`, `local_translator_unavailable`), 503 while the probe has not succeeded |
 | GET | `/stream/{hash}/{index}` | raw bytes; honours `Range` (`bytes=a-b`, `bytes=a-`) → 206 + `Content-Range`, else 200; `Content-Length` = full file length; blocks until bytes exist |
 | GET | `/hls/{hash}/{index}/index.m3u8` | playlist (`application/vnd.apple.mpegurl`, `Cache-Control: no-store`), starts ffmpeg; while the first piece is missing it answers **503** + `Retry-After: 2` with `{"error":"waiting_for_data","percentDone":<float 0..1>,"peers":<int>}` (`application/json`) |
 | GET | `/hls/{hash}/{index}/master.m3u8` | synthetic HLS master playlist declaring the subtitle group (`application/vnd.apple.mpegurl`, `Cache-Control: no-store`), starts ffmpeg |
@@ -239,24 +268,33 @@ Single page, no build step, no framework. hls.js from `https://cdn.jsdelivr.net/
   (`Inglês`, `DEFAULT=NO`). No extra file is written and no second ffmpeg runs: `index_vtt_pt.m3u8` is built
   from the same csv list with the URIs rewritten to `vttNNNNN.pt.vtt`, and each of those is translated on
   request and cached in memory per file version (mtime + size).
-- Model: the Argos `translate-en_pb-1_9` bundle (Brazilian Portuguese, 64 MB) loaded straight with
-  `ctranslate2` + `sentencepiece` — no torch, no spacy, no stanza. It is baked into the image at build time
-  from `argos-net.com`; that host answers 403 to a `Python-urllib` User-Agent, so the build sends `curl/8`.
+- Two backends, same cue-level behaviour: the stack's translator service
+  (`TRANSLATOR_MODE=http`, `POST {TRANSLATOR_URL}/cues`) or, only in an image built with
+  `WITH_LOCAL_TRANSLATION=1`, the Argos `translate-en_pb-1_9` bundle (Brazilian Portuguese, 64 MB) loaded
+  straight with `ctranslate2` + `sentencepiece` — no torch, no spacy, no stanza. The default image ships
+  **no** model and no CTranslate2 (see "Image"): local mode there logs one explicit boot error and answers
+  409 `local_translator_unavailable`.
+- With the local bundle the model is fetched at build time from `argos-net.com`; that host answers 403 to a
+  `Python-urllib` User-Agent, so the build sends `curl/8`.
 - Each cue is translated as one unit (its lines joined) and split into sentences first, because the model
   drops short leading sentences that share a line ("Don't you dare!" disappears). Inline `<i>`/`<b>` tags are
   preserved; timing lines and cue counts are identical to the original segment.
 - Env: `SUB_TRANSLATE=auto|off` (default `auto`), `ARGOS_MODEL_DIR` (default `/app/models/translate-en_pb-1_9`),
-  `SUB_SOURCE_LANG` (debug knob: force the source track by tag, e.g. `en`). Without the model, or with `off`,
-  the master playlist keeps a single rendition and both translated endpoints answer 404.
+  `SUB_SOURCE_LANG` (debug knob: force the source track by tag, e.g. `en`). With `off`, the master playlist
+  keeps a single rendition and both translated endpoints answer 404. Without a usable translator (no model in
+  local mode, no URL in http mode) the master playlist keeps a single rendition and `POST …/translate`
+  answers 409.
 
 ## Running inside the stack (opt-in; no env = the old standalone PoC)
 
 Everything below is **off by default**. With none of these envs set the player behaves exactly as described
-above: no auth, CORS `*`, local Argos model, no extra requests.
+above: no auth, CORS `*`, no extra requests. Translation is the one exception: the default image has no
+local model, so the useful configuration is `TRANSLATOR_MODE=http` + `TRANSLATOR_URL` (a `local` mode that
+cannot run says so at boot and answers 409 `local_translator_unavailable`).
 
 | Env | Default | Effect |
 |---|---|---|
-| `TRANSLATOR_MODE` | `local` | `local` = Argos/CTranslate2 inside this process (historical). `http` = no model loaded at all; each VTT segment is translated by `POST {TRANSLATOR_URL}/cues`. |
+| `TRANSLATOR_MODE` | `local` | `local` = Argos/CTranslate2 inside this process (historical; needs `--build-arg WITH_LOCAL_TRANSLATION=1`). `http` = no model loaded at all; each VTT segment is translated by `POST {TRANSLATOR_URL}/cues` — the mode of every stack consumer. |
 | `TRANSLATOR_URL` | *(empty)* | Service base URL, e.g. `http://translator:8080`. Required for `http`; without it translation stays off and the original track is served. |
 | `TRANSLATOR_TIMEOUT` | `8` | Seconds per `/cues` call. One retry, then the **original segment** is returned with 200 (the reason is logged) — a dead translator never breaks playback. |
 | `PLAYER_TOKEN` | *(empty)* | When set, `/api/*`, `/hls/*` and `/stream/*` require `?token=<PLAYER_TOKEN>` **or** the `X-Player-Token` header; wrong/absent → 401 `{"error":"unauthorized"}`. `/api/health` and the page/static files stay open. |
