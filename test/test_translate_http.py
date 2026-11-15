@@ -34,6 +34,7 @@ os.environ.setdefault("TRANSLATOR_MODE", "local")
 
 import main  # noqa: E402
 import stream  # noqa: E402
+import translate  # noqa: E402
 from translate import TRANSLATOR_BATCH_CUES, HttpTranslator  # noqa: E402
 
 VTT = (
@@ -225,6 +226,93 @@ class HttpTranslatorTest(unittest.TestCase):
         self.assertEqual(translator.translate_vtt(body), body)
         with self.assertRaises(RuntimeError):
             translator.translate_vtt(body, strict=True)
+
+
+class DocumentFailurePolicyTest(unittest.TestCase):
+    """The strict document path retries then splits; a segment still falls back.
+
+    A whole-document rendition used to be thrown away by ONE slow batch (a
+    2064-cue document died at batch 51). Now only a 5-cue batch failing means
+    the service is down. The waits between attempts are patched out: the test
+    measures the policy, not the clock.
+    """
+
+    def setUp(self):
+        patcher = mock.patch.object(translate, "DOC_RETRY_DELAYS", (0.0, 0.0))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_one_timeout_retries_the_same_batch(self):
+        count = 10
+        translations = {"Line %d" % n: "Linha %d" % n for n in range(count)}
+        seen = []
+
+        def post(_url, payload, timeout):
+            seen.append((payload, timeout))
+            if len(seen) == 1:
+                raise TimeoutError("translator timed out")
+            return {"cues": [{"id": cue["id"], "text": translations[cue["text"]]}
+                             for cue in payload["cues"]]}
+
+        translator = HttpTranslator("http://translator:8080", poster=post)
+
+        out = translator.translate_vtt(document_with_cues(count),
+                                       batch_cues=count, strict=True)
+
+        self.assertEqual(out, expected_document_with_cues(count))
+        self.assertEqual(len(seen), 2)
+        self.assertEqual(seen[0][0], seen[1][0], "same batch, sent again")
+        self.assertEqual(seen[0][1], translate.DOC_BATCH_TIMEOUT)
+
+    def test_a_batch_that_keeps_failing_is_split_in_halves(self):
+        count = 10
+        translations = {"Line %d" % n: "Linha %d" % n for n in range(count)}
+        sizes = []
+
+        def post(_url, payload, _timeout):
+            cues = payload["cues"]
+            sizes.append(len(cues))
+            if len(cues) > translate.DOC_MIN_SPLIT_CUES:
+                raise TimeoutError("translator timed out")
+            return {"cues": [{"id": cue["id"], "text": translations[cue["text"]]}
+                             for cue in cues]}
+
+        translator = HttpTranslator("http://translator:8080", poster=post)
+
+        out = translator.translate_vtt(document_with_cues(count),
+                                       batch_cues=count, strict=True)
+
+        # The whole batch failed every attempt, then each half went through.
+        self.assertEqual(out, expected_document_with_cues(count))
+        self.assertEqual(sizes, [count] * translate.DOC_BATCH_ATTEMPTS + [5, 5])
+
+    def test_a_five_cue_batch_that_keeps_failing_raises(self):
+        calls = {"count": 0}
+
+        def post(_url, _payload, _timeout):
+            calls["count"] += 1
+            raise OSError("connection refused")
+
+        translator = HttpTranslator("http://translator:8080", poster=post)
+
+        with self.assertRaises(RuntimeError) as caught:
+            translator.translate_vtt(document_with_cues(5), batch_cues=5,
+                                     strict=True)
+        self.assertIn("http://translator:8080/cues", str(caught.exception))
+        self.assertEqual(calls["count"], translate.DOC_BATCH_ATTEMPTS)
+
+    def test_a_failing_segment_still_serves_the_original(self):
+        calls = {"count": 0}
+
+        def post(_url, _payload, _timeout):
+            calls["count"] += 1
+            raise TimeoutError("translator timed out")
+
+        translator = HttpTranslator("http://translator:8080", poster=post)
+        body = document_with_cues(5)
+
+        self.assertEqual(translator.translate_vtt(body, batch_cues=5), body)
+        self.assertEqual(calls["count"], 2, "one extra attempt, never a split")
 
 
 class FakeRpc:

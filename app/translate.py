@@ -19,6 +19,7 @@ import logging
 import os
 import re
 import threading
+import time
 import urllib.request
 
 log = logging.getLogger(__name__)
@@ -48,6 +49,21 @@ CUES_PATH = "/cues"
 # ~125 cues: a measured 316-cue document took 19.69 s and the service answered
 # 200 with the ORIGINAL English cues. 40 cues is ~2.4 s measured, a 3x margin.
 TRANSLATOR_BATCH_CUES = int(os.environ.get("TRANSLATOR_BATCH_CUES", "40"))
+
+# Whole-document work (``strict=True``) gets its own, longer timeout: a segment
+# that times out costs one cue, but a document batch that times out used to
+# kill the entire rendition (a 2064-cue document died at batch 51 and never got
+# written, so its ``subtitles.vtt?id=pt`` answered 503 forever). The Argos
+# service runs on CPU, one request at a time, and batches that took 2-7 s
+# regularly crossed 8 s under load.
+DOC_BATCH_TIMEOUT = float(os.environ.get("TRANSLATOR_DOC_TIMEOUT", "20"))
+# Attempts per document batch, the short wait between them, and the floor of the
+# split: a batch that keeps failing is halved (recursively) until it holds
+# DOC_MIN_SPLIT_CUES cues; only a batch that small failing means the service is
+# down, and only then does the document path give up.
+DOC_BATCH_ATTEMPTS = int(os.environ.get("TRANSLATOR_DOC_ATTEMPTS", "3"))
+DOC_RETRY_DELAYS = (0.5, 1.0)
+DOC_MIN_SPLIT_CUES = 5
 
 DEFAULT_MODEL_DIR = "/app/models/translate-en_pb-1_9"
 DEFAULT_THREADS = 2
@@ -388,18 +404,68 @@ class HttpTranslator:
         return (self.url + CUES_PATH) if self.url else ""
 
     # ------------------------------------------------------------ translation
-    def _send(self, cues: list[dict]) -> dict:
-        """POST the cues, retrying once; the last failure is raised."""
+    def _send(self, cues: list[dict], timeout: float | None = None) -> dict:
+        """POST the cues, retrying once; the last failure is raised.
+
+        This is the HLS-segment path: one extra attempt with the short timeout,
+        then the caller serves the original cue. Document work goes through
+        :meth:`_document_batch` instead.
+        """
+        wait = self.timeout if timeout is None else max(0.1, float(timeout))
         last: Exception | None = None
         for attempt in range(self.retries + 1):
             try:
-                return self._post(self.endpoint, {"cues": cues}, self.timeout)
+                return self._post(self.endpoint, {"cues": cues}, wait)
             except Exception as exc:  # noqa: BLE001 - fallback is the design
                 last = exc
                 if attempt < self.retries:
                     log.info("translator %s failed (%s), retrying once",
                              self.endpoint, exc)
         raise last if last is not None else RuntimeError("translator failed")
+
+    def _document_batch(self, cues: list[dict]) -> list[str]:
+        """Translate one document batch, returning its texts in request order.
+
+        A whole document is all-or-nothing, so a batch that fails is retried
+        up to ``DOC_BATCH_ATTEMPTS`` times with the long ``DOC_BATCH_TIMEOUT``;
+        a batch that still fails is split in half and each half is tried on its
+        own, down to ``DOC_MIN_SPLIT_CUES`` cues. Only a batch that small
+        failing too means the service is down: then this raises.
+        """
+        started = time.monotonic()
+        last: Exception | None = None
+        for attempt in range(1, DOC_BATCH_ATTEMPTS + 1):
+            sent = time.monotonic()
+            try:
+                answer = self._post(self.endpoint, {"cues": cues},
+                                    DOC_BATCH_TIMEOUT)
+                texts = _answer_texts(answer, cues)
+                if texts is None:
+                    raise ValueError("unusable cue list")
+            except Exception as exc:  # noqa: BLE001 - retried, then split
+                last = exc
+                took = time.monotonic() - sent
+                if attempt < DOC_BATCH_ATTEMPTS:
+                    delay = DOC_RETRY_DELAYS[
+                        min(attempt - 1, len(DOC_RETRY_DELAYS) - 1)
+                    ] if DOC_RETRY_DELAYS else 0.0
+                    log.info("translator %s: batch of %d cue(s) failed after "
+                             "%.2fs (%s), retrying in %.1fs", self.endpoint,
+                             len(cues), took, exc, delay)
+                    time.sleep(delay)
+            else:
+                return texts
+        took = time.monotonic() - started
+        if len(cues) <= DOC_MIN_SPLIT_CUES:
+            raise RuntimeError(
+                "translator failed: %s (a batch of %d cue(s) failed %d time(s) "
+                "in %.1fs: %s)" % (self.endpoint, len(cues), DOC_BATCH_ATTEMPTS,
+                                   took, last))
+        half = len(cues) // 2
+        log.warning("translator %s: splitting a batch of %d cue(s) after %d "
+                    "attempts in %.1fs (%s)", self.endpoint, len(cues),
+                    DOC_BATCH_ATTEMPTS, took, last)
+        return self._document_batch(cues[:half]) + self._document_batch(cues[half:])
 
     def translate_vtt(self, body: str, batch_cues=None, strict: bool = False) -> str:
         """Translate every cue of a WebVTT document, timing lines untouched.
@@ -419,8 +485,12 @@ class HttpTranslator:
 
         ``strict`` is for whole-document work (the player's ``subtitles.vtt``
         rendition): a failed batch raises ``RuntimeError`` instead of letting
-        untranslated text reach a cache file. The default stays lenient
-        because an HLS segment must never break playback.
+        untranslated text reach a cache file. That path is also given a longer
+        timeout and a second chance — each batch is retried, then split in
+        halves down to ``DOC_MIN_SPLIT_CUES`` cues — because one slow batch used
+        to throw away an entire multi-thousand-cue document. The default stays
+        lenient (one extra attempt, then the original body) because an HLS
+        segment must never break playback.
         """
         if not self.available():
             if strict:
@@ -446,6 +516,9 @@ class HttpTranslator:
                 payload = [{"id": cue["id"], "start": cue["start"],
                             "end": cue["end"], "text": cue["text"]}
                            for cue in chunk]
+                if strict:
+                    texts.extend(self._document_batch(payload))
+                    continue
                 answer = self._send(payload)
                 chunk_texts = _answer_texts(answer, chunk)
                 if chunk_texts is None:
