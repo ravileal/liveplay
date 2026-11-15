@@ -885,7 +885,14 @@ export function createExtras(ctx) {
   /* Wheel down over the picture opens the drawer, the way the standalone
      player did; a wheel with the HUD hidden only brings the HUD back. */
   function onStageWheel(evt) {
-    if (!evt || evt.deltaY <= 0 || state.strip) return;
+    if (!evt) return;
+    // Up closes what down opened: the wheel is one gesture, not a one-way door.
+    if (evt.deltaY < 0 && state.strip) {
+      closeStrip(true);
+      if (evt.preventDefault) evt.preventDefault();
+      return;
+    }
+    if (evt.deltaY <= 0 || state.strip) return;
     if (ctx.ui.hidden()) { ctx.ui.reveal(); if (evt.preventDefault) evt.preventDefault(); return; }
     if (!openStrip()) return;
     if (evt.preventDefault) evt.preventDefault();

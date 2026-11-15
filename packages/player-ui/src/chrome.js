@@ -402,7 +402,14 @@ export function createChrome(ctx) {
     state.menuOpen = true;
     markSelection();
     const active = nodes.subsMenu.querySelector('.pl-menu-item.is-selected') || menuItems()[0];
-    if (active && typeof active.focus === 'function') active.focus();
+    if (active && typeof active.focus === 'function') {
+      try { active.focus({ preventScroll: true }); } catch (e) { active.focus(); }
+      // A long track list can have the chosen row below the fold: the focus is
+      // only useful if the viewer can see where it landed.
+      if (typeof active.scrollIntoView === 'function') {
+        try { active.scrollIntoView({ block: 'nearest' }); } catch (e2) { /* noop */ }
+      }
+    }
     reveal();
   }
 
@@ -570,16 +577,17 @@ export function createChrome(ctx) {
       ctx.eng.toggle();
       return true;
     }
-    if (state.isTv) {
-      if (name === 'ArrowUp') return tvUp();
-      if (name === 'ArrowDown') return tvDown();
-      if (name === 'ArrowLeft' && tvSideways(-1)) return true;
-      if (name === 'ArrowRight' && tvSideways(1)) return true;
-    }
+    // The arrows are navigation on every surface: up/down walk the column
+    // (pill -> seek -> buttons, and down from the row opens the drawer), and
+    // left/right walk the row — the seek keeps them for the ±10 s step. Volume
+    // lives on its own button, its slider and `m`, never on a bare arrow: a
+    // viewer reaching for the D-pad should never change the loudness by accident.
+    if (name === 'ArrowUp') return tvUp();
+    if (name === 'ArrowDown') return tvDown();
+    if (name === 'ArrowLeft' && tvSideways(-1)) return true;
+    if (name === 'ArrowRight' && tvSideways(1)) return true;
     if (name === 'ArrowLeft') { ctx.eng.seekBy(-SEEK_STEP, 'left'); return true; }
     if (name === 'ArrowRight') { ctx.eng.seekBy(SEEK_STEP, 'right'); return true; }
-    if (name === 'ArrowUp') { nudgeVolume(VOL_STEP); return true; }
-    if (name === 'ArrowDown') { nudgeVolume(-VOL_STEP); return true; }
     if (name === 'm') { toggleMute(); return true; }
     if (name === 'f') { toggleFullscreen(); return true; }
     if (name === 's') { if (ctx.settings) ctx.settings.toggle(); return true; }

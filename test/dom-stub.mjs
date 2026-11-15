@@ -230,6 +230,12 @@ class StubNode {
     const all = this.querySelectorAll(selector);
     return all.length ? all[0] : null;
   }
+  /* Live HTMLCollection in the real DOM; the player reads `[0]` off it, so an
+     array is close enough — without it every code path that releases a thumb
+     threw once the drawer finished leaving. */
+  getElementsByTagName(tag) {
+    return this.querySelectorAll(String(tag).toLowerCase());
+  }
   getElementById(id) { return this.querySelector('#' + id); }
   /* The gesture code asks "did this press start on a control?" with a
      comma-separated selector; the nearest element that matches answers. */

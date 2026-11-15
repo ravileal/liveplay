@@ -142,6 +142,7 @@ export function createSubs(ctx) {
     off.className = 'pl-menu-item';
     off.setAttribute('role', 'option');
     off.setAttribute('data-id', '');
+    off.setAttribute('tabindex', '-1');
     off.textContent = 'Desligada';
     listen(off, 'click', () => choose(''));
     menu.appendChild(off);
@@ -163,6 +164,9 @@ export function createSubs(ctx) {
       row.className = 'pl-menu-item';
       row.setAttribute('role', 'option');
       row.setAttribute('data-id', String(track.id));
+      // Focusable: `openMenu()` puts the focus on the current track, and an
+      // <li> without tabindex swallows that focus and leaves it on the body.
+      row.setAttribute('tabindex', '-1');
       row.textContent = labelOf(track, counts[String(track.label || track.title || '')] > 1);
       listen(row, 'click', () => choose(String(track.id)));
       menu.appendChild(row);

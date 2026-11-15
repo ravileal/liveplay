@@ -15164,7 +15164,6 @@ var PREVIEW_DELAY_MS = 150;
 var PREVIEW_HIDE_MS = 600;
 var PREVIEW_W = 240;
 var SEEK_STEP = 10;
-var VOL_STEP = 10;
 function fmtTime(seconds) {
   const total = Math.max(0, Math.floor(Number(seconds) || 0));
   const h = Math.floor(total / 3600);
@@ -15476,7 +15475,19 @@ function createChrome(ctx) {
     state.menuOpen = true;
     markSelection();
     const active = nodes.subsMenu.querySelector(".pl-menu-item.is-selected") || menuItems()[0];
-    if (active && typeof active.focus === "function") active.focus();
+    if (active && typeof active.focus === "function") {
+      try {
+        active.focus({ preventScroll: true });
+      } catch (e) {
+        active.focus();
+      }
+      if (typeof active.scrollIntoView === "function") {
+        try {
+          active.scrollIntoView({ block: "nearest" });
+        } catch (e2) {
+        }
+      }
+    }
     reveal();
   }
   function closeMenu() {
@@ -15621,26 +15632,16 @@ function createChrome(ctx) {
       ctx.eng.toggle();
       return true;
     }
-    if (state.isTv) {
-      if (name === "ArrowUp") return tvUp();
-      if (name === "ArrowDown") return tvDown();
-      if (name === "ArrowLeft" && tvSideways(-1)) return true;
-      if (name === "ArrowRight" && tvSideways(1)) return true;
-    }
+    if (name === "ArrowUp") return tvUp();
+    if (name === "ArrowDown") return tvDown();
+    if (name === "ArrowLeft" && tvSideways(-1)) return true;
+    if (name === "ArrowRight" && tvSideways(1)) return true;
     if (name === "ArrowLeft") {
       ctx.eng.seekBy(-SEEK_STEP, "left");
       return true;
     }
     if (name === "ArrowRight") {
       ctx.eng.seekBy(SEEK_STEP, "right");
-      return true;
-    }
-    if (name === "ArrowUp") {
-      nudgeVolume(VOL_STEP);
-      return true;
-    }
-    if (name === "ArrowDown") {
-      nudgeVolume(-VOL_STEP);
       return true;
     }
     if (name === "m") {
@@ -16653,6 +16654,7 @@ function createSubs(ctx) {
     off.className = "pl-menu-item";
     off.setAttribute("role", "option");
     off.setAttribute("data-id", "");
+    off.setAttribute("tabindex", "-1");
     off.textContent = "Desligada";
     listen(off, "click", () => choose(""));
     menu.appendChild(off);
@@ -16673,6 +16675,7 @@ function createSubs(ctx) {
       row.className = "pl-menu-item";
       row.setAttribute("role", "option");
       row.setAttribute("data-id", String(track.id));
+      row.setAttribute("tabindex", "-1");
       row.textContent = labelOf(track, counts[String(track.label || track.title || "")] > 1);
       listen(row, "click", () => choose(String(track.id)));
       menu.appendChild(row);
@@ -17682,7 +17685,13 @@ function createExtras(ctx) {
   }
   if (nodes.stage) nodes.stage.addEventListener("click", onStageClickCapture, true);
   function onStageWheel(evt) {
-    if (!evt || evt.deltaY <= 0 || state.strip) return;
+    if (!evt) return;
+    if (evt.deltaY < 0 && state.strip) {
+      closeStrip(true);
+      if (evt.preventDefault) evt.preventDefault();
+      return;
+    }
+    if (evt.deltaY <= 0 || state.strip) return;
     if (ctx.ui.hidden()) {
       ctx.ui.reveal();
       if (evt.preventDefault) evt.preventDefault();

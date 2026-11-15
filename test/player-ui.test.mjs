@@ -204,8 +204,11 @@ test('a local target addresses the library routes by ref', async () => {
 test('handleKey reports whether the player consumed the key', () => {
   const env = setup();
   try {
-    assert.equal(env.player.handleKey('ArrowDown'), true, 'volume down is ours');
+    const video = env.wrap.querySelector('video');
+    const volume = video.volume;
+    assert.equal(env.player.handleKey('ArrowDown'), true, 'navigation down is ours');
     assert.equal(env.player.handleKey('ArrowUp'), true);
+    assert.equal(video.volume, volume, 'the arrows never touch the volume');
     assert.equal(env.player.handleKey('ArrowRight'), true);
     assert.equal(env.player.handleKey(' '), true);
     assert.equal(env.player.handleKey('m'), true);

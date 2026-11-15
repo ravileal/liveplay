@@ -25,6 +25,10 @@ const TOKEN = 's3cret';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 const settleTwice = async () => { await settle(); await settle(); };
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+/* The drawer leaves with a 210 ms fade (extras.css); the node is only dropped
+   when it ends, so a test that wants it gone has to outlast the transition. */
+const STRIP_EXIT_MS = 320;
 
 /* The timeline the engine answers for a real episode: five chapters (the first
    one at 0 s), a 29 s intro and a 92 s credits block. */
@@ -250,9 +254,15 @@ test('the arrows walk pill -> OSD and are consumed instead of reaching the host'
     assert.notEqual(env.doc.activeElement, skip, 'the focus left the pill for the OSD');
     assert.equal(env.video.currentTime, before, 'and the playhead did not move');
 
-    // Once the focus is in the OSD the arrows are the usual ±10 s again.
+    // With a control of the row focused the sideways arrows walk the row, so
+    // the seek needs an empty focus (the state the HUD is in while idle).
+    const row = env.doc.activeElement;
+    assert.equal(env.player.handleKey('ArrowRight'), true);
+    assert.notEqual(env.doc.activeElement, row, 'right walks the row');
+
+    env.$('#pl-seek').focus();
     env.player.handleKey('ArrowRight');
-    assert.equal(env.video.currentTime, before + 10);
+    assert.equal(env.video.currentTime, before + 10, 'on the seek, right is the 10 s step');
   } finally {
     env.player.destroy();
   }
@@ -489,4 +499,55 @@ test('destroy() takes the extras and the modal listeners back', async () => {
   env.player.destroy();
   assert.equal(gear.listenerCount(), 0, 'and unwired after destroy');
   assert.equal(env.container.children.length, 0);
+});
+
+test('the wheel closes the drawer it opened', async () => {
+  const env = setup({ routes: [['/markers/', MARKERS]] });
+  try {
+    await settle();
+    env.root.querySelector('.seek-peek').click();
+    await settle();
+    assert.ok(env.root.querySelector('.seek-strip'), 'the foot opens it');
+    env.$('.pl-stage').dispatchEvent({ type: 'wheel', deltaY: -120, target: env.$('.pl-stage') });
+    await settle();
+    // The close is a fade: the node stays on screen carrying `is-out` while the
+    // exit transition runs, and only then is it dropped. Never hand a stub node
+    // to assert.equal — the failure diff walks the object and hangs the file.
+    const leaving = env.root.querySelector('.seek-strip');
+    assert.equal(!!leaving && leaving.classList.contains('is-out'), true, 'a wheel up starts the exit');
+    await sleep(STRIP_EXIT_MS);
+    assert.equal(!!env.root.querySelector('.seek-strip'), false, 'and the drawer leaves for good');
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('opening the caption menu puts the focus on the track in use', async () => {
+  const fetchImpl = makeFetch([
+    ['/subtitles.vtt', 'WEBVTT\n\n00:00:00.000 --> 00:00:05.000\nOla\n'],
+    ['/subtitles', {
+      tracks: [
+        { id: '0', label: 'Inglês', lang: 'en' },
+        { id: '1', label: 'Português (auto)', lang: 'pt', translated: true },
+      ],
+    }],
+    ['/markers/', { duration: 600 }],
+  ]);
+  const env = setup({ fetch: fetchImpl });
+  try {
+    await settle();
+    await settle();
+    // The default rendition is the machine translation, and it is not the first
+    // row of the list: the menu has to open with the focus already on it.
+    const chosen = String(env.wrap.querySelector('#subs-select').value);
+    env.$('#subs-toggle').click();
+    await settle();
+    const focused = env.doc.activeElement;
+    assert.ok(focused, 'something took the focus');
+    assert.equal(focused.getAttribute('data-id'), chosen, 'the chosen track, not the top of the list');
+    assert.equal(focused.classList.contains('is-selected'), true, 'and it is the marked one');
+    assert.equal(focused === env.root.querySelector('.pl-menu-item'), false, 'never the first row');
+  } finally {
+    env.player.destroy();
+  }
 });
