@@ -27,7 +27,7 @@ import { createSubs } from './subs.js';
 import { createExtras } from './extras.js';
 import { createSettings } from './settings.js';
 
-export const VERSION = '0.3.2';
+export const VERSION = '0.3.3';
 
 function normalizeTarget(target) {
   if (!target || typeof target !== 'object') {

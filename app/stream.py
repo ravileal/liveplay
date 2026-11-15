@@ -90,6 +90,9 @@ SOURCE_SUBTITLE_PLAYLIST = "index_vtt.m3u8"
 SUBTITLE_SEGMENT_LIST = "index_vtt.csv"
 SUBTITLE_SEGMENT_PATTERN = "vtt%05d.vtt"
 SUBTITLE_LOG = "subtitles.log"
+# Written when the segmenter exits cleanly: it read the whole track, so the end
+# of the last cue (not the end of the video) is where the subtitles stop.
+SUBTITLE_DONE = "subtitles.done"
 SUBTITLE_SEGMENT_TIME = 4
 # Per-track full-document extraction (one ffmpeg per (torrent, file, track),
 # output is a single complete WebVTT file). Kept in a subdirectory of the HLS
@@ -1145,6 +1148,16 @@ class StreamEngine:
                     if now - entry.last_access <= HLS_IDLE_TIMEOUT:
                         continue
                     log.info("subtitle idle timeout, killing %s/%s", *key)
+                    try:
+                        # Keep the clean-exit signal even though the entry is
+                        # dropped: the cues stay on disk and the next playlist
+                        # must not restart the segmenter over them.
+                        if entry.proc is not None and entry.proc.poll() is not None \
+                                and entry.proc.returncode == 0 \
+                                and os.path.exists(entry.list_path):
+                            self._mark_subtitles_done(os.path.dirname(entry.list_path))
+                    except Exception as exc:  # noqa: BLE001 - bookkeeping only
+                        log.debug("subtitle done marker %s/%s: %s", *key, exc)
                     self._kill_locked(entry)
                     self._vtt.pop(key, None)
 
@@ -1972,10 +1985,21 @@ class StreamEngine:
         return rows
 
     def _subtitles_complete(self, hash_str: str, file_index: int, duration: float) -> bool:
-        """True when the segment list already reaches the end of the track."""
+        """True when the segmenter has nothing left to produce for this track.
+
+        Two references decide it. The ``SUBTITLE_DONE`` marker is authoritative:
+        a segmenter that exited with return code 0 read the whole track, so its
+        last cue may legitimately sit seconds before the end of the video (a
+        silent tail is normal) and no restart is needed. Without the marker the
+        only reference is the duration comparison: the end of the last cue in
+        the segment list must reach the video duration, 1 s of slack allowed.
+        """
+        out_dir = self._hls_out_dir(hash_str, file_index)
+        rows = self._read_segment_list(os.path.join(out_dir, SUBTITLE_SEGMENT_LIST))
+        if rows and os.path.exists(os.path.join(out_dir, SUBTITLE_DONE)):
+            return True
         if duration <= 0:
             return False
-        rows = self._read_segment_list(self._segment_list_path(hash_str, file_index))
         if not rows:
             return False
         return rows[-1][2] >= duration - 1.0
@@ -2003,6 +2027,12 @@ class StreamEngine:
                 entry.last_access = now
                 if entry.proc is not None and entry.proc.poll() is None:
                     return entry.list_path
+                if entry.proc is not None and entry.proc.poll() is not None \
+                        and entry.proc.returncode == 0:
+                    # A clean exit means the whole track was segmented; the last
+                    # cue may still sit seconds before the end of the video, so
+                    # the duration check must not restart it and wipe the cues.
+                    self._mark_subtitles_done(os.path.dirname(entry.list_path))
                 if now < entry.next_try:
                     return entry.list_path
             if self._subtitles_complete(hash_str, file_index,
@@ -2022,12 +2052,22 @@ class StreamEngine:
         except OSError:
             return
         for name in names:
-            if not (name.endswith(".vtt") or name == SUBTITLE_SEGMENT_LIST):
+            if not (name.endswith(".vtt") or name == SUBTITLE_SEGMENT_LIST
+                    or name == SUBTITLE_DONE):
                 continue
             try:
                 os.remove(os.path.join(out_dir, name))
             except OSError as exc:
                 log.debug("hls subtitle discard %s: %s", name, exc)
+
+    @staticmethod
+    def _mark_subtitles_done(out_dir: str) -> None:
+        """Record that the segmenter read the whole track (survives a restart)."""
+        try:
+            with open(os.path.join(out_dir, SUBTITLE_DONE), "w", encoding="utf-8"):
+                pass
+        except OSError as exc:
+            log.debug("hls subtitle done marker: %s", exc)
 
     def _spawn_subtitles_locked(self, hash_str: str, file_index: int, out_dir: str,
                                 sub: dict, restarts: int) -> _SubProc:
@@ -2207,7 +2247,10 @@ class StreamEngine:
             log.debug("hls discard %s/%s: %s", hash_str, file_index, exc)
             return
         for name in names:
-            if name in ("ffmpeg.log", SUBTITLE_LOG, SUBTITLE_SEGMENT_LIST):
+            # SUBTITLE_DONE is the subtitle segmenter's clean-exit marker,
+            # not the remuxer's to delete.
+            if name in ("ffmpeg.log", SUBTITLE_LOG, SUBTITLE_SEGMENT_LIST,
+                        SUBTITLE_DONE):
                 continue
             if name.endswith(".vtt"):
                 # Owned by the subtitle segmenter, not by the video remuxer.

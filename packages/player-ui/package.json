@@ -1,6 +1,6 @@
 {
   "name": "@ravileal/liveplay-player",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "Liveplay player UI as a mountable ES module: HLS playback, subtitle menu, seek preview, chapter bar, skip/next pills, torrent piece map, caption settings and TV-ready chrome, scoped to the container it mounts in.",
   "type": "module",
   "main": "./dist/player-ui.js",
