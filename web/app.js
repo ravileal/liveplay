@@ -1046,8 +1046,11 @@ import { mount as mountPlayerLib } from '/static/liveplay/player-ui.js';
       autoplay: opts.autoplay !== false,
       translate: !!DEEP.translate,
       // A TV remote has no pointer: no close/fullscreen buttons, and the
-      // arrows walk the HUD instead of touching the volume.
-      tv: isTvBox(),
+      // arrows walk the HUD instead of touching the volume. The shelf's own
+      // "Controle" mode is the same ten-foot surface, so it mounts the same
+      // player — otherwise testing the TV look on the desktop shows a player
+      // the TV never has.
+      tv: isTvBox() || state.view === 'tv',
       // The page's own resume keys: the cards read the fraction saved here.
       storagePrefix: 'tp.',
       // In an iframe the host's modal owns closing; standalone, the back
