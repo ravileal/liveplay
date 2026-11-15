@@ -2216,7 +2216,11 @@ class StreamEngine:
                 "-crf", TRANSCODE_CRF,
                 "-pix_fmt", "yuv420p",
                 "-profile:v", "high",
-                "-level", "5.1",
+                # No -level: libx264 derives a level from the resolution and
+                # bitrate. Pinning High@L5.1 on 1080p advertises more than TVs
+                # guarantee (High@L4.2 up to 1080p) and pushes such a device
+                # into a slow seek path. Deriving it keeps 1080p inside 4.2 and
+                # still raises the level by itself if a 4K source ever shows up.
                 # Keyframes every 4 s line up with -hls_time 4, keeping segments
                 # at 4 s and independently seekable.
                 "-force_key_frames", "expr:gte(t,n_forced*4)",

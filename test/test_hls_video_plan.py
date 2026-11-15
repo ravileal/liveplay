@@ -96,5 +96,35 @@ class VideoPlanTest(unittest.TestCase):
                 self.assertEqual(engine._video_plan(HASH, 0), "transcode")
 
 
+class SpawnArgsTest(unittest.TestCase):
+    """The ffmpeg argv built by _spawn_locked for each video branch."""
+
+    def _argv(self, tmp, stdout):
+        """Run _spawn_locked with ffprobe and ffmpeg stubbed, return the argv."""
+        engine = _engine(tmp)
+        popen = mock.Mock(return_value=mock.Mock(pid=4242))
+        with mock.patch.object(stream_mod.subprocess, "run", _probe(stdout)):
+            with mock.patch.object(stream_mod.subprocess, "Popen", popen):
+                engine._spawn_locked(HASH, 0, os.path.join(tmp, "hls"), 0)
+        self.assertTrue(popen.called, "spawn must reach subprocess.Popen")
+        return popen.call_args[0][0]
+
+    def test_transcode_leaves_level_to_the_encoder(self):
+        """A fixed High@L5.1 on 1080p exceeds what TVs guarantee (4.2)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            argv = self._argv(tmp, "hevc\nyuv420p10le\n")
+        self.assertNotIn("-level", argv, "libx264 must derive the level itself")
+        self.assertIn("-profile:v", argv)
+        self.assertEqual(argv[argv.index("-profile:v") + 1], "high")
+        self.assertIn("libx264", argv, "the transcode branch must re-encode")
+
+    def test_copy_branch_still_stream_copies(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            argv = self._argv(tmp, "h264\nyuv420p\n")
+        self.assertIn("-c:v", argv)
+        self.assertEqual(argv[argv.index("-c:v") + 1], "copy")
+        self.assertNotIn("-level", argv)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
