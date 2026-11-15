@@ -18,6 +18,8 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -298,6 +300,92 @@ class TranslationSwitchTest(unittest.TestCase):
         eng._translator = None
         with self.assertRaises(stream.TranslatorUnavailable):
             eng.enable_translation("h", 0)
+
+
+class _Reply:
+    """Handler stand-in that captures the JSON answer instead of a socket."""
+
+    def __init__(self):
+        self.status = None
+        self.payload = None
+
+    def _json(self, status, payload, **_kwargs):
+        self.status = int(status)
+        self.payload = payload
+
+
+def _wait_for(predicate, timeout=5.0):
+    """Poll a predicate until it holds (the warm-up runs on its own thread)."""
+    deadline = time.monotonic() + timeout
+    while not predicate() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return predicate()
+
+
+class TranslatePreExtractionTest(unittest.TestCase):
+    """``POST …/translate`` warms the translated document after answering."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.rpc = FakeRpc([{"index": 0, "name": "ep.mkv", "length": 1 << 20}])
+        self.engine = stream.StreamEngine(
+            self.rpc, self.tmp.name, os.path.join(self.tmp.name, "hls"),
+            "http://127.0.0.1:9")
+        self.engine._translator = HttpTranslator("http://translator:8080")
+        self.engine._probe_subtitle_streams = lambda _h, _i: (
+            [{"index": 2, "codec": "subrip", "lang": "eng", "title": "English"}],
+            1400.0)
+
+    def _post(self):
+        handler = _Reply()
+        with mock.patch.object(main, "ENGINE", self.engine):
+            main.Handler._translate(handler, "h", 0)
+        return handler
+
+    def test_translate_starts_the_translated_document_once(self):
+        calls = []
+        self.engine._ensure_full_subtitle_worker = (
+            lambda hash_str, file_index, resolved: calls.append(resolved))
+
+        handler = self._post()
+
+        self.assertEqual(handler.status, 200)
+        self.assertEqual(handler.payload,
+                         {"enabled": True, "playlist": "index_vtt_pt.m3u8"})
+        self.assertTrue(_wait_for(lambda: calls))
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(calls[0]["translated"])
+        self.assertEqual(calls[0]["ordinal"], 1)
+
+    def test_second_translate_reuses_the_same_worker(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        starts = []
+
+        def worker(key, hash_str, file_index, resolved, entry):
+            starts.append(key)
+            release.wait(5.0)
+
+        self.engine._run_full_subtitle = worker
+        real = self.engine._ensure_full_subtitle_worker
+        ensures = []
+
+        def ensure(*args):
+            ensures.append(args)
+            return real(*args)
+
+        self.engine._ensure_full_subtitle_worker = ensure
+
+        first = self._post()
+        self.assertTrue(_wait_for(lambda: starts))
+        second = self._post()
+        self.assertTrue(_wait_for(lambda: len(ensures) >= 2))
+
+        self.assertEqual(first.status, 200)
+        self.assertEqual(second.status, 200)
+        self.assertEqual(len(starts), 1, "one extraction for one track")
+        self.assertEqual(len(self.engine._sub_full), 1)
 
 
 class StaticTranslator:

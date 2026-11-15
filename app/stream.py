@@ -409,6 +409,11 @@ class StreamEngine:
         self.stream_timeout = STREAM_WAIT_TIMEOUT
 
         self._lock = threading.RLock()
+        # One whole-document subtitle extraction at a time. Without this a
+        # burst of track switches starts one ffmpeg per track, which shares the
+        # process that serves the video and shows up as a stutter; queued
+        # extractions cost ~0.15 s each once they read the file from disk.
+        self._extract_slots = threading.Semaphore(1)
         self._durations: dict = {}   # (hash, índice) -> duração real do arquivo
         self._hls: dict[tuple[str, int], _HlsProc] = {}
         self._vtt: dict[tuple[str, int], _SubProc] = {}
@@ -481,6 +486,31 @@ class StreamEngine:
         if local is not None:
             return local["path"]
         return self._stream_url(hash_str, file_index)
+
+    def _subtitle_source(self, hash_str: str, file_index: int) -> str:
+        """ffmpeg's ``-i`` for a subtitle extraction: the local file when complete.
+
+        Reading a whole document through the piece-aware ``/stream`` handler
+        costs ~9x more than reading the same bytes from disk (measured on a
+        339 MB MKV: 1.23 s versus 0.14 s) and that cost lands on the process
+        serving the video. A file whose every byte is already on disk has
+        nothing to wait for, so the extraction reads it directly; a partial
+        file keeps the piece-aware source, which is what makes it wait instead
+        of reading data that is not there yet.
+        """
+        try:
+            torrent = self._torrent(hash_str)
+            entry = self._file_entry(torrent, file_index)
+            length = int(entry.get("length") or 0)
+            done = int(entry.get("bytesCompleted") or 0)
+            if length > 0 and done >= length:
+                path = self._path_from_entry(entry, torrent, hash_str, file_index)
+                if os.path.isfile(path):
+                    return path
+        except Exception as exc:  # noqa: BLE001 - the stream source always works
+            log.debug("subtitle source lookup failed for %s/%s: %s",
+                      hash_str, file_index, exc)
+        return self.source_input(hash_str, file_index)
 
     def _torrent(self, hash_str: str) -> dict:
         """One ``torrent-get`` snapshot, or the synthetic one of a library file.
@@ -1574,6 +1604,31 @@ class StreamEngine:
                  hash_str, file_index, plan.get("index"))
         return TRANSLATED_PLAYLIST
 
+    def preextract_translated_document(self, hash_str: str, file_index: int) -> bool:
+        """Start the translated whole-document extraction in the background.
+
+        Called right after ``POST …/translate`` answers, so the first switch to
+        the translated track finds the document already on disk instead of
+        waiting ~20 s for the whole-document translation. Idempotent: the
+        extraction worker and the cached file both short-circuit, and a probe
+        that has not succeeded yet is simply retried on the next request.
+        """
+        probed = self._probe_subtitle_streams(hash_str, file_index)
+        if probed is None:
+            return False
+        candidates, _duration = probed
+        if not candidates:
+            return False
+        plan = self._sub_plan(hash_str, file_index)
+        if plan is None or not plan.get("translate"):
+            return False
+        resolved = self._resolve_subtitle_track(hash_str, file_index,
+                                                len(candidates))
+        if _file_ready(self._full_subtitle_path(hash_str, file_index, resolved)):
+            return True
+        self._ensure_full_subtitle_worker(hash_str, file_index, resolved)
+        return True
+
     # ----------------------------------------- per-track subtitle list / VTT
     @staticmethod
     def _localize_subtitle_title(title: str | None) -> str:
@@ -1765,14 +1820,17 @@ class StreamEngine:
             if resolved.get("translated"):
                 body = self._translated_source_document(hash_str, file_index, resolved)
             else:
-                proc = self._extract_full_vtt(hash_str, file_index, resolved["index"],
-                                              raw_path)
-                with self._lock:
-                    entry["proc"] = proc
-                returncode = proc.wait()
-                with self._lock:
-                    entry["proc"] = None
-                    entry["last_access"] = time.monotonic()
+                # Serialised: a sequence of track switches queues here instead
+                # of running one ffmpeg per track over the same server.
+                with self._extract_slots:
+                    proc = self._extract_full_vtt(hash_str, file_index,
+                                                  resolved["index"], raw_path)
+                    with self._lock:
+                        entry["proc"] = proc
+                    returncode = proc.wait()
+                    with self._lock:
+                        entry["proc"] = None
+                        entry["last_access"] = time.monotonic()
                 if returncode != 0:
                     raise RuntimeError("ffmpeg exited with %s" % returncode)
                 if not _file_ready(raw_path):
@@ -1855,7 +1913,7 @@ class StreamEngine:
             "-loglevel", "error",
             "-nostdin",
             "-y",
-            "-i", self.source_input(hash_str, file_index),
+            "-i", self._subtitle_source(hash_str, file_index),
             "-map", "0:%d" % int(stream_index),
             "-c:s", "webvtt",
             "-f", "webvtt",
@@ -2088,7 +2146,7 @@ class StreamEngine:
             "-hide_banner",
             "-loglevel", "warning",
             "-nostdin",
-            "-i", self.source_input(hash_str, file_index),
+            "-i", self._subtitle_source(hash_str, file_index),
             "-map", "0:%d" % sub["index"],
             "-c:s", "webvtt",
             "-f", "segment",

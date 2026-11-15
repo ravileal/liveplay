@@ -264,6 +264,124 @@ class FullDocumentTest(unittest.TestCase):
         self.assertEqual(self.calls, [2])
 
 
+class _FileRpc:
+    """One-file torrent whose ``bytesCompleted`` the test chooses."""
+
+    def __init__(self, dirpath, name, size, completed, piece=4096):
+        self.torrent_dict = {
+            "downloadDir": dirpath,
+            "pieceSize": piece,
+            "pieceCount": max(1, (size + piece - 1) // piece),
+            "pieces": "",
+            "files": [{"index": 0, "name": name, "length": size,
+                       "bytesCompleted": completed, "wanted": True}],
+        }
+
+    def torrent(self, hash_str):
+        return self.torrent_dict
+
+
+class SubtitleSourceTest(unittest.TestCase):
+    """A complete file is read from disk; a partial one stays piece-aware."""
+
+    SIZE = 16
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.path = os.path.join(self.tmp, "sample.mkv")
+        with open(self.path, "wb") as fh:
+            fh.write(b"x" * self.SIZE)
+
+    def _engine(self, completed, size=SIZE):
+        rpc = _FileRpc(self.tmp, "sample.mkv", size, completed)
+        return stream_mod.StreamEngine(rpc, self.tmp,
+                                       os.path.join(self.tmp, "hls"),
+                                       "http://127.0.0.1:9")
+
+    def test_complete_file_is_read_from_disk(self):
+        engine = self._engine(self.SIZE)
+
+        self.assertEqual(engine._subtitle_source(HASH, 0), self.path)
+
+    def test_partial_file_keeps_the_stream_url(self):
+        engine = self._engine(self.SIZE - 1)
+
+        self.assertEqual(
+            engine._subtitle_source(HASH, 0),
+            "http://127.0.0.1:9/stream/%s/0" % HASH)
+
+    def test_complete_file_missing_on_disk_falls_back_to_the_stream(self):
+        os.remove(self.path)
+        engine = self._engine(self.SIZE)
+
+        self.assertEqual(
+            engine._subtitle_source(HASH, 0),
+            "http://127.0.0.1:9/stream/%s/0" % HASH)
+
+    def test_extraction_argv_carries_the_local_path(self):
+        engine = self._engine(self.SIZE)
+        out = os.path.join(self.tmp, "out", "track00.vtt")
+
+        with mock.patch.object(stream_mod.subprocess, "Popen") as popen:
+            engine._extract_full_vtt(HASH, 0, 2, out)
+
+        cmd = popen.call_args[0][0]
+        self.assertIn(self.path, cmd)
+        self.assertFalse([part for part in cmd if str(part).startswith("http")])
+        self.assertEqual(cmd[cmd.index("-i") + 1], self.path)
+
+
+class ConcurrentExtractionTest(unittest.TestCase):
+    """Two documents never extract at the same time: the second one queues."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.engine = _engine(self.tmp)
+        self.lock = threading.Lock()
+        self.active = 0
+        self.peak = 0
+
+    def _extract(self, hash_str, file_index, stream_index, path):
+        with self.lock:
+            self.active += 1
+            self.peak = max(self.peak, self.active)
+        time.sleep(0.2)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(VTT_BODY)
+        with self.lock:
+            self.active -= 1
+        return _Proc()
+
+    def test_two_workers_never_extract_together(self):
+        self.engine._extract_full_vtt = self._extract
+        threads = []
+        for ordinal in (0, 1):
+            resolved = {"ordinal": ordinal, "translated": False,
+                        "index": ordinal + 2}
+            entry = {
+                "path": self.engine._full_subtitle_path(HASH, 0, resolved),
+                "thread": None, "proc": None, "started": 0.0, "last_access": 0.0,
+            }
+            key = (HASH, 0, ordinal, False)
+            threads.append(threading.Thread(
+                target=self.engine._run_full_subtitle,
+                args=(key, HASH, 0, resolved, entry)))
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(15)
+
+        self.assertEqual(self.peak, 1)
+        for ordinal in (0, 1):
+            path = self.engine._full_subtitle_path(
+                HASH, 0, {"ordinal": ordinal, "translated": False})
+            self.assertTrue(os.path.isfile(path))
+            self.assertFalse(os.path.exists(path + ".part"))
+
+
 class _StubEngine:
     def __init__(self):
         self.hls_dir = tempfile.mkdtemp()

@@ -19,6 +19,7 @@ import os
 import re
 import shutil
 import sys
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
@@ -270,6 +271,21 @@ def authorized(path: str, query, headers) -> bool:
     if not supplied:
         supplied = headers.get("X-Player-Token") or ""
     return hmac.compare_digest(str(supplied), PLAYER_TOKEN)
+
+
+def _preextract_subtitles(engine, hash_str: str, index: int) -> None:
+    """Background warm-up of the translated subtitle document.
+
+    Runs on its own thread after ``POST …/translate`` has already answered, so
+    a slow probe, a missing track or a translator hiccup can never turn the
+    switch into an error or a wait.
+    """
+    try:
+        engine.preextract_translated_document(hash_str, index)
+    except Exception as exc:  # noqa: BLE001 - the request already succeeded
+        sys.stderr.write("subtitle pre-extraction failed %s/%d: %s\n"
+                         % (hash_str, index, exc))
+        sys.stderr.flush()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -694,6 +710,15 @@ class Handler(BaseHTTPRequestHandler):
         except (KeyError, IndexError, FileNotFoundError):
             return self._json(404, {"error": "file not found"})
         self._json(200, {"enabled": True, "playlist": playlist})
+        # Warm the whole translated document off the request path: the first
+        # switch to "Português (auto)" would otherwise wait for the whole
+        # ~20 s translation. Best effort and idempotent.
+        threading.Thread(
+            target=_preextract_subtitles,
+            args=(ENGINE, hash_str, index),
+            name="subtitle-pre-extract-%s" % hash_str,
+            daemon=True,
+        ).start()
 
     # --------------------------------------------------------------- stream
     def _file_meta(self, hash_str: str, index: int):
