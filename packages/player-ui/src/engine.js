@@ -7,6 +7,7 @@
 import Hls from '../vendor/hls.min.cjs';
 import { waitingLabel, WAIT_MS } from './waiting.js';
 import { sanitizeMarkers } from './markers.js';
+import { createSeekGuard } from './seekguard.js';
 
 const RETRY_MS = 2000;
 const MAX_RETRIES = 60;
@@ -75,7 +76,11 @@ export function createEngine(ctx) {
     reportAt: 0,
     lastSaveAt: 0,
     destroyed: false,
+    seekPending: false,
   };
+
+  /* Keeps insisting on a seek the growing playlist has not covered yet. */
+  const guard = createSeekGuard();
 
   /* Listeners are tracked so `destroy()` can take every one of them back. */
   const bound = [];
@@ -216,6 +221,7 @@ export function createEngine(ctx) {
 
   function tickWaiting() {
     if (state.destroyed || !state.gen) return;
+    tickSeekGuard();
     // A library file waits for nothing: "aguardando dados" is torrent
     // vocabulary and would be a lie there.
     if (isLocal) { hideWaiting(); return; }
@@ -236,6 +242,26 @@ export function createEngine(ctx) {
     if (!state.waitAt) state.waitAt = now;
     if (now - state.waitAt >= WAIT_MS) showWaiting();
     else hideWaiting();
+  }
+
+  /* A seek the EVENT playlist does not cover yet is clamped by hls.js to the
+     frontier. The guard keeps the target alive so this tick can put the
+     playhead back there once production has moved. */
+  function tickSeekGuard() {
+    const verdict = guard.tick(Number(video.currentTime) || 0, Date.now());
+    if (verdict === 'retry') {
+      state.seekPending = true;
+      const target = guard.target();
+      try { video.currentTime = target; } catch (e) { /* seek before metadata */ }
+      refreshLoading();
+      return;
+    }
+    if (verdict === 'landed' || verdict === 'expired') {
+      // Expired is silent on purpose: the user only sees that the playhead
+      // stopped, never an error about a seek the server had not produced yet.
+      state.seekPending = false;
+      refreshLoading();
+    }
   }
 
   function torrentState() {
@@ -287,7 +313,12 @@ export function createEngine(ctx) {
     let loading = false;
     let label = '';
 
-    if (state.waiting) {
+    if (state.seekPending) {
+      // A seek is still chasing a target the playlist has not produced yet:
+      // the ring stays up while the guard retries.
+      loading = true;
+      label = labelFromTorrent();
+    } else if (state.waiting) {
       loading = true;
       label = labelFromTorrent();
     } else if (!video.paused && !video.ended) {
@@ -336,6 +367,10 @@ export function createEngine(ctx) {
     const duration = state.duration > 0 ? state.duration : Number(video.duration) || 0;
     const limit = duration > 0 ? duration : Number.MAX_SAFE_INTEGER;
     const next = Math.min(limit, Math.max(0, Number(seconds) || 0));
+    // The playlist may still be growing: remember where the user wants to be,
+    // so the periodic tick can insist on it while hls.js clamps to the
+    // frontier of what has already been produced.
+    guard.arm(next, Date.now());
     try { video.currentTime = next; } catch (e) { /* seek before metadata */ }
     resetWaitingClock();
     ctx.ui.paintProgress();
@@ -519,9 +554,12 @@ export function createEngine(ctx) {
     if (!isLocal) {
       pollTorrents();
       state.pollTimer = setInterval(pollTorrents, POLL_MS);
-      state.waitTimer = setInterval(tickWaiting, TICK_MS);
       resetWaitingClock();
     }
+    // The tick runs for library files too: besides the waiting overlay it
+    // drives the seek guard, and a local conversion grows the playlist the
+    // same way a torrent one does.
+    state.waitTimer = setInterval(tickWaiting, TICK_MS);
     // Subtitles: the translation request has to land BEFORE the list, or the
     // pt-BR rendition is published after the default was already chosen.
     const beforeList = opts.translate && ctx.subs.enableTranslation ? ctx.subs.enableTranslation() : Promise.resolve();
@@ -566,6 +604,8 @@ export function createEngine(ctx) {
   function destroy() {
     state.destroyed = true;
     state.gen++;
+    guard.cancel();
+    state.seekPending = false;
     savePosition();
     reportSnapshot();
     clearTimers();

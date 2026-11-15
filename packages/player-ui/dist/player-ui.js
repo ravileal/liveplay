@@ -7257,7 +7257,7 @@ var require_hls_min = __commonJS({
             }
           }
         }));
-        var vs = "1.7.4", ms = {}, ps = 0, ys = (function() {
+        var vs = "1.7.4", ms2 = {}, ps = 0, ys = (function() {
           function t2(t3, r4, i3, n2) {
             var a2 = this;
             this.error = null, this.hls = void 0, this.id = void 0, this.instanceNo = ps++, this.observer = void 0, this.frag = null, this.part = null, this.useWorker = void 0, this.workerContext = null, this.transmuxer = null, this.onTransmuxComplete = void 0, this.onFlush = void 0, this.onWorkerMessage = function(e2) {
@@ -7297,15 +7297,15 @@ var require_hls_min = __commonJS({
               s2.workerPath;
               try {
                 s2.workerPath ? (u2.log("loading Web Worker " + s2.workerPath + ' for "' + r4 + '"'), this.workerContext = (function(e2) {
-                  var t4 = ms[e2];
+                  var t4 = ms2[e2];
                   if (t4) return t4.clientCount++, t4;
                   var r5 = new self.URL(e2, self.location.href).href, i4 = { worker: new self.Worker(r5), scriptURL: r5, clientCount: 1 };
-                  return ms[e2] = i4, i4;
+                  return ms2[e2] = i4, i4;
                 })(s2.workerPath)) : (u2.log('injecting Web Worker for "' + r4 + '"'), this.workerContext = (function() {
-                  var t4 = ms[vs];
+                  var t4 = ms2[vs];
                   if (t4) return t4.clientCount++, t4;
                   var r5 = new self.Blob(["var exports={};var module={exports:exports};function define(f){f()};define.amd=true;(" + e.toString() + ")(true);"], { type: "text/javascript" }), i4 = self.URL.createObjectURL(r5), n3 = { worker: new self.Worker(i4), objectURL: i4, clientCount: 1 };
-                  return ms[vs] = n3, n3;
+                  return ms2[vs] = n3, n3;
                 })());
                 var d2 = this.workerContext.worker;
                 d2.addEventListener("message", this.onWorkerMessage), d2.addEventListener("error", this.onWorkerError), d2.postMessage({ instanceNo: this.instanceNo, cmd: "init", typeSupported: l2, id: r4, config: ar(s2) });
@@ -7326,10 +7326,10 @@ var require_hls_min = __commonJS({
             if (this.workerContext) {
               var e2 = this.workerContext.worker;
               this.workerContext = null, e2.removeEventListener("message", this.onWorkerMessage), e2.removeEventListener("error", this.onWorkerError), (function(e3) {
-                var t3 = ms[e3 || vs];
+                var t3 = ms2[e3 || vs];
                 if (t3 && 1 == t3.clientCount--) {
                   var r4 = t3.worker, i3 = t3.objectURL;
-                  delete ms[e3 || vs], i3 && self.URL.revokeObjectURL(i3), r4.terminate();
+                  delete ms2[e3 || vs], i3 && self.URL.revokeObjectURL(i3), r4.terminate();
                 }
               })(this.hls.config.workerPath);
             }
@@ -15933,8 +15933,69 @@ function chapterAt(list, t) {
   return index < 0 ? null : list[index];
 }
 
+// src/seekguard.js
+var TOLERANCE_S = 3;
+var RETRY_MS = 1200;
+var GRACE_MS = 45e3;
+function ms(value, fallback) {
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, graceMs = GRACE_MS } = {}) {
+  const near = ms(tolerance, TOLERANCE_S);
+  const every = ms(retryMs, RETRY_MS);
+  const grace = ms(graceMs, GRACE_MS);
+  let goal = null;
+  let deadline = 0;
+  let nextRetry = 0;
+  function clear() {
+    goal = null;
+    deadline = 0;
+    nextRetry = 0;
+  }
+  return {
+    /* A new seek always wins over the one in flight: both the clock and the
+       retry slot start over from `now`. */
+    arm(target, now) {
+      const to = Number(target);
+      const at = Number(now);
+      if (!Number.isFinite(to) || !Number.isFinite(at)) {
+        clear();
+        return;
+      }
+      goal = to;
+      deadline = at + grace;
+      nextRetry = at;
+    },
+    cancel() {
+      clear();
+    },
+    target() {
+      return goal;
+    },
+    /* tick(position, now) -> 'idle' | 'retry' | 'landed' | 'expired'. */
+    tick(position, now) {
+      if (goal === null) return "idle";
+      const at = Number(now);
+      if (!Number.isFinite(at)) return "idle";
+      const pos = Number(position);
+      if (Number.isFinite(pos) && Math.abs(pos - goal) <= near) {
+        clear();
+        return "landed";
+      }
+      if (at >= deadline) {
+        clear();
+        return "expired";
+      }
+      if (at < nextRetry) return "idle";
+      nextRetry = at + every;
+      return "retry";
+    }
+  };
+}
+
 // src/engine.js
-var RETRY_MS = 2e3;
+var RETRY_MS2 = 2e3;
 var MAX_RETRIES = 60;
 var POLL_MS = 2e3;
 var TICK_MS = 1e3;
@@ -15999,8 +16060,10 @@ function createEngine(ctx) {
     autoplay: opts.autoplay !== false,
     reportAt: 0,
     lastSaveAt: 0,
-    destroyed: false
+    destroyed: false,
+    seekPending: false
   };
+  const guard = createSeekGuard();
   const bound = [];
   function listen(el, type, fn, opts2) {
     if (!el || typeof el.addEventListener !== "function") return;
@@ -16117,6 +16180,7 @@ function createEngine(ctx) {
   }
   function tickWaiting() {
     if (state.destroyed || !state.gen) return;
+    tickSeekGuard();
     if (isLocal) {
       hideWaiting();
       return;
@@ -16138,6 +16202,23 @@ function createEngine(ctx) {
     if (!state.waitAt) state.waitAt = now;
     if (now - state.waitAt >= WAIT_MS) showWaiting();
     else hideWaiting();
+  }
+  function tickSeekGuard() {
+    const verdict = guard.tick(Number(video.currentTime) || 0, Date.now());
+    if (verdict === "retry") {
+      state.seekPending = true;
+      const target2 = guard.target();
+      try {
+        video.currentTime = target2;
+      } catch (e) {
+      }
+      refreshLoading();
+      return;
+    }
+    if (verdict === "landed" || verdict === "expired") {
+      state.seekPending = false;
+      refreshLoading();
+    }
   }
   function torrentState() {
     const t = state.torrent || {};
@@ -16179,7 +16260,10 @@ function createEngine(ctx) {
     if (state.destroyed) return;
     let loading = false;
     let label = "";
-    if (state.waiting) {
+    if (state.seekPending) {
+      loading = true;
+      label = labelFromTorrent();
+    } else if (state.waiting) {
       loading = true;
       label = labelFromTorrent();
     } else if (!video.paused && !video.ended) {
@@ -16230,6 +16314,7 @@ function createEngine(ctx) {
     const duration = state.duration > 0 ? state.duration : Number(video.duration) || 0;
     const limit = duration > 0 ? duration : Number.MAX_SAFE_INTEGER;
     const next = Math.min(limit, Math.max(0, Number(seconds) || 0));
+    guard.arm(next, Date.now());
     try {
       video.currentTime = next;
     } catch (e) {
@@ -16360,7 +16445,7 @@ function createEngine(ctx) {
       if (token !== state.gen) return;
       destroyHls();
       startHls(token);
-    }, RETRY_MS);
+    }, RETRY_MS2);
   }
   function tryPlay() {
     if (!state.autoplay) return;
@@ -16399,9 +16484,9 @@ function createEngine(ctx) {
     if (!isLocal) {
       pollTorrents();
       state.pollTimer = setInterval(pollTorrents, POLL_MS);
-      state.waitTimer = setInterval(tickWaiting, TICK_MS);
       resetWaitingClock();
     }
+    state.waitTimer = setInterval(tickWaiting, TICK_MS);
     const beforeList = opts.translate && ctx.subs.enableTranslation ? ctx.subs.enableTranslation() : Promise.resolve();
     beforeList.then(() => ctx.subs.load()).catch(() => ctx.subs.load());
     startHls(token);
@@ -16450,6 +16535,8 @@ function createEngine(ctx) {
   function destroy() {
     state.destroyed = true;
     state.gen++;
+    guard.cancel();
+    state.seekPending = false;
     savePosition();
     reportSnapshot();
     clearTimers();
@@ -18264,7 +18351,7 @@ function createSettings(ctx) {
 }
 
 // src/index.js
-var VERSION = "0.3.7";
+var VERSION = "0.3.8";
 function normalizeTarget(target) {
   if (!target || typeof target !== "object") {
     throw new TypeError("mount(container, { target }): target is required");
