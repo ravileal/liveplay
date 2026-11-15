@@ -16,6 +16,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app"))
@@ -131,6 +132,114 @@ class SubtitlePlaylistTest(unittest.TestCase):
 
         with self.assertRaises(FileNotFoundError):
             self.engine.subtitle_playlist(*self.key, translated=False)
+
+
+class PlaylistReuseTest(unittest.TestCase):
+    """What ``ensure_hls`` may reuse instead of starting a new remuxer.
+
+    Measured on a complete episode: ``index.m3u8`` held 203 segments (~13 of
+    24 minutes) with no ENDLIST and no ffmpeg alive — the leftover of a restart
+    in the middle of the conversion. It was served as if it were live, and the
+    video stalled where those segments ended. An open playlist next to a
+    complete file is therefore garbage, not output.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.engine = _engine(self.tmp)
+        self.key = ("abc123", 0)
+        self.out_dir = self.engine._hls_out_dir(*self.key)
+        os.makedirs(self.out_dir, exist_ok=True)
+        self.playlist = os.path.join(self.out_dir, "index.m3u8")
+
+    def _file(self, complete, duration=1420.0):
+        size = 1024
+        self.engine._torrent = lambda hash_str: {"downloadDir": self.tmp}
+        self.engine._file_entry = lambda torrent, index: {
+            "name": "episode.mkv", "length": size,
+            "bytesCompleted": size if complete else size // 2,
+        }
+        self.engine._expected_duration = lambda hash_str, index: duration
+
+    def _write_playlist(self, segments, endlist):
+        body = ["#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:4\n"
+                "#EXT-X-PLAYLIST-TYPE:EVENT\n"]
+        body.extend("#EXTINF:4.000000,\nseg%05d.m4s\n" % i for i in range(segments))
+        if endlist:
+            body.append("#EXT-X-ENDLIST\n")
+        with open(self.playlist, "w", encoding="utf-8") as fh:
+            fh.write("".join(body))
+
+    def _register(self, returncode=0, live=False):
+        proc = mock.Mock()
+        proc.poll.return_value = None if live else returncode
+        proc.returncode = returncode
+        self.engine._hls[self.key] = stream_mod._HlsProc(
+            proc, self.out_dir, self.playlist)
+
+    def _stub_spawn(self):
+        fresh = stream_mod._HlsProc(mock.Mock(), self.out_dir, self.playlist)
+        self.engine._spawn_locked = mock.Mock(return_value=fresh)
+        return self.engine._spawn_locked
+
+    def test_complete_file_without_endlist_is_remuxed(self):
+        """A dead remuxer's open playlist must not be served forever."""
+        self._file(complete=True)
+        self._write_playlist(segments=203, endlist=False)
+        self._register(returncode=0)
+        spawn = self._stub_spawn()
+
+        path = self.engine.ensure_hls(*self.key)
+
+        self.assertTrue(spawn.called, "the leftover must give way to a new remuxer")
+        self.assertEqual(path, self.playlist)
+        self.assertFalse(os.path.exists(self.playlist), "the leftover was discarded")
+
+    def test_complete_file_without_any_entry_is_remuxed(self):
+        self._file(complete=True)
+        self._write_playlist(segments=203, endlist=False)
+        spawn = self._stub_spawn()
+
+        self.engine.ensure_hls(*self.key)
+
+        self.assertTrue(spawn.called)
+        self.assertFalse(os.path.exists(self.playlist))
+
+    def test_complete_file_with_endlist_covering_it_is_reused(self):
+        self._file(complete=True)
+        self._write_playlist(segments=360, endlist=True)      # 1440 s >= 1420 s
+        spawn = self._stub_spawn()
+
+        path = self.engine.ensure_hls(*self.key)
+
+        self.assertFalse(spawn.called, "a closed playlist needs no re-encode")
+        self.assertEqual(path, self.playlist)
+        self.assertTrue(os.path.exists(self.playlist))
+
+    def test_incomplete_file_keeps_serving_the_open_playlist(self):
+        """Watch-while-downloading must not regress into a remux loop."""
+        self._file(complete=False)
+        self._write_playlist(segments=60, endlist=False)
+        self._register(returncode=0)
+        spawn = self._stub_spawn()
+
+        path = self.engine.ensure_hls(*self.key)
+
+        self.assertFalse(spawn.called)
+        self.assertEqual(path, self.playlist)
+        self.assertTrue(os.path.exists(self.playlist))
+
+    def test_live_remuxer_returns_its_playlist_untouched(self):
+        self._file(complete=True)
+        self._write_playlist(segments=60, endlist=False)
+        self._register(live=True)
+        spawn = self._stub_spawn()
+
+        path = self.engine.ensure_hls(*self.key)
+
+        self.assertFalse(spawn.called, "a running conversion keeps its own output")
+        self.assertEqual(path, self.playlist)
+        self.assertTrue(os.path.exists(self.playlist))
 
 
 if __name__ == "__main__":

@@ -2388,19 +2388,18 @@ class StreamEngine:
                 # Exited cleanly and left usable output behind: nothing left to do
                 # (a playlist that stops short of the file does not count).
                 if entry.proc is not None and entry.proc.returncode == 0 \
-                        and _playlist_usable(entry.playlist) \
-                        and self._playlist_covers(hash_str, file_index, entry.playlist,
-                                                  expected):
+                        and self._reusable_playlist(hash_str, file_index,
+                                                    entry.playlist, complete, expected):
                     return entry.playlist
             # Complete file with a finished playlist that covers the whole file:
             # reuse it. A truncated one is discarded below and remuxed.
-            if complete and _playlist_usable(target) \
-                    and self._playlist_covers(hash_str, file_index, target, expected):
+            if complete and self._reusable_playlist(hash_str, file_index, target,
+                                                    complete, expected):
                 return target
             restarts = (entry.restarts + 1) if entry is not None else 1
             spawn_dir = entry.out_dir if entry is not None else out_dir
-            playlist_ok = _playlist_usable(target) and self._playlist_covers(
-                hash_str, file_index, target, expected)
+            playlist_ok = self._reusable_playlist(hash_str, file_index, target,
+                                                  complete, expected)
             # A playlist no live remuxer owns, without a single usable segment,
             # is the degenerate output of an ffmpeg that could not read the whole
             # input. Drop it so the retry starts clean instead of reusing it,
@@ -2445,6 +2444,29 @@ class StreamEngine:
             with self._lock:
                 self._durations[key] = duration
         return duration or 0.0
+
+    def _reusable_playlist(self, hash_str: str, file_index: int, playlist: str,
+                           complete: bool, expected: float | None = None) -> bool:
+        """True when the playlist already on disk may be served as it is.
+
+        Never called while a live remuxer owns *playlist*: that case returns
+        early in ``ensure_hls``, and an open playlist is exactly what a running
+        conversion produces.
+
+        With the file complete there is no writer left, so a playlist that never
+        reached ENDLIST is the leftover of an ffmpeg killed mid-run (a restart,
+        an OOM kill): it ends where that process stopped and serving it freezes
+        the video there. Such a leftover is garbage: discard it and remux.
+        While the torrent is still downloading an open playlist is the expected
+        output, so it keeps playing until the rest arrives.
+        """
+        total, endlist, count = _playlist_totals(playlist)
+        if count == 0 or total <= 0:
+            # Degenerate output (only zero-length segments) is never proof.
+            return False
+        if not endlist:
+            return not complete
+        return self._playlist_covers(hash_str, file_index, playlist, expected)
 
     def _playlist_covers(self, hash_str: str, file_index: int, playlist: str,
                          expected: float | None = None) -> bool:

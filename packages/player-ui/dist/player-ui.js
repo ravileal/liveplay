@@ -18373,7 +18373,7 @@ function createSettings(ctx) {
 }
 
 // src/index.js
-var VERSION = "0.3.9";
+var VERSION = "0.3.10";
 function normalizeTarget(target) {
   if (!target || typeof target !== "object") {
     throw new TypeError("mount(container, { target }): target is required");
