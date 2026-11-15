@@ -430,7 +430,7 @@ class _FakeTranslator:
     def available(self):
         return True
 
-    def translate_vtt(self, body):
+    def translate_vtt(self, body, batch_cues=None, strict=False):
         return str(body).replace("Hello", "Olá")
 
 

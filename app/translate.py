@@ -43,6 +43,11 @@ _TIMING_RE = re.compile(
 DEFAULT_HTTP_TIMEOUT = 8.0
 HTTP_RETRIES = 1
 CUES_PATH = "/cues"
+# How many cues one POST /cues carries. The service needs ~63 ms per cue and
+# the timeout above is 8 s, so a whole document pasted into one request dies at
+# ~125 cues: a measured 316-cue document took 19.69 s and the service answered
+# 200 with the ORIGINAL English cues. 40 cues is ~2.4 s measured, a 3x margin.
+TRANSLATOR_BATCH_CUES = int(os.environ.get("TRANSLATOR_BATCH_CUES", "40"))
 
 DEFAULT_MODEL_DIR = "/app/models/translate-en_pb-1_9"
 DEFAULT_THREADS = 2
@@ -197,9 +202,18 @@ class SubtitleTranslator:
         return "".join(out)
 
     # -------------------------------------------------------------------- vtt
-    def translate_vtt(self, body: str) -> str:
-        """Translate every cue of a WebVTT document, timing lines untouched."""
+    def translate_vtt(self, body: str, batch_cues=None, strict: bool = False) -> str:
+        """Translate every cue of a WebVTT document, timing lines untouched.
+
+        ``batch_cues`` and ``strict`` exist only for interface parity with
+        :class:`HttpTranslator`: this path translates in-process, so there is no
+        request to size and batching would buy nothing. ``strict`` makes an
+        unusable translator raise instead of returning the original text; with
+        ``strict`` false the caller always receives a valid document.
+        """
         if not self.available():
+            if strict:
+                raise RuntimeError("translator failed: local model unavailable")
             return body
         lines = body.replace("\r\n", "\n").split("\n")
         out: list[str] = []
@@ -387,15 +401,30 @@ class HttpTranslator:
                              self.endpoint, exc)
         raise last if last is not None else RuntimeError("translator failed")
 
-    def translate_vtt(self, body: str) -> str:
-        """Translate every cue of a WebVTT segment, timing lines untouched.
+    def translate_vtt(self, body: str, batch_cues=None, strict: bool = False) -> str:
+        """Translate every cue of a WebVTT document, timing lines untouched.
 
         The translator sees ``{id,start,end,text}`` per cue and echoes the
         timing back; inline ``<i>``/``<b>`` markup is preserved by the service.
         On any failure the *original* body is returned, so the player receives
-        a valid segment with 200 instead of a broken rendition.
+        a valid document with 200 instead of a broken rendition.
+
+        Cues travel in batches of ``batch_cues`` (``TRANSLATOR_BATCH_CUES``
+        when unset) because the service costs ~63 ms per cue while the HTTP
+        timeout is 8 s: one POST with a whole document stops working at ~125
+        cues. Measured: 316 cues took 19.69 s and the service answered 200 with
+        the ORIGINAL English text, which then got cached and served forever.
+        Batches of 40 measured ~2.4 s — a 3x margin — and the answers are
+        merged back in the original cue order.
+
+        ``strict`` is for whole-document work (the player's ``subtitles.vtt``
+        rendition): a failed batch raises ``RuntimeError`` instead of letting
+        untranslated text reach a cache file. The default stays lenient
+        because an HLS segment must never break playback.
         """
         if not self.available():
+            if strict:
+                raise RuntimeError("translator failed: %s" % self.endpoint)
             return body
         text = body.replace("\r\n", "\n").replace("\r", "\n")
         blocks = _iter_blocks(text)
@@ -409,18 +438,24 @@ class HttpTranslator:
             slots.append(position)
         if not cues:
             return body
-        payload = [{"id": cue["id"], "start": cue["start"],
-                    "end": cue["end"], "text": cue["text"]} for cue in cues]
+        size = max(1, int(batch_cues or TRANSLATOR_BATCH_CUES))
+        texts: list[str] = []
         try:
-            answer = self._send(payload)
+            for offset in range(0, len(cues), size):
+                chunk = cues[offset:offset + size]
+                payload = [{"id": cue["id"], "start": cue["start"],
+                            "end": cue["end"], "text": cue["text"]}
+                           for cue in chunk]
+                answer = self._send(payload)
+                chunk_texts = _answer_texts(answer, chunk)
+                if chunk_texts is None:
+                    raise ValueError("unusable cue list")
+                texts.extend(chunk_texts)
         except Exception as exc:  # noqa: BLE001 - never break the player
+            if strict:
+                raise RuntimeError("translator failed: %s" % self.endpoint) from exc
             log.warning("translator %s unavailable (%s): serving the original "
                         "cue text", self.endpoint, exc)
-            return body
-        texts = _answer_texts(answer, cues)
-        if texts is None:
-            log.warning("translator %s answered an unusable cue list: serving "
-                        "the original cue text", self.endpoint)
             return body
         rebuilt = [list(block) for block in blocks]
         for cue, slot, translated in zip(cues, slots, texts):

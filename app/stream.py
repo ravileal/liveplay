@@ -1781,11 +1781,17 @@ class StreamEngine:
                     body = fh.read()
 
             translator = self._translator
-            if resolved.get("translated") and translator is None:
+            translating = bool(resolved.get("translated"))
+            if translating and translator is None:
                 raise RuntimeError("translator unavailable")
+            # Whole-document translation is strict and never cached when it
+            # changed nothing: a translator hiccup used to bake English into
+            # this file, which is then served (and read back) forever.
             document = normalize_vtt_document(
-                translator.translate_vtt(body) if translator is not None
-                and resolved.get("translated") else body)
+                translator.translate_vtt(body, strict=True)
+                if translating else body)
+            if translating and document == normalize_vtt_document(body):
+                raise RuntimeError("translation produced the original text")
             with open(raw_path, "w", encoding="utf-8", newline="\n") as fh:
                 fh.write(document)
             os.replace(raw_path, entry["path"])

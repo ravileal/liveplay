@@ -32,7 +32,7 @@ os.environ.setdefault("TRANSLATOR_MODE", "local")
 
 import main  # noqa: E402
 import stream  # noqa: E402
-from translate import HttpTranslator  # noqa: E402
+from translate import TRANSLATOR_BATCH_CUES, HttpTranslator  # noqa: E402
 
 VTT = (
     "WEBVTT\n"
@@ -82,6 +82,25 @@ EXPECTED = (
     "00:01:00.000 --> 00:01:02.000 line:90%\n"
     "<i>Não ouse!</i>\n"
 )
+
+
+def document_with_cues(count):
+    """A WebVTT document with *count* one-line cues ("Line N")."""
+    blocks = ["WEBVTT"]
+    for n in range(count):
+        start = "00:%02d:%02d.000" % (n // 60, n % 60)
+        end = "00:%02d:%02d.000" % ((n + 1) // 60, (n + 1) % 60)
+        blocks.append("%s --> %s\nLine %d" % (start, end, n))
+    return "\n\n".join(blocks) + "\n"
+
+
+def expected_document_with_cues(count):
+    blocks = ["WEBVTT"]
+    for n in range(count):
+        start = "00:%02d:%02d.000" % (n // 60, n % 60)
+        end = "00:%02d:%02d.000" % ((n + 1) // 60, (n + 1) % 60)
+        blocks.append("%s --> %s\nLinha %d" % (start, end, n))
+    return "\n\n".join(blocks) + "\n"
 
 
 class HttpTranslatorTest(unittest.TestCase):
@@ -150,6 +169,60 @@ class HttpTranslatorTest(unittest.TestCase):
         out = translator.translate_vtt(VTT)
         self.assertIn("Hello\nworld", out)
         self.assertIn("<i>Não ouse!</i>", out)
+
+    def test_large_document_is_sent_in_batches(self):
+        count = 120
+        translations = {"Line %d" % n: "Linha %d" % n for n in range(count)}
+        post, calls = fake_service(translations)
+        translator = HttpTranslator("http://translator:8080", poster=post)
+
+        out = translator.translate_vtt(document_with_cues(count))
+
+        self.assertGreater(calls["count"], 1)
+        sizes = [len(payload["cues"]) for payload in calls["payloads"]]
+        self.assertLessEqual(max(sizes), TRANSLATOR_BATCH_CUES)
+        # Order is preserved across batches: cue N stays the Nth translated cue.
+        self.assertEqual(out, expected_document_with_cues(count))
+
+    def test_batch_size_argument_wins_over_the_constant(self):
+        count = 10
+        translations = {"Line %d" % n: "Linha %d" % n for n in range(count)}
+        post, calls = fake_service(translations)
+        translator = HttpTranslator("http://translator:8080", poster=post)
+
+        translator.translate_vtt(document_with_cues(count), batch_cues=3)
+
+        self.assertEqual([len(p["cues"]) for p in calls["payloads"]],
+                         [3, 3, 3, 1])
+
+    def test_strict_raises_while_the_default_falls_back(self):
+        def post(_url, _payload, _timeout):
+            raise OSError("connection refused")
+
+        translator = HttpTranslator("http://translator:8080", poster=post)
+
+        self.assertEqual(translator.translate_vtt(VTT), VTT)
+        with self.assertRaises(RuntimeError) as caught:
+            translator.translate_vtt(VTT, strict=True)
+        self.assertIn("http://translator:8080/cues", str(caught.exception))
+
+    def test_one_failed_batch_never_returns_a_half_translation(self):
+        count = 120
+        translations = {"Line %d" % n: "Linha %d" % n for n in range(count)}
+        post, calls = fake_service(translations)
+        real_post = post
+
+        def flaky(url, payload, timeout):
+            if calls["count"] >= 2:
+                raise TimeoutError("translator timed out")
+            return real_post(url, payload, timeout)
+
+        translator = HttpTranslator("http://translator:8080", 1, poster=flaky)
+        body = document_with_cues(count)
+
+        self.assertEqual(translator.translate_vtt(body), body)
+        with self.assertRaises(RuntimeError):
+            translator.translate_vtt(body, strict=True)
 
 
 class FakeRpc:
@@ -225,6 +298,78 @@ class TranslationSwitchTest(unittest.TestCase):
         eng._translator = None
         with self.assertRaises(stream.TranslatorUnavailable):
             eng.enable_translation("h", 0)
+
+
+class StaticTranslator:
+    """Translator stub: returns a fixed document, or fails when asked to."""
+
+    mode = "http"
+
+    def __init__(self, result=None, fail=False):
+        self.result = result
+        self.fail = fail
+        self.calls = []
+
+    def available(self):
+        return True
+
+    def translate_vtt(self, body, batch_cues=None, strict=False):
+        self.calls.append({"strict": strict, "cues": batch_cues})
+        if self.fail:
+            raise RuntimeError("translator failed: http://translator:8080/cues")
+        return body if self.result is None else self.result
+
+
+class FullSubtitleTranslationTest(unittest.TestCase):
+    """The whole-document path must never cache an unchanged translation."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.engine = stream.StreamEngine(None, self.tmp.name, self.tmp.name,
+                                          "http://127.0.0.1:9")
+        self.key = ("h", 0, 1, True)
+        self.resolved = {"ordinal": 1, "translated": True, "index": 2,
+                         "source_ordinal": 0}
+        self.path = os.path.join(self.tmp.name, "subs", "track01.pt.vtt")
+        self.entry = {"path": self.path, "thread": None, "proc": None,
+                      "started": 0.0, "last_access": 0.0}
+        self.engine._translated_source_document = lambda *a, **k: VTT
+
+    def run_worker(self):
+        self.engine._run_full_subtitle(self.key, "h", 0, dict(self.resolved),
+                                       self.entry)
+
+    def test_unchanged_translation_is_not_cached(self):
+        self.engine._translator = StaticTranslator()          # echoes the input
+
+        self.run_worker()
+
+        self.assertFalse(os.path.exists(self.path))
+        self.assertFalse(os.path.exists(self.path + ".part"))
+        self.assertIn(self.key, self.engine._sub_full_err)
+
+    def test_translator_failure_is_not_cached(self):
+        self.engine._translator = StaticTranslator(fail=True)
+
+        self.run_worker()
+
+        self.assertFalse(os.path.exists(self.path))
+        self.assertIn(self.key, self.engine._sub_full_err)
+
+    def test_a_real_translation_is_cached_and_asked_strictly(self):
+        translated = VTT.replace("Hello\nworld", "Olá\nmundo") \
+                        .replace("<i>Don't you dare!</i>", "<i>Não ouse!</i>")
+        translator = StaticTranslator(result=translated)
+        self.engine._translator = translator
+
+        self.run_worker()
+
+        self.assertTrue(os.path.exists(self.path))
+        self.assertNotIn(self.key, self.engine._sub_full_err)
+        self.assertEqual(translator.calls[0]["strict"], True)
+        with open(self.path, encoding="utf-8") as fh:
+            self.assertIn("Olá", fh.read())
 
 
 class TokenGateTest(unittest.TestCase):
