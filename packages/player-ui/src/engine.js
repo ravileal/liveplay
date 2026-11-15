@@ -247,8 +247,20 @@ export function createEngine(ctx) {
   /* A seek the EVENT playlist does not cover yet is clamped by hls.js to the
      frontier. The guard keeps the target alive so this tick can put the
      playhead back there once production has moved. */
+  /* How far production has announced itself: the end of the last seekable
+     range, 0 when there is none yet. The guard uses it to tell a slow
+     conversion (frontier still growing) from a stalled one. */
+  function producedFrontier() {
+    try {
+      const ranges = video.seekable;
+      if (!ranges || !ranges.length) return 0;
+      const end = Number(ranges.end(ranges.length - 1));
+      return Number.isFinite(end) && end > 0 ? end : 0;
+    } catch (e) { return 0; }
+  }
+
   function tickSeekGuard() {
-    const verdict = guard.tick(Number(video.currentTime) || 0, Date.now());
+    const verdict = guard.tick(Number(video.currentTime) || 0, producedFrontier(), Date.now());
     if (verdict === 'retry') {
       state.seekPending = true;
       const target = guard.target();

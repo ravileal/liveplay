@@ -15936,26 +15936,29 @@ function chapterAt(list, t) {
 // src/seekguard.js
 var TOLERANCE_S = 3;
 var RETRY_MS = 1200;
-var GRACE_MS = 45e3;
+var STALL_MS = 2e4;
+var GROWTH_S = 0.5;
 function ms(value, fallback) {
   const n = Number(value);
   return Number.isFinite(n) && n >= 0 ? n : fallback;
 }
-function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, graceMs = GRACE_MS } = {}) {
+function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, stallMs = STALL_MS } = {}) {
   const near = ms(tolerance, TOLERANCE_S);
   const every = ms(retryMs, RETRY_MS);
-  const grace = ms(graceMs, GRACE_MS);
+  const stall = ms(stallMs, STALL_MS);
   let goal = null;
-  let deadline = 0;
+  let lastGrow = 0;
+  let seenFrontier = 0;
   let nextRetry = 0;
   function clear() {
     goal = null;
-    deadline = 0;
+    lastGrow = 0;
+    seenFrontier = 0;
     nextRetry = 0;
   }
   return {
-    /* A new seek always wins over the one in flight: both the clock and the
-       retry slot start over from `now`. */
+    /* A new seek always wins over the one in flight: the target, the retry
+       slot and the stall clock all start over from `now`. */
     arm(target, now) {
       const to = Number(target);
       const at = Number(now);
@@ -15964,7 +15967,8 @@ function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, graceMs 
         return;
       }
       goal = to;
-      deadline = at + grace;
+      lastGrow = at;
+      seenFrontier = 0;
       nextRetry = at;
     },
     cancel() {
@@ -15973,8 +15977,11 @@ function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, graceMs 
     target() {
       return goal;
     },
-    /* tick(position, now) -> 'idle' | 'retry' | 'landed' | 'expired'. */
-    tick(position, now) {
+    /* tick(position, frontier, now) -> 'idle' | 'retry' | 'landed' | 'expired'.
+       `frontier` is what production has announced so far (0 when nothing is
+       seekable). Every tick that grows it by more than GROWTH_S restarts the
+       stall clock. */
+    tick(position, frontier, now) {
       if (goal === null) return "idle";
       const at = Number(now);
       if (!Number.isFinite(at)) return "idle";
@@ -15983,7 +15990,12 @@ function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, graceMs 
         clear();
         return "landed";
       }
-      if (at >= deadline) {
+      const edge = Number(frontier);
+      if (Number.isFinite(edge) && edge > 0 && edge - seenFrontier > GROWTH_S) {
+        seenFrontier = edge;
+        lastGrow = at;
+      }
+      if (at - lastGrow > stall) {
         clear();
         return "expired";
       }
@@ -16203,8 +16215,18 @@ function createEngine(ctx) {
     if (now - state.waitAt >= WAIT_MS) showWaiting();
     else hideWaiting();
   }
+  function producedFrontier() {
+    try {
+      const ranges = video.seekable;
+      if (!ranges || !ranges.length) return 0;
+      const end = Number(ranges.end(ranges.length - 1));
+      return Number.isFinite(end) && end > 0 ? end : 0;
+    } catch (e) {
+      return 0;
+    }
+  }
   function tickSeekGuard() {
-    const verdict = guard.tick(Number(video.currentTime) || 0, Date.now());
+    const verdict = guard.tick(Number(video.currentTime) || 0, producedFrontier(), Date.now());
     if (verdict === "retry") {
       state.seekPending = true;
       const target2 = guard.target();
@@ -18351,7 +18373,7 @@ function createSettings(ctx) {
 }
 
 // src/index.js
-var VERSION = "0.3.8";
+var VERSION = "0.3.9";
 function normalizeTarget(target) {
   if (!target || typeof target !== "object") {
     throw new TypeError("mount(container, { target }): target is required");
