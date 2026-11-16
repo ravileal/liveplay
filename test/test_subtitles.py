@@ -118,7 +118,7 @@ class SubtitleTrackListTest(unittest.TestCase):
         self.assertEqual(len(tracks), 3)
         self.assertEqual(tracks[2], {
             "id": "2", "label": "Português (auto)", "lang": "pt-BR",
-            "translated": True,
+            "translated": True, "default": True,
         })
 
     def test_no_translated_entry_when_the_default_is_not_translated(self):

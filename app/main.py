@@ -288,6 +288,27 @@ def _preextract_subtitles(engine, hash_str: str, index: int) -> None:
         sys.stderr.flush()
 
 
+def _warm_hls(engine, hash_str: str, index: int) -> None:
+    """Start the episode's HLS conversion off the request path.
+
+    Called by the metadata routes a page hits when an episode is opened
+    (`subtitle-info`, `subtitles`, `markers`): the first `master.m3u8` used to
+    be where ffmpeg was born, so opening a never-converted episode waited the
+    whole remux (2-3 min) on a black player while the conversion had not even
+    started. ``StreamEngine.warm_hls`` spawns a thread and is idempotent, so
+    this is fire-and-forget here: an episode with no metadata, an incomplete
+    file or an engine without the method (a test stub) changes nothing.
+    """
+    warm = getattr(engine, "warm_hls", None)
+    if warm is None:
+        return
+    try:
+        warm(hash_str, index)
+    except Exception as exc:  # noqa: BLE001 - warming must never break an answer
+        sys.stderr.write("hls warm-up failed %s/%d: %s\n" % (hash_str, index, exc))
+        sys.stderr.flush()
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "torrent-play-poc/" + VERSION
     protocol_version = "HTTP/1.0"

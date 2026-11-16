@@ -349,11 +349,19 @@ class TranslationSwitchTest(unittest.TestCase):
         self.assertTrue(info["ptbr"])
         self.assertEqual([t["index"] for t in info["tracks"]], [2, 3])
         self.assertEqual(info["tracks"][0], {"index": 2, "lang": "eng",
-                                             "title": "English", "text": True})
+                                             "title": "English", "text": True,
+                                             "default": False})
+        # The file's own Portuguese track is what the player must start on.
+        self.assertTrue(info["tracks"][1]["default"])
+        self.assertEqual(info["default_index"], 3)
+        self.assertEqual(info["default_lang"], "pt-BR")
+        self.assertFalse(info["translate"])
 
     def test_subtitle_info_without_tracks(self):
         info = self.engine([]).subtitle_info("h", 0)
-        self.assertEqual(info, {"tracks": [], "ptbr": False, "source": "none"})
+        self.assertEqual(info, {"tracks": [], "ptbr": False, "source": "none",
+                                "default": None, "default_index": None,
+                                "default_lang": "", "translate": False})
 
     def test_auto_plan_does_not_translate_a_portuguese_file(self):
         eng = self.engine([{"index": 3, "codec": "subrip", "lang": "pt-BR",
@@ -361,21 +369,24 @@ class TranslationSwitchTest(unittest.TestCase):
         self.assertFalse(eng._sub_plan("h", 0).get("translate"))
 
     def test_translate_switches_it_on_and_is_idempotent(self):
-        eng = self.engine([{"index": 3, "codec": "subrip", "lang": "pt-BR",
-                            "title": ""}])
+        eng = self.engine([{"index": 3, "codec": "subrip", "lang": "eng",
+                            "title": "English"}])
         self.assertEqual(eng.enable_translation("h", 0), "index_vtt_pt.m3u8")
         self.assertTrue(eng._sub_plan("h", 0).get("translate"))
         self.assertEqual(eng.enable_translation("h", 0), "index_vtt_pt.m3u8")
 
-    def test_translate_prefers_the_english_track(self):
+    def test_translate_does_not_override_a_native_portuguese_track(self):
         eng = self.engine([
             {"index": 2, "codec": "subrip", "lang": "pt-BR", "title": ""},
             {"index": 3, "codec": "ass", "lang": "eng", "title": "English"},
         ])
-        eng.enable_translation("h", 0)
+        # Asking for translation on an episode that already has a pt-BR track
+        # is a no-op: the caller keeps the plain playlist and the plan keeps
+        # the Portuguese track, so nothing is translated on top of it.
+        self.assertEqual(eng.enable_translation("h", 0), "index_vtt.m3u8")
         plan = eng._sub_plan("h", 0)
-        self.assertTrue(plan["translate"])
-        self.assertEqual(plan["index"], 3)
+        self.assertFalse(plan["translate"])
+        self.assertEqual(plan["index"], 2)
 
     def test_translate_without_any_text_track(self):
         eng = self.engine([])

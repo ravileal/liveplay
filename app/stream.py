@@ -57,6 +57,13 @@ HLS_RESTART_BACKOFF = (3.0, 6.0, 12.0, 24.0, 30.0)
 # auto: stream copy when the browser can decode the source, else transcode to
 # H.264. off: always stream copy (old behaviour). force: always transcode.
 HLS_VIDEO_MODE = os.environ.get("HLS_VIDEO_TRANSCODE", "auto").strip().lower()
+# Start the HEVC -> H.264 conversion as soon as a client asks for the episode's
+# metadata (subtitle info/list, markers) instead of waiting for the first
+# `master.m3u8`: opening a never-converted episode used to wait the whole remux
+# (2-3 min) on a black player. On by default; HLS_WARM=0 restores the old
+# "only the playlist starts ffmpeg" behaviour.
+HLS_WARM = os.environ.get("HLS_WARM", "1").strip().lower() \
+    not in ("0", "false", "no", "off", "")
 HLS_PROBE_TIMEOUT = float(os.environ.get("HLS_PROBE_TIMEOUT", "20"))
 TRANSCODE_PRESET = os.environ.get("HLS_TRANSCODE_PRESET", "veryfast")
 TRANSCODE_CRF = os.environ.get("HLS_TRANSCODE_CRF", "21")
@@ -68,7 +75,14 @@ BROWSER_H264_PIX_FMTS = {"yuv420p", "yuvj420p"}
 # Text subtitle codecs ffmpeg can convert to WebVTT (image subs such as PGS cannot).
 SUB_TITLE_CODECS = {"subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "text"}
 # Language tags/titles treated as Portuguese when choosing the default track.
-SUB_LANG_PREFERENCE = ("pt-br", "pt", "por", "pb")
+# Matched as whole tokens (``pt-BR`` splits into ``pt`` + ``br``): rips tag the
+# track as ``por``/``pob``/``pb`` and name it "Brazilian_CR" or
+# "DSNP_Portuguese(Brazil)", so a prefix test on the language tag alone misses
+# the file's own Portuguese track and the player ends up translating over it.
+SUB_LANG_PREFERENCE = ("pt", "ptbr", "por", "pob", "pb", "bra")
+# Words that name the language in the stream TITLE (matched as substrings of a
+# token, so "Brazilian" and "Portuguese[BR]" both count).
+SUB_PT_TITLE_WORDS = ("portug", "brazil", "brasil")
 # Real-time translation of the chosen track (Argos en->pt-BR, CPU). "auto"
 # translates an English track on the fly; "off" serves the original only.
 SUB_TRANSLATE_MODE = os.environ.get("SUB_TRANSLATE", "auto").strip().lower()
@@ -439,6 +453,11 @@ class StreamEngine:
         # POST /api/torrents/{hash}/{index}/translate — the plan then counts as
         # translating even when a Portuguese track exists.
         self._forced: set[tuple[str, int]] = set()
+        # Episodes whose remux was already warmed by a metadata request, plus
+        # the ones with a warm-up thread in flight: one page open must not
+        # spawn a second remuxer (or a second `hls: warming` line).
+        self._warm_done: set[tuple[str, int]] = set()
+        self._warming: set[tuple[str, int]] = set()
         # Library files played without a torrent, keyed by their synthetic hash
         # ("local" + digest): path + size, so the same pipeline can treat one as
         # a single-file, fully-downloaded torrent.
@@ -1427,6 +1446,12 @@ class StreamEngine:
             return None
 
         forced = key in self._forced
+        # The file's own Portuguese track wins over everything, including an
+        # explicit POST …/translate: translating an English track on top of a
+        # track that is already pt-BR is the defect this flag exists to stop.
+        native_pt = next((cand for cand in candidates
+                          if self._is_portuguese(cand)), None)
+        forced = forced and native_pt is None
         chosen = None
         translate = False
         if SUB_SOURCE_LANG:  # debug: force the source track
@@ -1441,15 +1466,12 @@ class StreamEngine:
             elif matches:
                 chosen = matches[0]
         if chosen is None and forced:
-            # Asked for explicitly by POST .../translate: translate a text
-            # track even when the file already carries a Portuguese one.
+            # Asked for explicitly by POST .../translate and the file has no
+            # Portuguese track of its own: translate the best text track.
             chosen = self._translation_source(candidates)
             translate = chosen is not None
-        if chosen is None:
-            for cand in candidates:  # (1) Portuguese
-                if self._is_portuguese(cand):
-                    chosen = cand
-                    break
+        if chosen is None:  # (1) Portuguese
+            chosen = native_pt
 
         if chosen is None and self._translator is not None \
                 and self._translator.available():
@@ -1504,10 +1526,20 @@ class StreamEngine:
 
     @staticmethod
     def _is_portuguese(cand: dict) -> bool:
-        lang = str(cand.get("lang") or "").lower()
-        title = str(cand.get("title") or "").lower()
-        return any(tag in lang for tag in SUB_LANG_PREFERENCE) \
-            or "portug" in title or "brazil" in title
+        """Whether one probed track is Portuguese (pt, pt-BR, por, "Brazilian").
+
+        Both the language tag and the stream title are split into whole tokens
+        before matching: the default track of a Brazilian rip is tagged
+        ``por``/``pob``/``pb`` and titled "Brazilian_CR",
+        "Portuguese[BR]" or "DSNP_Portuguese(Brazil)", and a bare prefix test
+        on the tag alone leaves the file's own Portuguese track unrecognised —
+        the player then translates an English track on top of it.
+        """
+        fields = "%s %s" % (cand.get("lang") or "", cand.get("title") or "")
+        tokens = [tok for tok in re.split(r"[^a-z0-9]+", fields.lower()) if tok]
+        if any(tok in SUB_LANG_PREFERENCE for tok in tokens):
+            return True
+        return any(word in tok for tok in tokens for word in SUB_PT_TITLE_WORDS)
 
     @staticmethod
     def _translation_source(candidates: list[dict]) -> dict | None:
@@ -1542,15 +1574,34 @@ class StreamEngine:
         if probed is None:
             raise SubtitleNotReady("subtitle probe failed", SUBTITLE_FULL_RETRY_AFTER)
         candidates, _duration = probed
+        plan = self._sub_plan(hash_str, file_index)
         tracks = [{
             "index": int(cand["index"]),
             "lang": str(cand.get("lang") or ""),
             "title": str(cand.get("title") or ""),
             "text": str(cand.get("codec") or "") in SUB_TITLE_CODECS,
         } for cand in candidates]
+        # The track the player must start on: the plan's choice, i.e. the
+        # file's own Portuguese track when it has one (and then `translate`
+        # stays false — nothing is offered on top of it).
+        preferred = plan.get("index") if plan is not None else None
+        default_ordinal = None
+        for ordinal, cand in enumerate(candidates):
+            if cand.get("index") == preferred:
+                default_ordinal = ordinal
+                break
+        if default_ordinal is None and tracks:
+            default_ordinal = 0
+        for ordinal, track in enumerate(tracks):
+            track["default"] = ordinal == default_ordinal
         return {
             "tracks": tracks,
             "ptbr": any(self._is_portuguese(cand) for cand in candidates),
+            "default": default_ordinal,
+            "default_index": (tracks[default_ordinal]["index"]
+                              if tracks else None),
+            "default_lang": (tracks[default_ordinal]["lang"] if tracks else ""),
+            "translate": bool(plan is not None and plan.get("translate")),
             "source": "embedded" if tracks else "none",
         }
 
@@ -1594,6 +1645,18 @@ class StreamEngine:
         if not candidates:
             raise NoTextSubtitleTrack("no text track")
         key = (str(hash_str).lower(), int(file_index))
+        if any(self._is_portuguese(cand) for cand in candidates):
+            # The episode ships its own pt-BR track: nothing to translate, and
+            # no translated rendition is published over it. Not an error — the
+            # caller gets the plain subtitle playlist and the plan keeps the
+            # native track selected. Also clears a forcing left by an earlier
+            # request so the plan cannot resurface as "Português (auto)".
+            with self._lock:
+                self._forced.discard(key)
+                self._subs.pop(key, None)
+            log.info("translation skipped for %s/%s: the file carries a "
+                     "portuguese track", hash_str, file_index)
+            return SOURCE_SUBTITLE_PLAYLIST
         with self._lock:
             self._forced.add(key)
             self._subs.pop(key, None)       # recompute with the new choice
@@ -1689,13 +1752,30 @@ class StreamEngine:
                 "translated": False,
             })
         plan = self._sub_plan(hash_str, file_index)
-        if plan is not None and plan.get("translate"):
+        # A track already in Portuguese is the file's own: it becomes the
+        # default and no translated rendition is published for this episode.
+        native_pt = any(self._is_portuguese(cand) for cand in candidates)
+        offers_translation = bool(plan is not None and plan.get("translate")) \
+            and not native_pt
+        translated_id = None
+        if offers_translation:
+            translated_id = str(len(candidates))
             tracks.append({
-                "id": str(len(candidates)),
+                "id": translated_id,
                 "label": "Português (auto)",
                 "lang": "pt-BR",
                 "translated": True,
             })
+        default_ordinal = 0
+        if plan is not None:
+            for ordinal, cand in enumerate(candidates):
+                if cand.get("index") == plan.get("index"):
+                    default_ordinal = ordinal
+                    break
+        for ordinal, track in enumerate(tracks):
+            track["default"] = (track["id"] == translated_id
+                                if translated_id is not None
+                                else ordinal == default_ordinal)
         return tracks
 
     def _resolve_subtitle_track(self, hash_str: str, file_index: int,
@@ -2330,6 +2410,56 @@ class StreamEngine:
             except OSError as exc:
                 log.debug("hls discard %s: %s", path, exc)
         log.info("hls: discarded unusable output for %s/%s", hash_str, file_index)
+
+    def warm_hls(self, hash_str: str, file_index: int) -> bool:
+        """Start the remux in the background, off the request path.
+
+        Called from the metadata routes a page asks for when an episode is
+        opened (subtitle info/list, markers), so the HEVC -> H.264 conversion
+        is already running by the time the first `master.m3u8` arrives — the
+        wait used to land on the first frame. Returns ``True`` only when this
+        call actually started a warm-up thread: a live remuxer, an earlier
+        warm-up and a burst of duplicate requests all answer ``False``. A
+        missing/incomplete file and absent metadata are silent, because
+        ``ensure_hls`` already answers them without raising.
+        """
+        if not HLS_WARM:
+            return False
+        key = (str(hash_str).lower(), int(file_index))
+        with self._lock:
+            self._ensure_reaper_locked()
+            entry = self._hls.get(key)
+            if entry is not None and entry.proc is not None:
+                if entry.proc.poll() is None:
+                    self._warm_done.add(key)   # already converting
+                    return False
+                self._warm_done.discard(key)   # it died: allow a new warm-up
+            if key in self._warm_done or key in self._warming:
+                return False
+            self._warming.add(key)
+        log.info("hls: warming %s/%s", hash_str, file_index)
+        threading.Thread(
+            target=self._warm_hls_worker,
+            args=(hash_str, int(file_index)),
+            name="hls-warm-%s-%s" % (key[0], key[1]),
+            daemon=True,
+        ).start()
+        return True
+
+    def _warm_hls_worker(self, hash_str: str, file_index: int) -> None:
+        """``ensure_hls`` on its own thread: a warm-up never breaks playback."""
+        key = (str(hash_str).lower(), int(file_index))
+        try:
+            self.ensure_hls(hash_str, file_index)
+            with self._lock:
+                entry = self._hls.get(key)
+                if entry is not None and entry.proc is not None:
+                    self._warm_done.add(key)
+        except Exception as exc:  # noqa: BLE001 - best effort by contract
+            log.debug("hls: warm-up failed for %s/%s: %s", hash_str, file_index, exc)
+        finally:
+            with self._lock:
+                self._warming.discard(key)
 
     def ensure_hls(self, hash_str: str, file_index: int) -> str:
         """Idempotently start the remuxer and return the playlist path.
