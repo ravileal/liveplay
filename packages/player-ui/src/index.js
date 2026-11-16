@@ -27,7 +27,7 @@ import { createSubs } from './subs.js';
 import { createExtras } from './extras.js';
 import { createSettings } from './settings.js';
 
-export const VERSION = '0.3.10';
+export const VERSION = '0.3.11';
 
 function normalizeTarget(target) {
   if (!target || typeof target !== 'object') {
@@ -69,6 +69,7 @@ export function mount(container, options = {}) {
   // host's), and the arrows navigate instead of touching the volume.
   const tv = opts.tv === true;
   wrap.innerHTML = playerMarkup({
+    tv,
     withClose: typeof opts.onClose === 'function' && !tv,
     withFull: !tv,
   }).trim();

@@ -77,13 +77,18 @@ export function createExtras(ctx) {
     return typeof ctx.opts.onNext === 'function';
   }
 
-  /* A pill that just appeared takes the focus, so a single OK press does what
-     the pill says — the same rule the standalone player used. It never steals
-     the focus from an open menu or a modal, and never touches a hidden HUD. */
+  /* A pill that just appeared only takes the focus while the HUD is away.
+     With the bar on screen the viewer is already standing somewhere on it —
+     the row, the slider, another pill — and moving the selection under their
+     hands is worse than one extra arrow press: the new pill is still there,
+     reachable the normal way. With the HUD hidden nobody holds a control, so
+     the pill that turns up (the one press that skips or advances) can be the
+     selection without taking anything from anybody. An open menu or modal
+     always wins. */
   function claim(pill) {
     if (!pill || pill.hidden) return false;
     if (state.destroyed) return false;
-    if (ctx.ui.hidden()) return false;
+    if (!ctx.ui.hidden()) return false;
     if (ctx.ui.state && ctx.ui.state.menuOpen) return false;
     if (ctx.settings && ctx.settings.isOpen()) return false;
     const focused = doc.activeElement;

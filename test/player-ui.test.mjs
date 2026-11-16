@@ -121,6 +121,36 @@ test('the close button exists only when the host passed onClose', () => {
   }
 });
 
+test('a TV gets neither the fullscreen nor the close button, in the markup itself', () => {
+  // The desktop preview of the ten-foot UI passes the same flag: "TV mode has
+  // no fullscreen and no X" holds for both surfaces.
+  const tv = setup({ mount: { tv: true, onClose() {} } });
+  try {
+    const root = tv.wrap.querySelector('#player');
+    assert.equal(root.querySelector('#pl-full'), null, 'no fullscreen button');
+    assert.equal(root.querySelector('#player-close'), null, 'no close button');
+    // Hidden by CSS would still be a node the D-pad can land on: the markup
+    // has to be free of both.
+    assert.equal(/pl-full|player-close/.test(tv.wrap.innerHTML), false, 'not even in the markup');
+    assert.equal(root.classList.contains('is-tv'), true, 'and the root says it is a TV');
+    // Nothing to wire, nothing to open: `f` stays a consumed no-op.
+    assert.equal(tv.player.handleKey('f'), true, 'the key is swallowed, the API is never asked');
+    assert.equal(tv.doc.fullscreenElement, null);
+  } finally {
+    tv.player.destroy();
+  }
+
+  const desktop = setup({ mount: { tv: false, onClose() {} } });
+  try {
+    const root = desktop.wrap.querySelector('#player');
+    assert.ok(root.querySelector('#pl-full'), 'the desktop keeps the fullscreen button');
+    assert.ok(root.querySelector('#player-close'), 'and the close button');
+    assert.equal(root.classList.contains('is-tv'), false);
+  } finally {
+    desktop.player.destroy();
+  }
+});
+
 test('mount rejects a missing or malformed target', () => {
   const { doc } = createDocument();
   const container = doc.createElement('div');

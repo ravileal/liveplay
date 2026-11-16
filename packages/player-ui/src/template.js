@@ -42,10 +42,17 @@ const RING_CIRC = 2 * Math.PI * RING_RADIUS;
    back key is the host's).
 
    `withFull` is false under a TV: webOS ignores the Fullscreen API in this
-   context, so the button would be a control that does nothing. */
+   context, so the button would be a control that does nothing.
+
+   `tv` is the hard override for both: a ten-foot screen has neither control,
+   so neither is in the tree at all — nothing to hide with CSS and nothing the
+   D-pad can land on. The flag is honoured here, not only by the caller that
+   computes `withClose`/`withFull`, so the invariant holds for every caller of
+   the template. */
 export function playerMarkup(options = {}) {
-  const withClose = options.withClose !== false;
-  const withFull = options.withFull !== false;
+  const tv = options.tv === true;
+  const withClose = !tv && options.withClose !== false;
+  const withFull = !tv && options.withFull !== false;
   return `
 <section id="player" class="pl" hidden aria-label="Player">
   <div id="pl-stage" class="pl-stage">

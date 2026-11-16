@@ -16,6 +16,7 @@ import assert from 'node:assert/strict';
 
 import { createDocument, memoryStore } from './dom-stub.mjs';
 import { mount } from '../packages/player-ui/dist/player-ui.js';
+import { playerMarkup } from '../packages/player-ui/src/template.js';
 import { sanitizeMarkers, spanHas, chapterIndexAt, chapterAt, chapters } from '../packages/player-ui/src/markers.js';
 
 const TORRENT = { kind: 'torrent', hash: 'abc123def456', index: 0 };
@@ -110,7 +111,36 @@ function seekTo(env, seconds) {
   env.video.dispatchEvent({ type: 'timeupdate', target: env.video });
 }
 
+/* The state `hideNow()` leaves behind — `is-idle` on the stage and no control
+   holding the focus — which is exactly what the chrome's `hidden()` reads.
+   Waiting out the real 5 s idle clock belongs to the browser proof; here the
+   flag is the thing under test. */
+function hideHud(env) {
+  const active = env.doc.activeElement;
+  if (active && typeof active.blur === 'function') active.blur();
+  env.$('.pl-stage').classList.add('is-idle');
+}
+
 /* ------------------------------------------------------------- pure parts */
+
+test('the template drops both top-bar controls when it is told it is a TV', () => {
+  // The flag wins over the caller's own arithmetic: a template that received
+  // `tv` never emits a fullscreen or a close button, so no host can end up
+  // with a control the remote cannot use.
+  const tv = playerMarkup({ tv: true, withClose: true, withFull: true });
+  assert.equal(tv.includes('id="pl-full"'), false, 'no fullscreen button');
+  assert.equal(tv.includes('id="player-close"'), false, 'no close button');
+  assert.equal(tv.includes('pl-ico-expand'), false, 'not even the expand icon');
+
+  const desktop = playerMarkup({ tv: false });
+  assert.equal(desktop.includes('id="pl-full"'), true, 'the desktop keeps the fullscreen button');
+  assert.equal(desktop.includes('id="player-close"'), true, 'and the close button');
+
+  // Without `tv` the old switches still work on their own.
+  const noClose = playerMarkup({ withClose: false });
+  assert.equal(noClose.includes('id="player-close"'), false);
+  assert.equal(noClose.includes('id="pl-full"'), true);
+});
 
 test('markers: chapters keep their span, the 0 s one included, and credits reads the contract name', () => {
   const clean = sanitizeMarkers(MARKERS);
@@ -195,14 +225,19 @@ test('the next pill only exists when the host passed onNext', async () => {
   try {
     await settle();
     const next = env.$('#seek-next-episode');
+    // The pill only takes the focus with the HUD away (see the claim tests
+    // below), so the one-press path is exercised from there.
+    hideHud(env);
     seekTo(env, 1340);
     assert.equal(next.hidden, false, 'inside the credits the pill is up');
     assert.equal(next.textContent, 'Próximo episódio');
+    assert.equal(env.doc.activeElement, next, 'the hidden HUD handed it the focus');
 
     seekTo(env, 800);
     assert.equal(next.hidden, true, 'outside the credits it is gone');
 
     seekTo(env, 1345);
+    assert.equal(env.doc.activeElement, next, 'back inside the credits, the focus is on it again');
     env.player.handleKey('Enter');
     assert.equal(advanced, 1, 'Enter on the focused pill calls onNext');
     assert.equal(next.hidden, true, 'and the pill leaves');
@@ -211,13 +246,63 @@ test('the next pill only exists when the host passed onNext', async () => {
   }
 });
 
-test('Enter on the focused skip pill jumps to the end of the intro', async () => {
+test('a pill that appears under an open HUD does not take the focus', async () => {
+  const env = setup({ routes: [['/markers/', MARKERS]], mount: { onNext: () => {} } });
+  try {
+    await settle();
+    const skip = env.$('#seek-skip-intro');
+    const next = env.$('#seek-next-episode');
+
+    // The viewer is on the play button of the bottom row — the place the old
+    // bug used to yank the selection away from.
+    const play = env.$('#pl-play');
+    play.focus();
+    assert.equal(env.doc.activeElement, play);
+
+    seekTo(env, 5);
+    assert.equal(skip.hidden, false, 'the intro pill is on screen');
+    assert.equal(env.doc.activeElement, play, 'and the focus stayed on the play button');
+
+    seekTo(env, 1345);
+    assert.equal(next.hidden, false, 'the next pill is on screen');
+    assert.equal(env.doc.activeElement, play, 'and the focus still did not move');
+
+    // The press still belongs to the button the viewer was on: the pill asked
+    // for nothing.
+    assert.equal(env.player.handleKey('Enter'), true);
+    assert.equal(env.video.paused, false, 'Enter played the film, it did not skip');
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('a pill that appears under a hidden HUD may take the focus', async () => {
   const env = setup({ routes: [['/markers/', MARKERS]] });
   try {
     await settle();
     const skip = env.$('#seek-skip-intro');
+    assert.equal(skip.hidden, false, 'the pill is up at 0 s');
+    assert.equal(env.doc.activeElement, null, 'but with the HUD up it asked for nothing');
+
+    hideHud(env);
+    seekTo(env, 29.5);            // the pill leaves...
+    assert.equal(skip.hidden, true);
+    seekTo(env, 5);               // ...and comes back with nobody holding the focus
+    assert.equal(env.doc.activeElement, skip, 'a pill that appears over a hidden HUD takes the focus');
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('Enter on the skip pill the hidden HUD focused jumps to the end of the intro', async () => {
+  const env = setup({ routes: [['/markers/', MARKERS]] });
+  try {
+    await settle();
+    const skip = env.$('#seek-skip-intro');
+    hideHud(env);
+    seekTo(env, 29.5);
     seekTo(env, 3);
-    assert.equal(env.doc.activeElement, skip, 'a pill that appears takes the focus');
+    assert.equal(env.doc.activeElement, skip, 'the pill appeared with the HUD away: it has the focus');
     assert.equal(env.player.handleKey('Enter'), true);
     assert.ok(Math.abs(env.video.currentTime - 29.029) < 0.01, 'the playhead is at the intro end');
     assert.equal(skip.hidden, true, 'the shortcut is done, the pill is gone');
@@ -231,6 +316,8 @@ test('a pill that leaves the screen gives the focus back', async () => {
   try {
     await settle();
     const skip = env.$('#seek-skip-intro');
+    hideHud(env);
+    seekTo(env, 29.5);
     seekTo(env, 3);
     assert.equal(env.doc.activeElement, skip);
     seekTo(env, 500);
@@ -245,6 +332,8 @@ test('the arrows walk pill -> OSD and are consumed instead of reaching the host'
   const env = setup({ routes: [['/markers/', MARKERS]] });
   try {
     await settle();
+    hideHud(env);
+    seekTo(env, 29.5);
     seekTo(env, 3);
     const skip = env.$('#seek-skip-intro');
     assert.equal(env.doc.activeElement, skip);

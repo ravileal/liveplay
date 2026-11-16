@@ -14962,8 +14962,9 @@ var VOL_MUTE_ICON = '<path d="M4 9.5h3.2L12 5.8v12.4L7.2 14.5H4z"/><path d="M15 
 var RING_RADIUS = 54;
 var RING_CIRC = 2 * Math.PI * RING_RADIUS;
 function playerMarkup(options = {}) {
-  const withClose = options.withClose !== false;
-  const withFull = options.withFull !== false;
+  const tv = options.tv === true;
+  const withClose = !tv && options.withClose !== false;
+  const withFull = !tv && options.withFull !== false;
   return `
 <section id="player" class="pl" hidden aria-label="Player">
   <div id="pl-stage" class="pl-stage">
@@ -17133,7 +17134,7 @@ function createExtras(ctx) {
   function claim(pill) {
     if (!pill || pill.hidden) return false;
     if (state.destroyed) return false;
-    if (ctx.ui.hidden()) return false;
+    if (!ctx.ui.hidden()) return false;
     if (ctx.ui.state && ctx.ui.state.menuOpen) return false;
     if (ctx.settings && ctx.settings.isOpen()) return false;
     const focused = doc.activeElement;
@@ -18373,7 +18374,7 @@ function createSettings(ctx) {
 }
 
 // src/index.js
-var VERSION = "0.3.10";
+var VERSION = "0.3.11";
 function normalizeTarget(target) {
   if (!target || typeof target !== "object") {
     throw new TypeError("mount(container, { target }): target is required");
@@ -18408,6 +18409,7 @@ function mount(container, options = {}) {
   wrap.className = "lp-root";
   const tv = opts.tv === true;
   wrap.innerHTML = playerMarkup({
+    tv,
     withClose: typeof opts.onClose === "function" && !tv,
     withFull: !tv
   }).trim();
