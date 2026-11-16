@@ -1,4 +1,5 @@
 #!/bin/sh
+":" //; [ -n "${LIVEPLAY_GATE_SCOPED}${LIVEPLAY_GATE_NO_SCOPE}" ] || ! command -v systemd-run >/dev/null 2>&1 || exec env LIVEPLAY_GATE_SCOPED=1 systemd-run --user --scope --quiet --expand-environment=no --property MemoryAccounting=yes --property MemoryMax=2G --property MemorySwapMax=0 -- "$0" "$@"
 ":" //; exec node "$0" "$@"
 /*
  * Quality gate for torrent-play-poc.
@@ -24,6 +25,29 @@
  * The counts are read from the reporters themselves, never assumed: a suite that quietly stops
  * collecting tests (a broken import, a renamed file) shows up as a smaller number instead of a
  * green line.
+ *
+ * Memory: two layers, because they fail differently and both are cheap.
+ *
+ *  - the gate re-executes itself in a transient systemd user scope
+ *    (`systemd-run --user --scope`, MemoryMax=2G, no swap) so a runaway test
+ *    cannot push the cgroup of the process that launched the gate. This layer
+ *    covers everything the JS heap cap cannot see: Buffers, wasm, external
+ *    memory. It is a wall, not a diagnosis — the OOM kill reports only `test
+ *    failed`, with no cause and no line.
+ *  - `node --test` runs with `--max-old-space-size=1024`, which the runner hands
+ *    to every test file's child process: a leaking test dies in about three
+ *    seconds with `JavaScript heap out of memory` instead of growing until the
+ *    kernel steps in.
+ *
+ * There is deliberately no MemoryHigh. Measured with scripts/leak-probe.mjs: with
+ * MemoryHigh=1.5G in front of the 2G wall, a leaking test that allocates outside
+ * the JS heap stalls in reclaim — no swap to reclaim into, so it neither dies nor
+ * progresses, and it ran for minutes past where the plain wall kills it in under
+ * a second. Throttle-before-kill only pays off with swap; here it just turns a
+ * fast failure back into the hang this guard exists to prevent.
+ *
+ * Set LIVEPLAY_GATE_NO_SCOPE=1 to run unscoped (CI, no user bus). The heap cap
+ * applies either way.
  */
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
@@ -76,14 +100,16 @@ const pytestOutput = has('pytest')
   : run('pytest', 'python3', ['-m', 'pytest', 'test/', '-q']);
 const pytestTests = pytestCount(pytestOutput);
 
-// 2. the DOM-free browser modules
+// 2. the DOM-free browser modules. The heap cap is what turns a leaking test
+// into a fast, named failure instead of an OOM kill from the scope above.
+const NODE_HEAP_MB = 1024;
 const mjs = fs
   .readdirSync(path.join(repoRoot, 'test'))
   .filter((name) => name.endsWith('.mjs'))
   .map((name) => path.join('test', name));
 let nodeTests = 0;
 if (mjs.length === 0) process.stderr.write('gate: skipping node --test (no test/*.mjs)\n');
-else nodeTests = nodeCount(run('node --test', 'node', ['--test', ...mjs]));
+else nodeTests = nodeCount(run('node --test', 'node', [`--max-old-space-size=${NODE_HEAP_MB}`, '--test', ...mjs]));
 
 process.stdout.write(
   `GATE: PASS ${pytestTests + nodeTests} tests (pytest ${pytestTests}, node ${nodeTests})\n`

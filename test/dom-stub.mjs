@@ -13,6 +13,8 @@
  * browser proof, not here.
  */
 
+import { inspect } from 'node:util';
+
 const VOID_TAGS = new Set(['img', 'input', 'br', 'hr', 'meta', 'link', 'source']);
 
 class ClassList {
@@ -61,6 +63,17 @@ class StubNode {
     this.type = '';
     this.alt = '';
     this.tabIndex = 0;
+  }
+
+  /* A failing assertion that compares two nodes only needs to say which one:
+     without this, `util.inspect` walks the whole cross-linked tree
+     (parentNode/ownerDocument/childNodes) and the message alone can reach
+     gigabytes before the error is even thrown. */
+  [inspect.custom]() {
+    const classes = String(this._className || '').split(/\s+/).filter(Boolean);
+    const id = this.id ? '#' + this.id : '';
+    const cls = classes.length ? '.' + classes.join('.') : '';
+    return '<' + this.tagName.toLowerCase() + id + cls + '>';
   }
 
   /* ---------------------------------------------------------- attributes */
@@ -321,6 +334,7 @@ class StubText {
     this.childNodes = [];
   }
   get textContent() { return this._text; }
+  [inspect.custom]() { return '<#text ' + JSON.stringify(String(this._text).slice(0, 40)) + '>'; }
 }
 
 class StubDocument {
