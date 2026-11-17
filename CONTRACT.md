@@ -9,11 +9,11 @@ Duas versões, dois arquivos na raiz, e cada uma responde a uma pergunta diferen
 
 | Arquivo | Valor hoje | O que é | Quem olha |
 |---|---|---|---|
-| `VERSION` | `0.4.0` | a release da imagem (SemVer `X.Y.Z`) | tag git `vX.Y.Z`, tag da imagem no GHCR, campo `version` em `/api/health` |
+| `VERSION` | `0.5.0` | a release da imagem (SemVer `X.Y.Z`) | tag git `vX.Y.Z`, tag da imagem no GHCR, campo `version` em `/api/health` |
 | `CONTRACT` | `1` | revisão inteira da superfície HTTP que outros repos consomem — `/api/torrents`, `/hls/…`, `/thumb/…`, `/api/session`, `/markers/…` | campo `contract` em `/api/health`, e quem integra o player |
 
 Os dois são lidos do disco no boot (`app/main.py`), não são constante no código: `/api/health`
-responde `{"ok":true,"version":"0.4.0","contract":1}`, então a imagem que está rodando diz de onde
+responde `{"ok":true,"version":"0.5.0","contract":1}`, então a imagem que está rodando diz de onde
 veio sem ninguém adivinhar pela data do build.
 
 A regra é uma só, aplicada nos dois sentidos:
@@ -199,7 +199,7 @@ Rules:
 | GET | `/` | serve `web/index.html` |
 | GET | `/static/{file}` | serve `web/{file}` (js/css) |
 | GET | `/static/liveplay/{file}` | serve `packages/player-ui/dist/{file}` — o bundle da lib (`PLAYER_UI_DIR`); mesma checagem de nome e o mesmo realpath jail de `/static/`, com CORS porque é um módulo ES importado por um host de outra origem |
-| GET | `/api/health` | `{"ok":true,"version":"0.4.0","contract":1}` — liveness plus the two versions (see Versionamento); also used by healthcheck |
+| GET | `/api/health` | `{"ok":true,"version":"0.5.0","contract":1}` — liveness plus the two versions (see Versionamento); also used by healthcheck |
 | POST | `/api/torrents` | body `{"magnet":"..."}` → `{"hash","id","name"}`; 400 on bad input |
 | GET | `/api/torrents` | `{"torrents":[{hash,id,name,percentDone,rateDownload,rateUpload,eta,status,sizeWhenDone,leftUntilDone,peersConnected,sequentialDownload,files:[...]}]}` |
 | POST | `/api/torrents/{hash}/pause` \| `/resume` | `{"ok":true}` |
@@ -220,6 +220,7 @@ Rules:
 | GET | `/api/local/subtitles.vtt?ref=…&id=…` | one complete WebVTT document of that library file (`text/vtt; charset=utf-8`) |
 | GET | `/api/local/subtitle-info?ref=…` | `{"tracks","ptbr","source"}` probe of that library file |
 | POST | `/api/local/translate` | body `{"ref":"…"}` (or `{"path":"…"}`, encoded here) → switches live pt-BR on for that file; same 409/503 answers as the torrent pair route |
+| DELETE | `/api/local/session?ref=…` | no body; stops the library file's session — the remuxer and the subtitle segmenter are killed, `{hash}_0` and `{hash}_0_thumbs` are dropped from `HLS_DIR`, and the cached metadata of that file is forgotten. **Idempotent 204**, also for a ref that never played and for a file already deleted from disk (that is the normal order: the tracker unlinks the episode, then calls this); 400 `{"error":"ref required"}` without `ref` and 400 `{"error":"invalid ref"}` when it is not decodable; the usual 401 for a bad token |
 | GET | `/markers/{hash}/{index}` | `{"duration","source","markers","chapters","intro","outro"}` — the ffprobe of the file (duration of the FILE, never the growing playlist) |
 | GET | `/markers/local/{ref}` | the same payload for a **library file**: `{ref}` is the absolute path in base64url, validated against `LIBRARY_ROOT` (403 `outside_library`, 404 `not_found`) |
 | GET | `/thumb/{hash}/{index}?t={seconds}&w={px}` | one JPEG frame at that instant (`image/jpeg`, `Cache-Control: public, max-age=86400`); `w` clamped to the engine's range, missing → default width; 400 `invalid t`/`invalid w`, 404 while ffmpeg has no frame yet |
@@ -446,6 +447,14 @@ unchanged. The only difference is ffmpeg's input: the file itself instead of `SE
   `/api/local/subtitle-info` take `?ref=` instead of `{hash}/{index}`, and `POST /api/local/translate`
   switches live pt-BR on for it. The master playlist therefore declares the subtitle group exactly like
   a torrent's.
+- **Deleting the file stops its session.** When the tracker removes an episode it calls
+  `DELETE /api/local/session?ref=<ref>` (same `x-player-token`); the player kills the remuxer and the
+  subtitle segmenter of that file, deletes `{hash}_0` and `{hash}_0_thumbs` from `HLS_DIR` and forgets
+  the metadata it had cached for it (duration, video plan, markers, thumbnails, subtitle probe,
+  translation, warm-up marks). The answer is 204 whether the session was running, had only a leftover
+  cache, or was already gone — the tracker unlinks the file *before* calling, so the ref must be
+  resolved by path, never by `stat`, and a delete can never fail for being late. 400 only when `ref`
+  is missing or undecodable.
 - UI: `/?local=<ref>&autoplay=1` opens the player straight on the file, hides the magnet form and the
   torrent shelf (`body.pl-local`) and never shows the "Aguardando dados" overlay — that message is
   about missing pieces, and a library file has none. The title is the host's (`title`/`name`, see “Pacote do
@@ -455,7 +464,11 @@ unchanged. The only difference is ffmpeg's input: the file itself instead of `SE
 Tests: `pytest test/test_local_library.py -q` builds a real fixture episode with ffmpeg (H.264 + AAC +
 one SubRip track), serves `master.m3u8`, `index.m3u8` and a real segment through the HTTP handler, and
 pins the 403/404 answers (outside root, `..` traversal, symlink out of the library, missing file,
-undecodable ref) plus the local subtitle routes and the token gate.
+undecodable ref) plus the local subtitle routes and the token gate. `pytest
+test/test_local_session_delete.py -q` covers the session delete: a running session (a `sleep` standing
+in for ffmpeg) is killed with its directory and cached metadata, an unknown ref and a file already gone
+answer 204 without touching another session, a missing/undecodable ref is a 400, and a bad token is a
+401 that stops nothing.
 
 ## Deep link (embedding)
 
