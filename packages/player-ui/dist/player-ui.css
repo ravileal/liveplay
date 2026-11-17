@@ -518,6 +518,38 @@
 .lp-root .pl-menu-item.is-focus.is-selected .pl-menu-text::before {
   color: #101214;
 }
+.lp-root .pl-pending {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 1em;
+  margin-left: 8px;
+  vertical-align: middle;
+}
+.lp-root .pl-pending i {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: lp-pl-pending 900ms ease-in-out infinite;
+}
+.lp-root .pl-pending i:nth-child(2) {
+  animation-delay: 150ms;
+}
+.lp-root .pl-pending i:nth-child(3) {
+  animation-delay: 300ms;
+}
+@keyframes lp-pl-pending {
+  0%, 100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+.lp-root .pl-menu-item:not(.is-pending) .pl-pending {
+  display: none;
+}
 .lp-root .pl-menu-text {
   min-width: 0;
   overflow: hidden;

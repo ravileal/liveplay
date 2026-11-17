@@ -67,3 +67,50 @@ base óptica), sem deslocar a altura da caixa — corrigir com `inline-flex`/`ve
   tradução pedida automaticamente e aplicada.
 - Se der para medir no navegador headless contra o sandbox: colar o que apareceu ao trocar de faixa
   num MultiSub (tempo até "confirmado").
+
+## Resultado
+
+### 1 e 2 — seleção, confirmação e tradução
+
+Causa medida, não deduzida:
+
+- **Não era tradução concorrente por troca de faixa.** Uma troca não disparava `POST /translate`: o
+  POST existia uma vez por mount, e só quando o host ligava `translate` — inclusive com faixa pt-BR
+  nativa, caso em que o servidor devolvia a playlist normal sem traduzir nada. A demora vinha da
+  extração do documento, abaixo.
+- **O documento de uma faixa é extraído sob demanda** pelo segmentador (e traduzido inteiro no caso da
+  rendition pt-BR). No sandbox, a primeira leitura de uma faixa que ninguém abriu levou **2,2 s a 4,8 s**
+  (`/subtitles.vtt?id=N`, medido em Tokyo Revengers 03/06/07 e Yanisuu 06/08); as seguintes vêm do disco em
+  ~10 ms. Antes, a UI só marcava a faixa como escolhida quando esse documento chegava, não mostrava estado
+  pendente e — pior — no erro/503 do primeiro pedido gravava `cues: []` e **nunca pedia de novo**: a
+  legenda ficava vazia para sempre. É a causa (b) do item 2, e a razão de "às vezes nem aparece como
+  confirmada" no item 1.
+- **A causa (a) era real**: o predicado do cliente olhava só `lang`, enquanto o engine decide por idioma
+  **ou** título (`Brazilian_CR`, `Portuguese[BR]`, `por`, `pob`, `pb`). Um arquivo com faixa pt-BR nativa
+  podia ganhar a rendition automática por cima.
+- **A causa (c) não existe nesta UI**: o player não usa `<track>` nativo, ele pinta a camada própria a
+  partir de `/subtitles.vtt`; se o documento chega, a legenda aparece (provado abaixo).
+
+O que mudou: só a última seleção vale (o pedido anterior é abortado com `AbortController`), a linha
+escolhida fica `is-selected` na hora e `is-pending` com três pontos até o documento chegar (a confirmação é
+o documento, nunca um timeout), um 503 é retentado com backoff, e a tradução deixou de ser opção do host:
+faixa pt-BR nativa vence e nada é traduzido; sem ela, a rendition automática é selecionada e o
+`POST …/translate` só acontece quando o servidor ainda não a publicou (uma vez por mount).
+
+**Medido no sandbox** (`anime-sandbox-player`, API 0.3.10, bundle novo montado num harness local):
+
+| arquivo | faixa inicial | POST `/translate` | tempo até "confirmado" |
+|---|---|---|---|
+| Tokyo Revengers S04E07 (28 faixas, `por` nativa) | `Português (Brazilian)` | 0 | troca fria: pendente em 1 ms, confirmada em **5011 ms** |
+| idem, 3 trocas em sequência rápida (0 → 2 → 4) | última (Japonês SDH) | 0 | última confirmada **119 ms** depois do 3º clique; nenhuma linha ficou pendente; o cue da faixa 4 apareceu na camada |
+| Bloom Into You S01E04 (2 faixas `eng`, sem pt-BR) | `Português (auto)` | 0 (o servidor já publicava) | seleção imediata; cue traduzido na camada: "É por isso que quero me juntar ao conselho estudantil." |
+
+### 3 e 5 — o glifo `<` e os três pontos
+
+O `<` do "tempo assistido" (`<1` no rosto do orb) e a legenda "Preparando o player…" são markup/CSS do
+**host** (`apps/web/src/tv/TvSeriesPage.tsx` e `tvSeries.css` do anime-tracker), fora dos owner paths deste
+worktree. Aqui ficou o equivalente da lib, com o mesmo critério óptico: o glifo de tempo (voltar/avançar
+10 s) foi redesenhado para uma caixa de 11 × 12 no viewBox, a mesma do triângulo de play e do X vizinhos, com
+o mesmo traço de 2 unidades (antes ia de x 5 a 19, 14 de largura, e lia como um "<" grande); e o estado
+pendente da legenda usa três pontos num `inline-flex` de `height: 1em` com `vertical-align: middle`, sem
+`position` mágico nem mudança de altura da linha.

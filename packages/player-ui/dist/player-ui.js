@@ -14952,8 +14952,14 @@ var ICONS = {
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   play: '<path d="M8.33 5l11 7-11 7z" fill="currentColor" stroke="none"/>',
   pause: '<path d="M9 5v14M15 5v14"/>',
-  back: '<path d="M11 6L5 12l6 6M19 6l-6 6 6 6"/>',
-  fwd: '<path d="M13 6l6 6-6 6M5 6l6 6-6 6"/>',
+  // The 10 s time glyphs: two chevrons inside an 11 x 12 optical box
+  // (x 6.5..17.5, y 6..18, centred on 12/12) — the same box as the play
+  // triangle (11 x 14) and the close X (12 x 12) beside them, with the shared
+  // 2-unit stroke of `.pl-icon svg`. They used to reach x 5..19 (14 wide),
+  // which made the back button read as one oversized "<" in the row. The size
+  // is the fix; nothing around the button moved.
+  back: '<path d="M11.5 6L6.5 12l5 6M17.5 6l-5 6 5 6"/>',
+  fwd: '<path d="M12.5 6l5 6-5 6M6.5 6l5 6-5 6"/>',
   gear: '<circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'
 };
 var SUB_ICON = '<rect class="pl-subs-frame" x="3.5" y="5" width="17" height="14" rx="3"/><path class="pl-subs-line" d="M7.5 14.5h3.5M13 14.5h3.5"/>';
@@ -15459,13 +15465,19 @@ function createChrome(ctx) {
   }
   function markSelection() {
     const active = String(ctx.subs.activeId() || "");
+    const pending = String(ctx.subs.pendingId ? ctx.subs.pendingId() : "");
     const items = menuItems();
     for (let i = 0; i < items.length; i++) {
-      const isOn = String(items[i].getAttribute("data-id") || "") === active;
+      const id = String(items[i].getAttribute("data-id") || "");
+      const isOn = id === active;
+      const isPending = !!pending && id === pending;
       items[i].classList.toggle("is-selected", isOn);
       items[i].setAttribute("aria-selected", isOn ? "true" : "false");
+      items[i].classList.toggle("is-pending", isPending);
+      items[i].setAttribute("aria-busy", isPending ? "true" : "false");
       if (isOn) nodes.subsCurrent.textContent = items[i].textContent;
     }
+    if (nodes.subsToggle) nodes.subsToggle.classList.toggle("is-on", !!active);
   }
   function openMenu() {
     if (!menuItems().length) return;
@@ -16274,6 +16286,13 @@ function createEngine(ctx) {
       if (ctx.extras) ctx.extras.setTorrent(found);
       const pct2 = Number(found && found.percentDone);
       state.downloadPct = Number.isFinite(pct2) ? pct2 * 100 : 0;
+      if (ctx.subs && ctx.subs.setProgress) {
+        ctx.subs.setProgress({
+          known: !!found && Number.isFinite(pct2),
+          complete: Number.isFinite(pct2) ? pct2 >= 0.999 : false,
+          percentDone: Number.isFinite(pct2) ? pct2 : 0
+        });
+      }
       if (state.waiting) showWaiting();
       else refreshLoading();
     }).catch(() => {
@@ -16510,8 +16529,10 @@ function createEngine(ctx) {
       resetWaitingClock();
     }
     state.waitTimer = setInterval(tickWaiting, TICK_MS);
-    const beforeList = opts.translate && ctx.subs.enableTranslation ? ctx.subs.enableTranslation() : Promise.resolve();
-    beforeList.then(() => ctx.subs.load()).catch(() => ctx.subs.load());
+    if (ctx.subs && ctx.subs.setProgress) {
+      ctx.subs.setProgress({ known: false, complete: false, percentDone: 0 });
+    }
+    ctx.subs.load();
     startHls(token);
   }
   function bindMedia() {
@@ -16666,6 +16687,10 @@ function cueAt(cues, time) {
 
 // src/subs.js
 var SUBS_TICK_MS = 250;
+var DOC_RETRY_MS = 400;
+var DOC_RETRY_MAX_MS = 4e3;
+var LIST_RETRY_MS = 2500;
+var LIST_RETRY_MAX = 40;
 var CAPTION_FONT = "clamp(17px, 2.4vh, 34px)";
 var CAPTION_FONT_BIG = "clamp(24px, 3.4vh, 52px)";
 var CAPTION_SHADOW = "0 0 3px #000, 0 0 7px rgba(0, 0, 0, 0.85), 2px 2px 3px #000, -2px 2px 3px #000, 2px -2px 3px #000, -2px -2px 3px #000";
@@ -16679,15 +16704,30 @@ function createSubs(ctx) {
   const state = {
     gen: 0,
     tracks: [],
+    listKey: "",
     cache: {},
     doc: null,
+    // The selected track, optimistically (the menu and the button follow it at
+    // once); `doc.id` is the CONFIRMED one — the document that arrived.
     choice: null,
     choiceKey: null,
+    pending: "",
+    ctrl: null,
+    retryTimer: null,
+    retryDelay: 0,
+    listTimer: null,
+    listTries: 0,
+    asked: false,
+    asks: 0,
+    translatePending: null,
     aborted: false,
     timer: null,
     layer: null,
     painted: null,
-    translation: false,
+    // 'off' | 'on': whether the pt-BR rendition is the one in use. There is no
+    // host option any more; the file's own tracks (and the download) decide.
+    translation: "off",
+    progress: { known: false, complete: false, percentDone: 0 },
     // The caption style as the settings modal left it (null: the built-in one).
     style: null
   };
@@ -16725,25 +16765,41 @@ function createSubs(ctx) {
     }
     return null;
   }
-  function isPortuguese(lang) {
-    const v = String(lang || "").toLowerCase().replace(/[^a-z]/g, "");
-    return v.slice(0, 2) === "pt" || v === "por" || v === "pob" || v === "pb" || v === "br" || v === "bra";
+  const PT_TAGS = ["pt", "ptbr", "por", "pob", "pb", "bra"];
+  const PT_TITLE_WORDS = ["portug", "brazil", "brasil"];
+  function isPortuguese(track) {
+    if (!track) return false;
+    const fields = String(track.lang || "") + " " + String(track.title || track.label || "");
+    const tokens = fields.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    if (tokens.some((tok) => PT_TAGS.indexOf(tok) >= 0)) return true;
+    return tokens.some((tok) => PT_TITLE_WORDS.some((word) => tok.indexOf(word) >= 0));
+  }
+  function nativePortuguese(tracks) {
+    for (let i = 0; i < tracks.length; i++) {
+      if (!tracks[i].translated && isPortuguese(tracks[i])) return tracks[i];
+    }
+    return null;
+  }
+  function translatedTrack(tracks) {
+    for (let i = 0; i < tracks.length; i++) if (tracks[i].translated) return tracks[i];
+    return null;
   }
   function defaultId(tracks) {
+    const native = nativePortuguese(tracks);
+    if (native) return String(native.id);
     for (let i = 0; i < tracks.length; i++) if (tracks[i].translated) return String(tracks[i].id);
-    for (let i = 0; i < tracks.length; i++) {
-      if (isPortuguese(tracks[i].lang)) return String(tracks[i].id);
-    }
     return tracks.length ? String(tracks[0].id) : "";
   }
   function resolveChoice(tracks) {
     if (!tracks.length) return "";
+    const native = nativePortuguese(tracks);
     if (state.choice) {
       if (byId(state.choice)) return String(state.choice);
       for (let i = 0; i < tracks.length; i++) {
         if (state.choiceKey && trackKey(tracks[i]) === state.choiceKey) return String(tracks[i].id);
       }
     }
+    if (native) return String(native.id);
     return defaultId(tracks);
   }
   function labelOf(track, duplicated) {
@@ -16786,40 +16842,137 @@ function createSubs(ctx) {
       row.setAttribute("role", "option");
       row.setAttribute("data-id", String(track.id));
       row.setAttribute("tabindex", "-1");
-      row.textContent = labelOf(track, counts[String(track.label || track.title || "")] > 1);
+      const name = ctx.doc.createElement("span");
+      name.className = "pl-menu-text";
+      name.textContent = labelOf(track, counts[String(track.label || track.title || "")] > 1);
+      row.appendChild(name);
+      const dots = ctx.doc.createElement("span");
+      dots.className = "pl-pending";
+      dots.setAttribute("aria-hidden", "true");
+      for (let d = 0; d < 3; d++) dots.appendChild(ctx.doc.createElement("i"));
+      row.appendChild(dots);
       listen(row, "click", () => choose(String(track.id)));
       menu.appendChild(row);
     }
     ctx.ui.markSelection();
   }
+  function listKeyOf(tracks) {
+    return tracks.map((t) => String(t.id) + "|" + String(t.label || "") + "|" + (t.translated ? "1" : "0")).join("");
+  }
+  function setProgress(progress) {
+    const p = progress || {};
+    state.progress = {
+      known: p.known === true,
+      complete: p.complete === true,
+      percentDone: Number(p.percentDone) || 0
+    };
+  }
+  function shouldAskTranslation() {
+    if (state.asked || state.translatePending) return false;
+    const p = state.progress;
+    if (p.known && p.complete) return false;
+    return true;
+  }
+  function askTranslation(gen) {
+    if (state.translatePending) return state.translatePending;
+    if (state.asked) return Promise.resolve(false);
+    state.asked = true;
+    state.asks++;
+    const endpoint = translateEndpoint();
+    state.translatePending = api.post(endpoint.path, endpoint.body).then((data) => {
+      state.translation = data && data.enabled === true ? "on" : "off";
+      return state.translation === "on";
+    }).catch((err) => {
+      state.translation = "off";
+      const status2 = /http (\d+)/.exec(String(err && err.message || ""));
+      if (status2 && status2[1] === "503" && state.asks < 4) state.asked = false;
+      return false;
+    }).then((on) => {
+      state.translatePending = null;
+      return on;
+    });
+    return state.translatePending;
+  }
+  function enableTranslation() {
+    return askTranslation(state.gen);
+  }
+  function clearListRetry() {
+    if (state.listTimer) clearTimeout(state.listTimer);
+    state.listTimer = null;
+  }
+  function scheduleListRetry(gen) {
+    if (state.listTimer) return;
+    const p = state.progress;
+    if (p.known && p.complete) return;
+    if (state.listTries >= LIST_RETRY_MAX) return;
+    state.listTimer = setTimeout(() => {
+      state.listTimer = null;
+      if (gen !== state.gen) return;
+      state.listTries++;
+      load();
+    }, LIST_RETRY_MS);
+    if (state.listTimer && typeof state.listTimer.unref === "function") state.listTimer.unref();
+  }
   function load() {
     const gen = ++state.gen;
+    cancelDoc();
+    clearListRetry();
     return api.json(listPath()).then((data) => {
       if (gen !== state.gen) return;
-      const tracks = data && Array.isArray(data.tracks) ? data.tracks : [];
-      state.tracks = tracks.filter((t) => t && t.id !== void 0);
-      state.cache = {};
-      renderMenu();
-      if (!state.tracks.length) {
-        nodes.subs.hidden = true;
-        return;
-      }
-      const chosen = resolveChoice(state.tracks);
-      if (chosen) choose(chosen);
+      applyList(data, gen);
     }).catch(() => {
       if (gen !== state.gen) return;
       state.tracks = [];
       renderMenu();
+      scheduleListRetry(gen);
     });
   }
-  function enableTranslation() {
-    const endpoint = translateEndpoint();
-    return api.post(endpoint.path, endpoint.body).then((data) => {
-      if (!data || data.enabled !== true) throw new Error("translation refused");
-      state.translation = true;
-    }).catch(() => {
-      state.translation = false;
+  function applyList(data, gen) {
+    const tracks = (data && Array.isArray(data.tracks) ? data.tracks : []).filter((t) => t && t.id !== void 0);
+    const key = listKeyOf(tracks);
+    if (key !== state.listKey) {
+      state.listKey = key;
+      state.cache = {};
+    }
+    state.tracks = tracks;
+    renderMenu();
+    if (!state.tracks.length) {
+      nodes.subs.hidden = true;
+      scheduleListRetry(gen);
+      return;
+    }
+    state.listTries = 0;
+    const native = nativePortuguese(state.tracks);
+    if (native) {
+      state.translation = "off";
+      choose(String(native.id));
+      return;
+    }
+    const auto = translatedTrack(state.tracks);
+    if (auto) {
+      state.translation = "on";
+      choose(String(auto.id));
+      return;
+    }
+    state.translation = "off";
+    if (!shouldAskTranslation()) {
+      pickDefault();
+      return;
+    }
+    askTranslation(gen).then((on) => {
+      if (gen !== state.gen) return;
+      if (on) {
+        load();
+        return;
+      }
+      pickDefault();
+      if (!state.asked) scheduleListRetry(gen);
     });
+  }
+  function pickDefault() {
+    if (!state.tracks.length) return;
+    const chosen = resolveChoice(state.tracks);
+    if (chosen) choose(chosen);
   }
   function stopClock() {
     if (state.timer) clearInterval(state.timer);
@@ -16832,7 +16985,9 @@ function createSubs(ctx) {
   function choose(id) {
     const value = id == null ? "" : String(id);
     if (!value) {
+      cancelDoc();
       state.choice = "";
+      state.choiceKey = null;
       state.doc = null;
       state.cache = {};
       clear();
@@ -16843,6 +16998,12 @@ function createSubs(ctx) {
     }
     const track = byId(value);
     if (!track) return;
+    const same = String(state.choice) === value;
+    if (same && state.doc && String(state.doc.id) === value) {
+      ctx.ui.markSelection();
+      return;
+    }
+    if (same && state.pending === value) return;
     state.choice = value;
     state.choiceKey = trackKey(track);
     try {
@@ -16853,23 +17014,81 @@ function createSubs(ctx) {
     nodes.subs.classList.add("is-on");
     ctx.ui.markSelection();
     if (state.cache[value]) {
-      state.doc = { id: value, cues: state.cache[value] };
-      paint();
+      cancelDoc();
+      confirm(value, state.cache[value]);
       return;
     }
+    if (state.doc && String(state.doc.id) !== value) {
+      state.doc = null;
+      clear();
+    }
+    fetchDoc(value);
+  }
+  function fetchDoc(value) {
     const gen = state.gen;
-    api.text(docPath(value)).then((body) => {
-      if (gen !== state.gen) return;
+    if (state.retryTimer) {
+      clearTimeout(state.retryTimer);
+      state.retryTimer = null;
+    }
+    if (state.ctrl && typeof state.ctrl.abort === "function") {
+      try {
+        state.ctrl.abort();
+      } catch (e) {
+      }
+    }
+    const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    state.ctrl = ctrl;
+    state.pending = value;
+    ctx.ui.markSelection();
+    const init = ctrl ? { signal: ctrl.signal } : void 0;
+    api.text(docPath(value), init).then((body) => {
+      if (gen !== state.gen || String(state.choice) !== value) return;
+      if (state.ctrl !== ctrl) return;
       const cues = parseVtt(body);
       state.cache[value] = cues;
-      if (String(state.choice) !== value) return;
-      state.doc = { id: value, cues };
-      paint();
-    }).catch(() => {
-      if (gen !== state.gen) return;
-      state.doc = { id: value, cues: [] };
-      startClock();
+      confirm(value, cues);
+    }).catch((err) => {
+      if (gen !== state.gen || String(state.choice) !== value) return;
+      if (state.ctrl !== ctrl) return;
+      if (err && (err.name === "AbortError" || err.aborted)) return;
+      scheduleDocRetry(gen, value);
     });
+  }
+  function scheduleDocRetry(gen, value) {
+    if (state.retryTimer) return;
+    const delay = state.retryDelay || DOC_RETRY_MS;
+    state.retryDelay = Math.min(DOC_RETRY_MAX_MS, Math.round(delay * 1.6));
+    state.retryTimer = setTimeout(() => {
+      state.retryTimer = null;
+      if (gen !== state.gen || String(state.choice) !== value) return;
+      fetchDoc(value);
+    }, delay);
+    if (state.retryTimer && typeof state.retryTimer.unref === "function") state.retryTimer.unref();
+  }
+  function confirm(value, cues) {
+    state.pending = "";
+    state.ctrl = null;
+    state.retryDelay = 0;
+    if (state.retryTimer) {
+      clearTimeout(state.retryTimer);
+      state.retryTimer = null;
+    }
+    state.doc = { id: value, cues };
+    paint();
+    ctx.ui.markSelection();
+  }
+  function cancelDoc() {
+    if (state.ctrl && typeof state.ctrl.abort === "function") {
+      try {
+        state.ctrl.abort();
+      } catch (e) {
+      }
+    }
+    state.ctrl = null;
+    state.pending = "";
+    if (state.retryTimer) clearTimeout(state.retryTimer);
+    state.retryTimer = null;
+    state.retryDelay = 0;
   }
   function pair() {
     let translated = null;
@@ -16915,8 +17134,16 @@ function createSubs(ctx) {
     return activeId();
   }
   function activeId() {
-    if (state.doc && state.doc.id !== void 0 && state.doc.id !== null) return String(state.doc.id);
     return String(state.choice || "");
+  }
+  function confirmedId() {
+    if (state.doc && state.doc.id !== void 0 && state.doc.id !== null) {
+      return String(state.doc.id);
+    }
+    return "";
+  }
+  function pendingId() {
+    return String(state.pending || "");
   }
   function stageHeight() {
     try {
@@ -17045,6 +17272,9 @@ function createSubs(ctx) {
   }
   function destroy() {
     stopClock();
+    cancelDoc();
+    clearListRetry();
+    state.translatePending = null;
     clear();
     state.cache = {};
     state.tracks = [];
@@ -17071,7 +17301,10 @@ function createSubs(ctx) {
     cycle,
     togglePair,
     activeId,
+    confirmedId,
+    pendingId,
     enableTranslation,
+    setProgress,
     paint,
     place,
     setStyle,
@@ -18374,7 +18607,7 @@ function createSettings(ctx) {
 }
 
 // src/index.js
-var VERSION = "0.3.11";
+var VERSION = "0.3.12";
 function normalizeTarget(target) {
   if (!target || typeof target !== "object") {
     throw new TypeError("mount(container, { target }): target is required");

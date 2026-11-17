@@ -9,11 +9,11 @@ Duas versões, dois arquivos na raiz, e cada uma responde a uma pergunta diferen
 
 | Arquivo | Valor hoje | O que é | Quem olha |
 |---|---|---|---|
-| `VERSION` | `0.3.11` | a release da imagem (SemVer `X.Y.Z`) | tag git `vX.Y.Z`, tag da imagem no GHCR, campo `version` em `/api/health` |
+| `VERSION` | `0.3.12` | a release da imagem (SemVer `X.Y.Z`) | tag git `vX.Y.Z`, tag da imagem no GHCR, campo `version` em `/api/health` |
 | `CONTRACT` | `1` | revisão inteira da superfície HTTP que outros repos consomem — `/api/torrents`, `/hls/…`, `/thumb/…`, `/api/session`, `/markers/…` | campo `contract` em `/api/health`, e quem integra o player |
 
 Os dois são lidos do disco no boot (`app/main.py`), não são constante no código: `/api/health`
-responde `{"ok":true,"version":"0.3.11","contract":1}`, então a imagem que está rodando diz de onde
+responde `{"ok":true,"version":"0.3.12","contract":1}`, então a imagem que está rodando diz de onde
 veio sem ninguém adivinhar pela data do build.
 
 A regra é uma só, aplicada nos dois sentidos:
@@ -199,7 +199,7 @@ Rules:
 | GET | `/` | serve `web/index.html` |
 | GET | `/static/{file}` | serve `web/{file}` (js/css) |
 | GET | `/static/liveplay/{file}` | serve `packages/player-ui/dist/{file}` — o bundle da lib (`PLAYER_UI_DIR`); mesma checagem de nome e o mesmo realpath jail de `/static/`, com CORS porque é um módulo ES importado por um host de outra origem |
-| GET | `/api/health` | `{"ok":true,"version":"0.3.11","contract":1}` — liveness plus the two versions (see Versionamento); also used by healthcheck |
+| GET | `/api/health` | `{"ok":true,"version":"0.3.12","contract":1}` — liveness plus the two versions (see Versionamento); also used by healthcheck |
 | POST | `/api/torrents` | body `{"magnet":"..."}` → `{"hash","id","name"}`; 400 on bad input |
 | GET | `/api/torrents` | `{"torrents":[{hash,id,name,percentDone,rateDownload,rateUpload,eta,status,sizeWhenDone,leftUntilDone,peersConnected,sequentialDownload,files:[...]}]}` |
 | POST | `/api/torrents/{hash}/pause` \| `/resume` | `{"ok":true}` |
@@ -207,7 +207,7 @@ Rules:
 | GET | `/api/torrents/{hash}/pieces` | `{"pieceCount","pieceSize","bitfield"}` (base64) for the buffer map |
 | GET | `/api/session` | `{"ok":true,"sub_translate":"auto","translator_mode":"http","translator_available":true,"version":"..."}` — what another service checks before embedding the player; `translator_available` is the cheap answer (no model load) to "can this container translate now" |
 | GET | `/api/torrents/{hash}/{index}/subtitle-info` | `{"tracks":[{"index":2,"lang":"en","title":"English","text":true}],"ptbr":false,"source":"embedded"\|"none"}` — the segmenter's own probe; no text track → `"tracks":[],"ptbr":false,"source":"none"` |
-| POST | `/api/torrents/{hash}/{index}/translate` | switches live pt-BR translation on for that pair, idempotent → `{"enabled":true,"playlist":"index_vtt_pt.m3u8"}`; 404 unknown torrent/file, 409 `{"error":"no_text_track"}` (or `translator_unavailable`, `local_translator_unavailable`), 503 while the probe has not succeeded |
+| POST | `/api/torrents/{hash}/{index}/translate` | switches live pt-BR translation on for that pair, idempotent → `{"enabled":true,"playlist":"index_vtt_pt.m3u8"}`; a file that already carries a pt-BR track is a no-op (`enabled:true` with the source playlist — nothing is translated over it); 404 unknown torrent/file, 409 `{"error":"no_text_track"}` (or `translator_unavailable`, `local_translator_unavailable`), 503 while the probe has not succeeded |
 | GET | `/stream/{hash}/{index}` | raw bytes; honours `Range` (`bytes=a-b`, `bytes=a-`) → 206 + `Content-Range`, else 200; `Content-Length` = full file length; blocks until bytes exist |
 | GET | `/hls/{hash}/{index}/index.m3u8` | playlist (`application/vnd.apple.mpegurl`, `Cache-Control: no-store`), starts ffmpeg; while the first piece is missing it answers **503** + `Retry-After: 2` with `{"error":"waiting_for_data","percentDone":<float 0..1>,"peers":<int>}` (`application/json`) |
 | GET | `/hls/{hash}/{index}/master.m3u8` | synthetic HLS master playlist declaring the subtitle group (`application/vnd.apple.mpegurl`, `Cache-Control: no-store`), starts ffmpeg |
@@ -242,7 +242,7 @@ artifact — never a CDN, and `web/` no longer carries an `hls.min.js`.
 - a `span.tag` reading `sequencial` appears in the card meta while `sequentialDownload` is true
   (`title="peças baixadas em ordem, do começo para o fim"`), hidden otherwise.
 - **o player é da lib, não da página**: `web/app.js` chama `mount(host, { baseUrl: location.origin, token,
-  target, title, autoplay, translate, onClose, onReport })` e guarda o handle; fechar é `player.destroy()`.
+  target, title, autoplay, onClose, onReport })` e guarda o handle; fechar é `player.destroy()`.
   O teclado da página (`keydown` em `document`, com o player montado) chama `player.handleKey(evt.key)` e só
   deixa a tecla seguir quando ele devolve `false` — é o mesmo contrato que um host de TV usa (ver
   “Pacote do player” abaixo).
@@ -261,13 +261,16 @@ const p = mount(containerEl, {
   token: '…',                        // token das rotas protegidas (vai em ?token= e X-Player-Token)
   target: { kind: 'torrent', hash, index } | { kind: 'local', ref },
   autoplay: true,
-  translate: false,
   onClose: () => {},                 // X e Esc; sem callback o botão não existe
   onReport: ({ position, duration }) => {},
 });
 p.handleKey('ArrowDown');            // true = consumido
 p.destroy();
 ```
+
+- **Sem opção de legendas**: não existe mais `translate` no `mount()`. O que entra em cena é derivado do
+  próprio arquivo e do download (ver “A faixa e a tradução são derivadas” em Subtitles): o host não escolhe
+  faixa nem tradução, e um `translate` antigo passado por um host é simplesmente ignorado.
 
 - **Mapa de teclas de `handleKey`**: `Space`/`Enter`/`k` play-pause, `ArrowLeft`/`ArrowRight` ±10 s (com OSD),
   `ArrowUp`/`ArrowDown` volume ±10 %, `m` mudo, `f` tela cheia, `s` alterna a legenda (original ↔ pt-BR quando
@@ -289,7 +292,7 @@ p.destroy();
   estilos persistidos), a faixa de capítulos com prévia (o "seek strip" do Plex), as pills de pular
   abertura/próximo episódio e o mapa de peças pontilhado do player. O resto do chrome veio: HLS com seek,
   miniatura da prévia (`/thumb/…`), menu de legenda com todas as renditions do servidor + `Desligada`
-  (`Português (auto)` quando `translate`), camada de legenda própria, overlay `Aguardando dados…` com anel,
+  (`Português (auto)` quando o arquivo não tem faixa pt-BR), camada de legenda própria, overlay `Aguardando dados…` com anel,
   OSD com fade, auto-hide da HUD e retomada por episódio (`storagePrefix` da página = `tp.`, as mesmas chaves
   que os cartões leem).
 
@@ -339,6 +342,28 @@ p.destroy();
   local mode, no URL in http mode) the master playlist keeps a single rendition and `POST …/translate`
   answers 409.
 
+### A faixa e a tradução são derivadas (player-ui)
+
+O host não escolhe legenda: `mount()` não tem mais `translate`, e a UI não tem toggle de tradução. A lib
+decide com a mesma regra do engine:
+
+- **O arquivo tem faixa pt-BR** — idioma **ou** título, com o predicado de `_is_portuguese` (`pt`, `ptbr`,
+  `por`, `pob`, `pb`, `bra` como token inteiro, ou `portug`/`brazil`/`brasil` dentro de um token, então
+  "Brazilian_CR" e "Portuguese[BR]" contam): ela é a principal, o menu abre nela e **nenhum**
+  `POST …/translate` é feito. `subtitle_tracks()` manda o `title` cru em cada linha (além do `label`
+  localizado) para o cliente aplicar exatamente o mesmo predicado do plano.
+- **O arquivo não tem faixa pt-BR** — a rendition `Português (auto)` entra automaticamente. Se o servidor já
+  a publicou (o caso normal: o plano escolheu a faixa inglesa e há tradutor), a lib só a seleciona. Se não
+  publicou, a lib pede **uma vez** (`POST …/translate`, deduplicado por mount) e relê a lista; um 409
+  (`no_text_track`/`translator_unavailable`) não é erro de playback. Quando o download termina e não há o
+  que traduzir, o pedido sai de cena e a faixa do arquivo fica — a tradução nunca é re-pedida a cada troca
+  de faixa.
+- **Troca de faixa** — a linha escolhida é marcada na hora (estado otimista) e ganha `is-pending` com três
+  pontos na própria linha; a confirmação é o documento daquela faixa **chegar**, nunca um timeout fixo. Uma
+  troca cancela o pedido anterior (`AbortController`) e só a última seleção vale: o documento atrasado de
+  uma faixa que ninguém escolheu é descartado. Um 503 do segmentador (documento ainda sendo escrito) é
+  retentado com backoff até o documento chegar, em vez de deixar a camada de legenda vazia.
+
 ## Running inside the stack (opt-in; no env = the old standalone PoC)
 
 Everything below is **off by default**. With none of these envs set the player behaves exactly as described
@@ -372,8 +397,9 @@ segment served) rather than shuffled onto the wrong timings. Translation cache s
 
 With `TRANSLATOR_MODE=http` and `SUB_TRANSLATE=auto` the `Português (auto)` rendition is announced exactly like
 in local mode (`SUB_TRANSLATE=off` still disables everything). `POST /api/torrents/{hash}/{index}/translate`
-additionally forces translation for one pair, even when the file already carries a Portuguese track; the choice
-prefers an English track, then any non-forced one.
+asks for that rendition for one pair, idempotent — the choice prefers an English track, then any non-forced
+one — but the file's own Portuguese track still wins: with one present the route is a no-op that returns the
+source playlist and nothing is translated over it.
 
 The front reads the token from its own URL (`/?token=…`) and appends it to `/api`, `/hls` and `/stream` requests,
 including the hls.js playlists and segments; with no `?token=` every URL is byte-for-byte what it was before.
@@ -439,15 +465,14 @@ network failure is silent: a broken receiver never pauses the film. Reporting is
 deep link — opening another card from the shelf stops it. Logic (pure, injected clock/send):
 `web/report.js`, tested by `node --test test/report.test.mjs`.
 
-**`&translate=1` — automatic subtitles from the first second.** On open the player POSTs the translate
-route of that file (`/api/torrents/{hash}/{index}/translate` or `/api/local/translate`) *before* listing
-the tracks, retrying a couple of times while the probe reads the head of the file, then gives up silently
-(409 `no_text_track`/`translator_unavailable` is not an error for playback). With the pt-BR rendition
-published, the track list carries `{"label":"Português (auto)","lang":"pt-BR","translated":true}` and it
-is the one selected. Pressing **OK** on the subtitle button then toggles **original ↔ PT-BR** (chromium
-keys `Enter`/`Space` on the focused button; the `aria-label` is `Legenda: alternar original e PT-BR`).
-Without that pair — no translation, single track — OK opens the track menu, exactly as before; a mouse
-click or a tap opens the menu either way, so the menu (the `<select>`'s source of truth) is never lost.
+**`&translate=1` — legado, sem efeito.** A página continua aceitando o parâmetro (o deep link é a superfície
+do host), mas a lib **não** tem mais essa opção: a rendition pt-BR é escolhida pela derivação acima, sem
+alternativa na UI. O link `?translate=1` continua abrindo com a legenda em português quando o arquivo não
+tem faixa pt-BR — é o mesmo resultado, agora sem POST extra. **OK** no botão de legenda alterna
+**original ↔ PT-BR** quando o par existe (teclas `Enter`/`Space` no botão focado; o `aria-label` é
+`Legenda: alternar original e PT-BR`); sem o par — sem tradução, faixa única — OK abre o menu de faixas,
+exatamente como antes; um clique de mouse ou um toque abre o menu de qualquer jeito, então o menu (a fonte
+de verdade do `<select>`) nunca se perde.
 
 **Close button in an iframe.** Inside the tracker's modal the player must not offer "Fechar": closing
 from inside the iframe cannot close the tracker's overlay, so the button would be a control with no

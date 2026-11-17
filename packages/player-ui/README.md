@@ -32,7 +32,6 @@ const p = mount(containerElement, {
   token: '…',                        // session token (sent as ?token= and X-Player-Token)
   target: { kind: 'torrent', hash, index },   // or { kind: 'local', ref }
   autoplay: true,
-  translate: false,                  // turn pt-BR on before the track list is read
   onClose: () => {},                 // X / Esc: the host decides where to go; no callback, no button
   onReport: ({ position, duration }) => {},   // every 15 s of playback and on pause/ended
   onNext: () => {},                  // the "Próximo episódio" pill; without it the pill never appears
@@ -41,6 +40,12 @@ const p = mount(containerElement, {
 p.handleKey('ArrowDown');   // true when the player consumed the key
 p.destroy();                // removes the subtree, its listeners and its timers
 ```
+
+There is no subtitle option: the player derives it from the file. A pt-BR track (language tag **or** title,
+the engine's own predicate) is the main one and nothing is translated over it; without one the
+`Português (auto)` rendition is selected automatically, and the single translate request is made only when
+the server has not published it yet (while the download is still running). The `translate` option of 0.3.x
+is therefore ignored.
 
 Optional extras: `title` (raw name; the bar shows it cleaned and keeps the raw one in `title`),
 `storage: false` (no resume), `storagePrefix` (default `liveplay.`; the PoC page passes `tp.` so its

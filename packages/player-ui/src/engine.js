@@ -310,6 +310,16 @@ export function createEngine(ctx) {
       if (ctx.extras) ctx.extras.setTorrent(found);
       const pct = Number(found && found.percentDone);
       state.downloadPct = Number.isFinite(pct) ? pct * 100 : 0;
+      // Subtitles: "the download is over" is the fact that closes the window
+      // of automatic translation (a finished file has nothing left to
+      // translate). A torrent missing from the snapshot is not "complete".
+      if (ctx.subs && ctx.subs.setProgress) {
+        ctx.subs.setProgress({
+          known: !!found && Number.isFinite(pct),
+          complete: Number.isFinite(pct) ? pct >= 0.999 : false,
+          percentDone: Number.isFinite(pct) ? pct : 0,
+        });
+      }
       if (state.waiting) showWaiting();
       else refreshLoading();
     }).catch(() => { /* offline is not an error here */ });
@@ -572,10 +582,13 @@ export function createEngine(ctx) {
     // drives the seek guard, and a local conversion grows the playlist the
     // same way a torrent one does.
     state.waitTimer = setInterval(tickWaiting, TICK_MS);
-    // Subtitles: the translation request has to land BEFORE the list, or the
-    // pt-BR rendition is published after the default was already chosen.
-    const beforeList = opts.translate && ctx.subs.enableTranslation ? ctx.subs.enableTranslation() : Promise.resolve();
-    beforeList.then(() => ctx.subs.load()).catch(() => ctx.subs.load());
+    // Subtitles: the derivation is the library's (the file's own pt-BR track
+    // wins, otherwise the auto rendition; `translate` is not a host option any
+    // more). The download state is what ends the automatic window.
+    if (ctx.subs && ctx.subs.setProgress) {
+      ctx.subs.setProgress({ known: false, complete: false, percentDone: 0 });
+    }
+    ctx.subs.load();
     startHls(token);
   }
 
