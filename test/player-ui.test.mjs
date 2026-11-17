@@ -267,6 +267,116 @@ test('a local target addresses the library routes by ref', async () => {
   }
 });
 
+/* ------------------------------------------------------- the host names it */
+
+/*
+ * T55: the host names the player. The tracker composes "T4 · EP06 · Tokyo
+ * Revengers" and hands it in as the title, but the engine titled the bar with
+ * the file name of the library file it was about to play — the season and the
+ * episode never reached the screen. The host title is the authority; the file
+ * name is only the fallback for a host that gave none.
+ */
+test('the host title wins over the file name of a library file', async () => {
+  const fetchImpl = makeFetch([
+    ['/markers/local/', { duration: 1449 }],
+    ['/api/local/subtitles', { tracks: [] }],
+  ]);
+  const env = setup({
+    fetch: fetchImpl,
+    mount: { target: LOCAL, title: 'T4 · EP06 · Tokyo Revengers' },
+  });
+  try {
+    await settle();
+    const title = env.wrap.querySelector('#player-title');
+    assert.equal(title.textContent, 'T4 · EP06 · Tokyo Revengers');
+    assert.notEqual(title.textContent, 'movie', 'the file name must not overwrite the host title');
+    assert.equal(env.player.title, 'T4 · EP06 · Tokyo Revengers');
+    // The tab is the host's business: the player never writes `document.title`.
+    assert.equal(env.doc.title, undefined);
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('the label is painted as episode first, series after', async () => {
+  const fetchImpl = makeFetch([
+    ['/markers/local/', { duration: 1449 }],
+    ['/api/local/subtitles', { tracks: [] }],
+  ]);
+  const env = setup({
+    fetch: fetchImpl,
+    mount: { target: LOCAL, title: 'T4 · EP06 · Tokyo Revengers' },
+  });
+  try {
+    await settle();
+    const title = env.wrap.querySelector('#player-title');
+    const episode = title.querySelector('.pl-title-ep');
+    const series = title.querySelector('.pl-title-series');
+    assert.ok(episode, 'the episode run has its own class');
+    assert.ok(series, 'the series run has its own class');
+    assert.equal(episode.textContent, 'T4 · EP06');
+    assert.equal(series.textContent, 'Tokyo Revengers');
+    assert.deepEqual(title.children.map((child) => child.className),
+      ['pl-title-ep', 'pl-title-sep', 'pl-title-series'],
+      'episode, separator, series — in that order, on one line');
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('the host may hand the two runs of the label separately', async () => {
+  const fetchImpl = makeFetch([
+    ['/markers/local/', { duration: 1449 }],
+    ['/api/local/subtitles', { tracks: [] }],
+  ]);
+  const env = setup({
+    fetch: fetchImpl,
+    mount: { target: LOCAL, name: { episode: 'T4 · EP06', series: 'Tokyo Revengers' } },
+  });
+  try {
+    await settle();
+    const title = env.wrap.querySelector('#player-title');
+    assert.equal(title.textContent, 'T4 · EP06 · Tokyo Revengers');
+    assert.equal(title.querySelector('.pl-title-ep').textContent, 'T4 · EP06');
+    assert.equal(title.querySelector('.pl-title-series').textContent, 'Tokyo Revengers');
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('an empty host name leaves the file name as the fallback', async () => {
+  const fetchImpl = makeFetch([
+    ['/markers/local/', { duration: 1449 }],
+    ['/api/local/subtitles', { tracks: [] }],
+  ]);
+  const env = setup({ fetch: fetchImpl, mount: { target: LOCAL, title: '' } });
+  try {
+    await settle();
+    const title = env.wrap.querySelector('#player-title');
+    // The fallback is a file name, so it still goes through the pretty printer.
+    assert.equal(title.textContent, 'movie');
+    assert.equal(title.title, 'movie.mp4');
+    assert.equal(title.querySelector('.pl-title-ep'), null, 'a bare name has no episode run');
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('the episode run outweighs the series in the stylesheet', () => {
+  const css = readFileSync(DIST_CSS, 'utf8');
+  const size = (selector) => {
+    const block = new RegExp(`\\.lp-root ${selector} \\{([^}]*)\\}`).exec(css);
+    assert.ok(block, `${selector} has a rule in the shipped sheet`);
+    const match = /font-size:\s*([\d.]+)em/.exec(block[1]);
+    assert.ok(match, `${selector} sizes itself against .pl-title, so every breakpoint keeps the hierarchy`);
+    return Number(match[1]);
+  };
+  const episode = size('\\.pl-title-ep');
+  const series = size('\\.pl-title-series');
+  assert.ok(episode > 1, `the episode is larger than the label base (${episode}em)`);
+  assert.ok(series < 1, `the series is smaller than the label base (${series}em)`);
+});
+
 /* ------------------------------------------------------------------- keys */
 
 test('handleKey reports whether the player consumed the key', () => {
