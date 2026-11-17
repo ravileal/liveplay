@@ -11,6 +11,16 @@
 import { parseVtt, cueAt } from './vtt.js';
 
 const SUBS_TICK_MS = 250;
+/* A subtitle document is written on demand by the segmenter (and translated on
+   the way for the auto rendition): a 503 means "not yet", never "no subtitle".
+   The document is retried while it is still the chosen track, with backoff, so
+   the caption layer never stays empty because the first ask was too early. */
+const DOC_RETRY_MS = 400;
+const DOC_RETRY_MAX_MS = 4000;
+/* The track list is empty while the probe has not read the head of the file:
+   ask again while the download is still running, then let it go. */
+const LIST_RETRY_MS = 2500;
+const LIST_RETRY_MAX = 40;
 const CAPTION_FONT = 'clamp(17px, 2.4vh, 34px)';
 const CAPTION_FONT_BIG = 'clamp(24px, 3.4vh, 52px)';
 const CAPTION_SHADOW = '0 0 3px #000, 0 0 7px rgba(0, 0, 0, 0.85), ' +
@@ -27,15 +37,30 @@ export function createSubs(ctx) {
   const state = {
     gen: 0,
     tracks: [],
+    listKey: '',
     cache: {},
     doc: null,
+    // The selected track, optimistically (the menu and the button follow it at
+    // once); `doc.id` is the CONFIRMED one — the document that arrived.
     choice: null,
     choiceKey: null,
+    pending: '',
+    ctrl: null,
+    retryTimer: null,
+    retryDelay: 0,
+    listTimer: null,
+    listTries: 0,
+    asked: false,
+    asks: 0,
+    translatePending: null,
     aborted: false,
     timer: null,
     layer: null,
     painted: null,
-    translation: false,
+    // 'off' | 'on': whether the pt-BR rendition is the one in use. There is no
+    // host option any more; the file's own tracks (and the download) decide.
+    translation: 'off',
+    progress: { known: false, complete: false, percentDone: 0 },
     // The caption style as the settings modal left it (null: the built-in one).
     style: null,
   };
@@ -88,35 +113,57 @@ export function createSubs(ctx) {
     return null;
   }
 
-  /* ISO 639-1 is `pt`, but the tracks people actually ship are tagged with the
-     639-2 and regional codes: `por` is what mkvmerge writes for "Português
-     (Brazilian)", `pob` turns up on Blu-rays, `pb`/`br`/`bra` in hand-tagged
-     rips. Matching only the `pt` prefix left the default on the English track
-     and the TV played the original language. */
-  function isPortuguese(lang) {
-    const v = String(lang || '').toLowerCase().replace(/[^a-z]/g, '');
-    return v.slice(0, 2) === 'pt' || v === 'por' || v === 'pob' || v === 'pb' ||
-      v === 'br' || v === 'bra';
+  /* The engine's predicate, token for token (`_is_portuguese` in
+     `app/stream.py`): the language tag **and** the stream title are split into
+     whole tokens, so `pt-BR`, `por`, `pob`, `pb`, `bra` and titles such as
+     "Brazilian_CR" or "Portuguese[BR]" all count as Portuguese. Matching only
+     the `lang` prefix left the file's own pt-BR track unrecognised and the
+     player translated an English one on top of it. */
+  const PT_TAGS = ['pt', 'ptbr', 'por', 'pob', 'pb', 'bra'];
+  const PT_TITLE_WORDS = ['portug', 'brazil', 'brasil'];
+
+  function isPortuguese(track) {
+    if (!track) return false;
+    const fields = String(track.lang || '') + ' ' +
+      String(track.title || track.label || '');
+    const tokens = fields.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    if (tokens.some((tok) => PT_TAGS.indexOf(tok) >= 0)) return true;
+    return tokens.some((tok) => PT_TITLE_WORDS.some((word) => tok.indexOf(word) >= 0));
   }
 
-  /* Translation first (the server publishes it alongside the original), then a
-     Portuguese track, then the first one. */
-  function defaultId(tracks) {
-    for (let i = 0; i < tracks.length; i++) if (tracks[i].translated) return String(tracks[i].id);
+  function nativePortuguese(tracks) {
     for (let i = 0; i < tracks.length; i++) {
-      if (isPortuguese(tracks[i].lang)) return String(tracks[i].id);
+      if (!tracks[i].translated && isPortuguese(tracks[i])) return tracks[i];
     }
+    return null;
+  }
+
+  function translatedTrack(tracks) {
+    for (let i = 0; i < tracks.length; i++) if (tracks[i].translated) return tracks[i];
+    return null;
+  }
+
+  /* The file's own pt-BR track first (nothing is translated over it), then the
+     server's auto rendition, then the first one. */
+  function defaultId(tracks) {
+    const native = nativePortuguese(tracks);
+    if (native) return String(native.id);
+    for (let i = 0; i < tracks.length; i++) if (tracks[i].translated) return String(tracks[i].id);
     return tracks.length ? String(tracks[0].id) : '';
   }
 
   function resolveChoice(tracks) {
     if (!tracks.length) return '';
+    const native = nativePortuguese(tracks);
     if (state.choice) {
       if (byId(state.choice)) return String(state.choice);
       for (let i = 0; i < tracks.length; i++) {
         if (state.choiceKey && trackKey(tracks[i]) === state.choiceKey) return String(tracks[i].id);
       }
     }
+    // The viewer's remembered row is gone: never land on the translation when
+    // the file now carries its own pt-BR track.
+    if (native) return String(native.id);
     return defaultId(tracks);
   }
 
@@ -167,45 +214,175 @@ export function createSubs(ctx) {
       // Focusable: `openMenu()` puts the focus on the current track, and an
       // <li> without tabindex swallows that focus and leaves it on the body.
       row.setAttribute('tabindex', '-1');
-      row.textContent = labelOf(track, counts[String(track.label || track.title || '')] > 1);
+      const name = ctx.doc.createElement('span');
+      name.className = 'pl-menu-text';
+      name.textContent = labelOf(track, counts[String(track.label || track.title || '')] > 1);
+      row.appendChild(name);
+      // The row of a switch that is still loading: three dots that sit on the
+      // text's optical centre (`.pl-pending`, CSS) — the row never changes
+      // height, and `markSelection()` shows them only while it is pending.
+      const dots = ctx.doc.createElement('span');
+      dots.className = 'pl-pending';
+      dots.setAttribute('aria-hidden', 'true');
+      for (let d = 0; d < 3; d++) dots.appendChild(ctx.doc.createElement('i'));
+      row.appendChild(dots);
       listen(row, 'click', () => choose(String(track.id)));
       menu.appendChild(row);
     }
     ctx.ui.markSelection();
   }
 
+  /* ------------------------------------------------------------- derivation */
+
+  function listKeyOf(tracks) {
+    return tracks.map((t) => String(t.id) + '|' + String(t.label || '') + '|' +
+      (t.translated ? '1' : '0')).join('\u0001');
+  }
+
+  /* The engine's torrent poll: "the download is over" is the one fact that
+     closes the automatic translation window. A library file has no torrent, so
+     `known` stays false and the derivation asks once. */
+  function setProgress(progress) {
+    const p = progress || {};
+    state.progress = {
+      known: p.known === true,
+      complete: p.complete === true,
+      percentDone: Number(p.percentDone) || 0,
+    };
+  }
+
+  /* One automatic request per mount, and only while the download is still in
+     progress: a finished file with no pt-BR rendition left to publish has
+     nothing to translate (translator off, `SUB_TRANSLATE=off`, no text track),
+     so the request leaves the scene and the file's own band stays. */
+  function shouldAskTranslation() {
+    if (state.asked || state.translatePending) return false;
+    const p = state.progress;
+    if (p.known && p.complete) return false;
+    return true;
+  }
+
+  /* `POST …/translate` — the automatic rendition. Idempotent and de-duplicated
+     on purpose: a second selection never fires a second request, and a refusal
+     (409 no_text_track / translator_unavailable) is not a playback error. */
+  function askTranslation(gen) {
+    if (state.translatePending) return state.translatePending;
+    if (state.asked) return Promise.resolve(false);
+    state.asked = true;
+    state.asks++;
+    const endpoint = translateEndpoint();
+    state.translatePending = api.post(endpoint.path, endpoint.body).then((data) => {
+      state.translation = data && data.enabled === true ? 'on' : 'off';
+      return state.translation === 'on';
+    }).catch((err) => {
+      state.translation = 'off';
+      // 503: the probe has not read the head yet. While the file is still
+      // coming down that is "not yet", so the next list retry asks again — a
+      // 409 (nothing to translate) is final and leaves the original track.
+      const status = /http (\d+)/.exec(String((err && err.message) || ''));
+      if (status && status[1] === '503' && state.asks < 4) state.asked = false;
+      return false;
+    }).then((on) => {
+      state.translatePending = null;
+      return on;
+    });
+    return state.translatePending;
+  }
+
+  function enableTranslation() {
+    return askTranslation(state.gen);
+  }
+
+  function clearListRetry() {
+    if (state.listTimer) clearTimeout(state.listTimer);
+    state.listTimer = null;
+  }
+
+  function scheduleListRetry(gen) {
+    if (state.listTimer) return;
+    const p = state.progress;
+    if (p.known && p.complete) return;              // nothing left to wait for
+    if (state.listTries >= LIST_RETRY_MAX) return;  // bounded: a file with no subtitles
+    state.listTimer = setTimeout(() => {
+      state.listTimer = null;
+      if (gen !== state.gen) return;
+      state.listTries++;
+      load();
+    }, LIST_RETRY_MS);
+    // A retry must never be the reason a Node process refuses to exit (the
+    // tests and any headless host): in a browser there is no `unref`, so the
+    // timer behaves as usual.
+    if (state.listTimer && typeof state.listTimer.unref === 'function') state.listTimer.unref();
+  }
+
+  /* The list, the (single) automatic translation request and the choice.
+     `translate` is no longer a host option: the file's own pt-BR track — tag
+     or title, the engine's predicate — is the main one and **nothing** is
+     translated; without one, the pt-BR rendition is selected automatically. */
   function load() {
     const gen = ++state.gen;
+    cancelDoc();
+    clearListRetry();
     return api.json(listPath()).then((data) => {
       if (gen !== state.gen) return;
-      const tracks = data && Array.isArray(data.tracks) ? data.tracks : [];
-      state.tracks = tracks.filter((t) => t && t.id !== undefined);
-      state.cache = {};
-      renderMenu();
-      if (!state.tracks.length) {
-        nodes.subs.hidden = true;
-        return;
-      }
-      const chosen = resolveChoice(state.tracks);
-      if (chosen) choose(chosen);
+      applyList(data, gen);
     }).catch(() => {
       if (gen !== state.gen) return;
       state.tracks = [];
       renderMenu();
+      // A probe that has not read the head of the file yet: the menu comes
+      // back on the next retry, never as an error.
+      scheduleListRetry(gen);
     });
   }
 
-  /* `translate` option: POST before the list so the pt-BR rendition is already
-     published when the menu is built. A refusal (409 no_text_track, translator
-     offline) is silent — a subtitle is decoration, the film is not. */
-  function enableTranslation() {
-    const endpoint = translateEndpoint();
-    return api.post(endpoint.path, endpoint.body).then((data) => {
-      if (!data || data.enabled !== true) throw new Error('translation refused');
-      state.translation = true;
-    }).catch(() => {
-      state.translation = false;
+  function applyList(data, gen) {
+    const tracks = (data && Array.isArray(data.tracks) ? data.tracks : [])
+      .filter((t) => t && t.id !== undefined);
+    const key = listKeyOf(tracks);
+    if (key !== state.listKey) {
+      state.listKey = key;
+      state.cache = {};
+    }
+    state.tracks = tracks;
+    renderMenu();
+    if (!state.tracks.length) {
+      nodes.subs.hidden = true;
+      scheduleListRetry(gen);
+      return;
+    }
+    state.listTries = 0;
+
+    const native = nativePortuguese(state.tracks);
+    if (native) {
+      // The file's own pt-BR track: nothing is translated over it.
+      state.translation = 'off';
+      choose(String(native.id));
+      return;
+    }
+    const auto = translatedTrack(state.tracks);
+    if (auto) {
+      state.translation = 'on';
+      choose(String(auto.id));
+      return;
+    }
+    state.translation = 'off';
+    if (!shouldAskTranslation()) {
+      pickDefault();
+      return;
+    }
+    askTranslation(gen).then((on) => {
+      if (gen !== state.gen) return;
+      if (on) { load(); return; }               // re-list with the rendition published
+      pickDefault();
+      if (!state.asked) scheduleListRetry(gen);
     });
+  }
+
+  function pickDefault() {
+    if (!state.tracks.length) return;
+    const chosen = resolveChoice(state.tracks);
+    if (chosen) choose(chosen);
   }
 
   /* ---------------------------------------------------------------- choosing */
@@ -223,7 +400,9 @@ export function createSubs(ctx) {
   function choose(id) {
     const value = id == null ? '' : String(id);
     if (!value) {
+      cancelDoc();
       state.choice = '';
+      state.choiceKey = null;
       state.doc = null;
       state.cache = {};
       clear();
@@ -234,6 +413,11 @@ export function createSubs(ctx) {
     }
     const track = byId(value);
     if (!track) return;
+    const same = String(state.choice) === value;
+    // Selecting the row that is already confirmed is a no-op; selecting the
+    // one that is still loading must not fire a second request.
+    if (same && state.doc && String(state.doc.id) === value) { ctx.ui.markSelection(); return; }
+    if (same && state.pending === value) return;
     state.choice = value;
     state.choiceKey = trackKey(track);
     try { nodes.subsSelect.value = value; } catch (e) { /* option may be newer */ }
@@ -242,25 +426,78 @@ export function createSubs(ctx) {
     ctx.ui.markSelection();
 
     if (state.cache[value]) {
-      state.doc = { id: value, cues: state.cache[value] };
-      paint();
+      cancelDoc();
+      confirm(value, state.cache[value]);
       return;
     }
+    // The previous document belongs to another track: its cues leave the
+    // screen now and its request is aborted, so only the last selection lives.
+    if (state.doc && String(state.doc.id) !== value) { state.doc = null; clear(); }
+    fetchDoc(value);
+  }
+
+  /* The chosen track's document. There is exactly one live request: a new
+     selection aborts the old one, and a late answer for a track nobody chose
+     is dropped. Confirmation is this document arriving — never a timer. */
+  function fetchDoc(value) {
     const gen = state.gen;
-    api.text(docPath(value)).then((body) => {
-      if (gen !== state.gen) return;
+    if (state.retryTimer) { clearTimeout(state.retryTimer); state.retryTimer = null; }
+    if (state.ctrl && typeof state.ctrl.abort === 'function') {
+      try { state.ctrl.abort(); } catch (e) { /* noop */ }
+    }
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    state.ctrl = ctrl;
+    state.pending = value;
+    ctx.ui.markSelection();
+    const init = ctrl ? { signal: ctrl.signal } : undefined;
+    api.text(docPath(value), init).then((body) => {
+      if (gen !== state.gen || String(state.choice) !== value) return;
+      if (state.ctrl !== ctrl) return;          // a newer switch took over
       const cues = parseVtt(body);
       state.cache[value] = cues;
-      if (String(state.choice) !== value) return;
-      state.doc = { id: value, cues };
-      paint();
-    }).catch(() => {
-      if (gen !== state.gen) return;
-      // 503 while the remuxer writes the first subtitle segment: the track
-      // stays selected and the clock retries on the next paint tick.
-      state.doc = { id: value, cues: [] };
-      startClock();
+      confirm(value, cues);
+    }).catch((err) => {
+      if (gen !== state.gen || String(state.choice) !== value) return;
+      if (state.ctrl !== ctrl) return;
+      if (err && (err.name === 'AbortError' || err.aborted)) return;
+      // 503 while the segmenter writes the (translated) document: the track
+      // stays pending and the clock keeps retrying — the caption layer used to
+      // stay empty forever because the first ask was the only one.
+      scheduleDocRetry(gen, value);
     });
+  }
+
+  function scheduleDocRetry(gen, value) {
+    if (state.retryTimer) return;
+    const delay = state.retryDelay || DOC_RETRY_MS;
+    state.retryDelay = Math.min(DOC_RETRY_MAX_MS, Math.round(delay * 1.6));
+    state.retryTimer = setTimeout(() => {
+      state.retryTimer = null;
+      if (gen !== state.gen || String(state.choice) !== value) return;
+      fetchDoc(value);
+    }, delay);
+    if (state.retryTimer && typeof state.retryTimer.unref === 'function') state.retryTimer.unref();
+  }
+
+  function confirm(value, cues) {
+    state.pending = '';
+    state.ctrl = null;
+    state.retryDelay = 0;
+    if (state.retryTimer) { clearTimeout(state.retryTimer); state.retryTimer = null; }
+    state.doc = { id: value, cues };
+    paint();
+    ctx.ui.markSelection();
+  }
+
+  function cancelDoc() {
+    if (state.ctrl && typeof state.ctrl.abort === 'function') {
+      try { state.ctrl.abort(); } catch (e) { /* noop */ }
+    }
+    state.ctrl = null;
+    state.pending = '';
+    if (state.retryTimer) clearTimeout(state.retryTimer);
+    state.retryTimer = null;
+    state.retryDelay = 0;
   }
 
   /* Enter/OK on the subtitle button: original <-> pt-BR when the server
@@ -307,9 +544,22 @@ export function createSubs(ctx) {
     return activeId();
   }
 
+  /* What the menu and the button mark: the selected track at once (the
+     optimistic step), while `confirmedId()` is the track whose document has
+     already arrived. */
   function activeId() {
-    if (state.doc && state.doc.id !== undefined && state.doc.id !== null) return String(state.doc.id);
     return String(state.choice || '');
+  }
+
+  function confirmedId() {
+    if (state.doc && state.doc.id !== undefined && state.doc.id !== null) {
+      return String(state.doc.id);
+    }
+    return '';
+  }
+
+  function pendingId() {
+    return String(state.pending || '');
   }
 
   /* -------------------------------------------------------- caption layer */
@@ -462,6 +712,9 @@ export function createSubs(ctx) {
 
   function destroy() {
     stopClock();
+    cancelDoc();
+    clearListRetry();
+    state.translatePending = null;
     clear();
     state.cache = {};
     state.tracks = [];
@@ -485,6 +738,20 @@ export function createSubs(ctx) {
   }
 
   return {
-    state, load, choose, cycle, togglePair, activeId, enableTranslation, paint, place, setStyle, destroy, pair,
+    state,
+    load,
+    choose,
+    cycle,
+    togglePair,
+    activeId,
+    confirmedId,
+    pendingId,
+    enableTranslation,
+    setProgress,
+    paint,
+    place,
+    setStyle,
+    destroy,
+    pair,
   };
 }

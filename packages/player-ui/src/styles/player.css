@@ -163,6 +163,10 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+/* One glyph box and one stroke for the whole row: the time chevrons draw an
+   11 x 12 mark inside the 24-unit viewBox (see `ICONS.back`/`ICONS.fwd` in
+   template.js), the play triangle 11 x 14, the close X 12 x 12 — same optical
+   size, same 2-unit stroke. There is deliberately no per-button size rule. */
 
 /* Selection is a background step and a small scale, never a ring: an outline
    around a 56 px circle on a 1080p television reads as an error box, and the
@@ -547,6 +551,37 @@
   color: var(--accent, #4ea1ff);
 }
 .lp-root .pl-menu-item.is-focus.is-selected .pl-menu-text::before { color: #101214; }
+
+/* The row of a subtitle switch that is still loading. Three dots that sit on
+   the text's optical centre: `inline-flex` + `align-items: center` inside a
+   box exactly one line tall (`height: 1em`, `vertical-align: middle`), so the
+   dots follow the line's centre and the row never changes height when they
+   appear. No `position: relative`, no hand-tuned offsets. */
+.lp-root .pl-pending {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 1em;
+  margin-left: 8px;
+  vertical-align: middle;
+}
+.lp-root .pl-pending i {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: lp-pl-pending 900ms ease-in-out infinite;
+}
+.lp-root .pl-pending i:nth-child(2) { animation-delay: 150ms; }
+.lp-root .pl-pending i:nth-child(3) { animation-delay: 300ms; }
+/* A hint of the dots blink — enough to read as motion, never a metronome. */
+@keyframes lp-pl-pending {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 1; }
+}
+/* The dots exist in every row (the markup is built once per list) and only the
+   pending one shows them: display:none also survives the inline-flex above. */
+.lp-root .pl-menu-item:not(.is-pending) .pl-pending { display: none; }
 .lp-root .pl-menu-text {
   min-width: 0;
   overflow: hidden;

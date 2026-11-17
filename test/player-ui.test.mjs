@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 import { createDocument } from './dom-stub.mjs';
 import { mount } from '../packages/player-ui/dist/player-ui.js';
+import { playerMarkup } from '../packages/player-ui/src/template.js';
 import { createApi } from '../packages/player-ui/src/api.js';
 import { parseVtt, cueAt, parseTimestamp, stripTags } from '../packages/player-ui/src/vtt.js';
 import { waitingLabel, WAIT_MS } from '../packages/player-ui/src/waiting.js';
@@ -30,6 +31,43 @@ const BASE = 'http://host:8498';
 const TOKEN = 's3cret';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+/* Bounding box of an SVG path's drawn points. The paths in the template only
+   use M/L and their relative forms, which is all this needs — the point is to
+   measure the mark, not to be a renderer. */
+function glyphBbox(d) {
+  const tokens = String(d).match(/[A-Za-z]|-?\d*\.?\d+/g) || [];
+  let cursor = 0;
+  let cmd = '';
+  let x = 0;
+  let y = 0;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  const visit = () => {
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x);
+    maxY = Math.max(maxY, y);
+  };
+  while (cursor < tokens.length) {
+    const token = tokens[cursor];
+    if (/^[A-Za-z]$/.test(token)) { cmd = token; cursor++; continue; }
+    const px = Number(tokens[cursor]);
+    const py = Number(tokens[cursor + 1]);
+    cursor += 2;
+    if (cmd === 'm' || cmd === 'l') { x += px; y += py; } else { x = px; y = py; }
+    visit();
+  }
+  return {
+    minX, minY, maxX, maxY,
+    width: Number((maxX - minX).toFixed(3)),
+    height: Number((maxY - minY).toFixed(3)),
+    cx: (minX + maxX) / 2,
+    cy: (minY + maxY) / 2,
+  };
+}
 
 /* fetch double: ordered [prefix, payload] pairs. A payload is an object
    (JSON), a string (text) or the number 503. */
@@ -355,31 +393,287 @@ test('the caption layer paints the cue at the playhead and clears outside it', a
   }
 });
 
-test('translate opts in before the track list, so the pt-BR rendition is there', async () => {
+test('the file\'s own pt-BR track is the main one: nothing is translated over it', async () => {
+  const vtt = 'WEBVTT\n\n00:00:00.000 --> 00:00:05.000\ntexto nacional\n';
   const fetchImpl = makeFetch([
-    ['/api/local/translate', { enabled: true, playlist: 'index_vtt_pt.m3u8' }],
-    ['/api/local/subtitles.vtt', 'WEBVTT\n\n00:00:00.000 --> 00:00:05.000\nolá\n'],
-    ['/api/local/subtitles', { tracks: [{ id: '1', label: 'Português (auto)', lang: 'pt', translated: true }] }],
-    ['/markers/local/', { duration: 1449 }],
+    ['/subtitles.vtt', vtt],
+    ['/subtitles', {
+      tracks: [
+        { id: '0', label: 'Inglês', lang: 'eng', title: 'English' },
+        // `por` + "Brazilian" is what a Brazilian rip looks like; the label is
+        // the localized one, the raw title travels beside it.
+        { id: '1', label: 'Português (Brazilian_CR)', lang: 'por', title: 'Brazilian_CR' },
+        // Worst case: a stale server still announcing the auto rendition.
+        { id: '2', label: 'Português (auto)', lang: 'pt-BR', translated: true },
+      ],
+    }],
+    ['/markers/', { duration: 600 }],
   ]);
-  const env = setup({
-    fetch: fetchImpl,
-    mount: { target: LOCAL, translate: true },
-  });
+  // `translate: true` is the old host option: it must be ignored now.
+  const env = setup({ fetch: fetchImpl, mount: { target: LOCAL, translate: true } });
   try {
     await settle();
     await settle();
     const urls = fetchImpl.calls.map((c) => c.url);
-    const at = (needle) => urls.findIndex((u) => u.indexOf(needle) === 0 || u.indexOf(needle) > 0);
-    const translateAt = urls.findIndex((u) => u.indexOf('/api/local/translate') >= 0);
-    const listAt = urls.findIndex((u) => u.indexOf('/api/local/subtitles') >= 0);
-    assert.ok(translateAt >= 0, 'translate was posted');
-    assert.ok(listAt > translateAt, 'the list is requested after the translation: ' + urls.join(' '));
-    const post = fetchImpl.calls[translateAt];
-    assert.equal(post.init.method, 'POST');
-    assert.equal(JSON.parse(post.init.body).ref, LOCAL.ref);
-    assert.equal(env.wrap.querySelector('#subs-select').value, '1');
-    assert.equal(at('subtitles'), listAt);
+    assert.equal(urls.some((u) => u.indexOf('/translate') >= 0), false,
+      'no translation request when the file ships pt-BR: ' + urls.join(' '));
+    assert.equal(env.wrap.querySelector('#subs-select').value, '1',
+      'the file own track is the default, not the auto rendition');
+    assert.ok(urls.some((u) => u.indexOf('subtitles.vtt') > 0 && u.indexOf('id=1') > 0),
+      'the document of the native track is the one fetched: ' + urls.join(' '));
+    const menu = env.wrap.querySelector('#subs-menu');
+    const items = menu.querySelectorAll('.pl-menu-item');
+    assert.equal(items[2].classList.contains('is-selected'), true);
+    assert.equal(items[3].classList.contains('is-selected'), false, 'Desligada is not selected');
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('a file with no pt-BR track asks for the translation automatically and selects it', async () => {
+  const calls = [];
+  let translated = false;
+  const impl = (url, init) => {
+    const full = String(url);
+    calls.push({ url: full, init: init || {} });
+    const path = full.replace(/^https?:\/\/[^/]+/, '');
+    const json = (payload) => Promise.resolve({
+      ok: true, status: 200,
+      json: () => Promise.resolve(payload),
+      text: () => Promise.resolve(JSON.stringify(payload)),
+    });
+    if (path.indexOf('/translate') >= 0) {
+      translated = true;
+      return json({ enabled: true, playlist: 'index_vtt_pt.m3u8' });
+    }
+    if (path.indexOf('/subtitles.vtt') >= 0) {
+      return Promise.resolve({
+        ok: true, status: 200,
+        text: () => Promise.resolve('WEBVTT\n\n00:00:00.000 --> 00:00:05.000\nOlá\n'),
+        json: () => Promise.reject(new Error('not json')),
+      });
+    }
+    if (path.indexOf('/subtitles') >= 0) {
+      const tracks = [{ id: '0', label: 'Inglês', lang: 'eng', title: 'English' }];
+      // The rendition only exists after the POST, like the server.
+      if (translated) tracks.push({ id: '1', label: 'Português (auto)', lang: 'pt-BR', translated: true });
+      return json({ tracks });
+    }
+    if (path.indexOf('/markers/') >= 0) return json({ duration: 600 });
+    return Promise.resolve({ ok: false, status: 404, json: () => Promise.reject(new Error('404')), text: () => Promise.resolve('') });
+  };
+  const env = setup({ fetch: impl, mount: { target: LOCAL } });
+  try {
+    await settle();
+    await settle();
+    await settle();
+    const posts = calls.filter((c) => c.url.indexOf('/translate') >= 0);
+    assert.equal(posts.length, 1, 'one automatic translation request: ' + calls.map((c) => c.url).join(' '));
+    assert.equal(posts[0].init.method, 'POST');
+    assert.equal(JSON.parse(posts[0].init.body).ref, LOCAL.ref);
+    assert.equal(env.wrap.querySelector('#subs-select').value, '1',
+      'the pt-BR rendition is selected without any host option');
+    const video = env.wrap.querySelector('video');
+    video.currentTime = 1;
+    video.dispatchEvent({ type: 'timeupdate' });
+    assert.equal(env.wrap.querySelector('.pl-captions').textContent, 'Olá');
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('a finished download with no pt-BR rendition does not ask for a translation', async () => {
+  const fetchImpl = makeFetch([
+    ['/subtitles.vtt', 'WEBVTT\n\n00:00:00.000 --> 00:00:05.000\nOriginal\n'],
+    ['/subtitles', { tracks: [{ id: '0', label: 'Inglês', lang: 'eng', title: 'English' }] }],
+    ['/markers/', { duration: 600 }],
+    ['/api/torrents', { torrents: [{ hash: TORRENT.hash, name: 'Show', percentDone: 1, files: [] }] }],
+  ]);
+  const env = setup({ fetch: fetchImpl });
+  try {
+    await settle();
+    await settle();
+    const urls = fetchImpl.calls.map((c) => c.url);
+    assert.equal(urls.some((u) => u.indexOf('/translate') >= 0), false,
+      'download over and nothing left to translate: ' + urls.join(' '));
+    assert.equal(env.wrap.querySelector('#subs-select').value, '0');
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('two quick track changes end on the last one and cancel the one before', async () => {
+  const pendingDocs = [];
+  const calls = [];
+  const impl = (url, init) => {
+    const full = String(url);
+    calls.push({ url: full, init: init || {} });
+    const path = full.replace(/^https?:\/\/[^/]+/, '');
+    if (path.indexOf('/subtitles.vtt') >= 0) {
+      const id = (/[?&]id=([^&]+)/.exec(path) || [])[1] || '';
+      return new Promise((resolve, reject) => {
+        const entry = { id, init: init || {}, settled: false };
+        pendingDocs.push(entry);
+        const signal = entry.init.signal;
+        if (signal && typeof signal.addEventListener === 'function') {
+          signal.addEventListener('abort', () => {
+            if (entry.settled) return;
+            entry.settled = true;
+            const err = new Error('aborted');
+            err.name = 'AbortError';
+            reject(err);
+          });
+        }
+        entry.resolve = (body) => {
+          if (entry.settled) return;
+          entry.settled = true;
+          resolve({
+            ok: true, status: 200,
+            text: () => Promise.resolve(body),
+            json: () => Promise.reject(new Error('not json')),
+          });
+        };
+      });
+    }
+    if (path.indexOf('/subtitles') >= 0) {
+      return Promise.resolve({
+        ok: true, status: 200,
+        json: () => Promise.resolve({
+          tracks: [
+            { id: '0', label: 'Espanhol', lang: 'spa', title: 'Spanish' },
+            { id: '1', label: 'Português (Brazilian)', lang: 'por', title: 'Brazilian_CR' },
+          ],
+        }),
+        text: () => Promise.resolve(''),
+      });
+    }
+    if (path.indexOf('/markers/') >= 0) {
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ duration: 600 }), text: () => Promise.resolve('') });
+    }
+    return Promise.resolve({ ok: false, status: 404, json: () => Promise.reject(new Error('404')), text: () => Promise.resolve('') });
+  };
+
+  const env = setup({ fetch: impl, mount: { target: LOCAL } });
+  try {
+    await settle();
+    const select = env.wrap.querySelector('#subs-select');
+    assert.equal(select.value, '1', 'the native pt-BR track is the default');
+    assert.equal(pendingDocs.length, 1, 'its document is being fetched');
+    const first = pendingDocs[0];
+    assert.equal(first.id, '1');
+
+    // The viewer moves the selection before the first document arrives.
+    select.value = '0';
+    select.dispatchEvent({ type: 'change' });
+    await settle();
+
+    assert.equal(pendingDocs.length, 2, 'the second selection asked for its own document');
+    assert.equal(pendingDocs[1].id, '0');
+    assert.equal(first.init.signal.aborted, true, 'the superseded request was aborted');
+    const live = pendingDocs.filter((doc) => !doc.init.signal.aborted);
+    assert.equal(live.length, 1, 'exactly one document request is alive');
+
+    // The last selection is the one that confirms.
+    pendingDocs[1].resolve('WEBVTT\n\n00:00:00.000 --> 00:00:05.000\nHola\n');
+    await settle();
+    assert.equal(select.value, '0');
+    const menu = env.wrap.querySelector('#subs-menu');
+    const rows = menu.querySelectorAll('.pl-menu-item');
+    const rowFor = (id) => rows.find((row) => row.getAttribute('data-id') === id);
+    assert.equal(rowFor('0').classList.contains('is-selected'), true);
+    assert.equal(rowFor('0').classList.contains('is-pending'), false, 'the confirmed row is not pending');
+    assert.equal(rowFor('1').classList.contains('is-selected'), false);
+    const video = env.wrap.querySelector('video');
+    video.currentTime = 1;
+    video.dispatchEvent({ type: 'timeupdate' });
+    assert.equal(env.wrap.querySelector('.pl-captions').textContent, 'Hola',
+      'the last selection is the one painted');
+
+    // Nothing here is a translation: one track is already pt-BR.
+    assert.equal(calls.some((c) => c.url.indexOf('/translate') >= 0), false);
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('a switch shows the pending row until the document arrives', async () => {
+  let release = null;
+  const impl = (url) => {
+    const path = String(url).replace(/^https?:\/\/[^/]+/, '');
+    if (path.indexOf('/subtitles.vtt') >= 0) {
+      return new Promise((resolve) => {
+        release = () => resolve({
+          ok: true, status: 200,
+          text: () => Promise.resolve('WEBVTT\n\n00:00:00.000 --> 00:00:05.000\nnacional\n'),
+          json: () => Promise.reject(new Error('not json')),
+        });
+      });
+    }
+    if (path.indexOf('/subtitles') >= 0) {
+      return Promise.resolve({
+        ok: true, status: 200,
+        json: () => Promise.resolve({ tracks: [{ id: '0', label: 'Português', lang: 'por', title: 'Portuguese' }] }),
+        text: () => Promise.resolve(''),
+      });
+    }
+    return Promise.resolve({ ok: false, status: 404, json: () => Promise.reject(new Error('404')), text: () => Promise.resolve('') });
+  };
+  const env = setup({ fetch: impl, mount: { target: LOCAL } });
+  try {
+    await settle();
+    const rows = env.wrap.querySelectorAll('#subs-menu .pl-menu-item');
+    const row = rows.find((item) => item.getAttribute('data-id') === '0');
+    assert.ok(row, 'the track row exists');
+    assert.equal(row.classList.contains('is-pending'), true, 'the row is pending while the document loads');
+    assert.equal(row.getAttribute('aria-busy'), 'true');
+    assert.equal(row.querySelectorAll('.pl-pending i').length, 3, 'three dots, one line tall');
+    assert.equal(env.wrap.querySelector('#subs-select').value, '0', 'the selection is optimistic');
+
+    release();
+    await settle();
+    assert.equal(row.classList.contains('is-pending'), false, 'document arrived: confirmed');
+    assert.equal(row.getAttribute('aria-busy'), 'false');
+    assert.equal(row.classList.contains('is-selected'), true);
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('a 503 on the subtitle document is retried until the track arrives', async () => {
+  let asks = 0;
+  const impl = (url) => {
+    const path = String(url).replace(/^https?:\/\/[^/]+/, '');
+    if (path.indexOf('/subtitles.vtt') >= 0) {
+      asks++;
+      if (asks < 3) {
+        return Promise.resolve({ ok: false, status: 503, text: () => Promise.resolve(''), json: () => Promise.reject(new Error('503')) });
+      }
+      return Promise.resolve({
+        ok: true, status: 200,
+        text: () => Promise.resolve('WEBVTT\n\n00:00:00.000 --> 00:00:05.000\nchegou\n'),
+        json: () => Promise.reject(new Error('not json')),
+      });
+    }
+    if (path.indexOf('/subtitles') >= 0) {
+      return Promise.resolve({
+        ok: true, status: 200,
+        json: () => Promise.resolve({ tracks: [{ id: '0', label: 'Português', lang: 'por' }] }),
+        text: () => Promise.resolve(''),
+      });
+    }
+    return Promise.resolve({ ok: false, status: 404, json: () => Promise.reject(new Error('404')), text: () => Promise.resolve('') });
+  };
+  const env = setup({ fetch: impl, mount: { target: LOCAL } });
+  try {
+    await settle();
+    assert.ok(asks >= 1, 'the first ask happened');
+    await new Promise((resolve) => setTimeout(resolve, 1300));
+    assert.ok(asks >= 3, 'the document was retried: ' + asks + ' asks');
+    const video = env.wrap.querySelector('video');
+    video.currentTime = 1;
+    video.dispatchEvent({ type: 'timeupdate' });
+    assert.equal(env.wrap.querySelector('.pl-captions').textContent, 'chegou',
+      'the caption layer is not left empty by an early 503');
   } finally {
     env.player.destroy();
   }
@@ -472,6 +766,61 @@ function ruleHeaders(css) {
   }
   return headers;
 }
+
+test('the time glyphs sit in the same optical box as their neighbours', () => {
+  const markup = playerMarkup({});
+  const pathOf = (id) => {
+    const at = markup.indexOf('id="' + id + '"');
+    assert.ok(at > 0, id + ' exists');
+    const open = markup.indexOf('<svg', at);
+    const close = markup.indexOf('</svg>', open);
+    const d = / d="([^"]+)"/.exec(markup.slice(open, close));
+    assert.ok(d, id + ' has a path');
+    return d[1];
+  };
+  const bbox = glyphBbox;
+  const back = bbox(pathOf('pl-back'));
+  const fwd = bbox(pathOf('pl-fwd'));
+  const play = bbox(pathOf('pl-play'));
+  const close = bbox(pathOf('player-close'));
+
+  // The drawn mark, not the 24-unit viewBox: 11 x 12 inside it, exactly the
+  // play triangle's width and the close X's height.
+  assert.equal(back.width, 11);
+  assert.equal(back.height, 12);
+  assert.equal(fwd.width, 11);
+  assert.equal(fwd.height, 12);
+  assert.ok(Math.abs(back.width - play.width) < 0.01, 'same width as the play glyph');
+  assert.ok(Math.abs(back.height - close.height) < 0.01, 'same height as the close glyph');
+  // Centred on the viewBox' middle, so neither chevron leans on an edge (the
+  // old path reached x 5..19 and read as one oversized "<").
+  assert.deepEqual([back.cx, back.cy], [12, 12]);
+  assert.deepEqual([fwd.cx, fwd.cy], [12, 12]);
+  assert.ok(back.minX >= 6, 'the back glyph leaves the edge empty: minX ' + back.minX);
+
+  // Same stroke for the whole row, and no per-button size rule that would
+  // undo the shared box.
+  const css = readFileSync(DIST_CSS, 'utf8');
+  assert.match(css, /\.lp-root \.pl-icon svg \{[^}]*stroke-width:\s*2/);
+  assert.equal(/#pl-back\s+svg|#pl-fwd\s+svg/.test(css), false,
+    'the time buttons take the shared .pl-icon glyph box');
+});
+
+test('the pending dots are centred by inline-flex, never by an offset', () => {
+  const css = readFileSync(DIST_CSS, 'utf8');
+  const block = /\.lp-root \.pl-pending \{([^}]*)\}/.exec(css);
+  assert.ok(block, 'the dots rule exists');
+  const body = block[1];
+  assert.match(body, /display:\s*inline-flex/, 'the dots are a flex row');
+  assert.match(body, /align-items:\s*center/, 'and their dots are centred in it');
+  assert.match(body, /height:\s*1em/, 'the box is one text line tall: no layout shift');
+  assert.match(body, /vertical-align:\s*middle/);
+  assert.equal(/position:\s*relative/.test(body), false, 'no magic position');
+  assert.equal(/(^|[\s;])top:\s*-/.test(body), false, 'no negative nudge');
+  assert.match(css, /\.lp-root \.pl-pending i \{[^}]*border-radius:\s*50%/);
+  assert.match(css, /\.lp-root \.pl-menu-item:not\(\.is-pending\) \.pl-pending \{\s*display:\s*none/,
+    'only the pending row shows them');
+});
 
 test('the stylesheet has no global selector: everything lives under .lp-root', () => {
   const css = readFileSync(DIST_CSS, 'utf8');

@@ -1749,6 +1749,10 @@ class StreamEngine:
                 "id": str(ordinal),
                 "label": self._subtitle_label(cand.get("lang"), cand.get("title"), ordinal),
                 "lang": str(cand.get("lang") or ""),
+                # The raw stream title travels with the row: the client applies
+                # the same Portuguese predicate the plan does (tag **or**
+                # title), and the localized label alone loses "Brazilian_CR".
+                "title": str(cand.get("title") or ""),
                 "translated": False,
             })
         plan = self._sub_plan(hash_str, file_index)

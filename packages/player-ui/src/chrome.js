@@ -384,13 +384,21 @@ export function createChrome(ctx) {
 
   function markSelection() {
     const active = String(ctx.subs.activeId() || '');
+    const pending = String(ctx.subs.pendingId ? ctx.subs.pendingId() : '');
     const items = menuItems();
     for (let i = 0; i < items.length; i++) {
-      const isOn = String(items[i].getAttribute('data-id') || '') === active;
+      const id = String(items[i].getAttribute('data-id') || '');
+      const isOn = id === active;
+      const isPending = !!pending && id === pending;
       items[i].classList.toggle('is-selected', isOn);
       items[i].setAttribute('aria-selected', isOn ? 'true' : 'false');
+      // The row of a switch that is still loading: its dots are on, the row
+      // says "busy" to a screen reader, and nothing changes size.
+      items[i].classList.toggle('is-pending', isPending);
+      items[i].setAttribute('aria-busy', isPending ? 'true' : 'false');
       if (isOn) nodes.subsCurrent.textContent = items[i].textContent;
     }
+    if (nodes.subsToggle) nodes.subsToggle.classList.toggle('is-on', !!active);
   }
 
   function openMenu() {

@@ -12,8 +12,14 @@ const ICONS = {
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   play: '<path d="M8.33 5l11 7-11 7z" fill="currentColor" stroke="none"/>',
   pause: '<path d="M9 5v14M15 5v14"/>',
-  back: '<path d="M11 6L5 12l6 6M19 6l-6 6 6 6"/>',
-  fwd: '<path d="M13 6l6 6-6 6M5 6l6 6-6 6"/>',
+  // The 10 s time glyphs: two chevrons inside an 11 x 12 optical box
+  // (x 6.5..17.5, y 6..18, centred on 12/12) — the same box as the play
+  // triangle (11 x 14) and the close X (12 x 12) beside them, with the shared
+  // 2-unit stroke of `.pl-icon svg`. They used to reach x 5..19 (14 wide),
+  // which made the back button read as one oversized "<" in the row. The size
+  // is the fix; nothing around the button moved.
+  back: '<path d="M11.5 6L6.5 12l5 6M17.5 6l-5 6 5 6"/>',
+  fwd: '<path d="M12.5 6l5 6-5 6M6.5 6l5 6-5 6"/>',
   gear: '<circle cx="12" cy="12" r="3.2"/>' +
     '<path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3' +
     ' 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1' +
