@@ -17,6 +17,7 @@ import logging
 import math
 import os
 import re
+import shutil
 import subprocess
 import threading
 import time
@@ -1210,7 +1211,7 @@ class StreamEngine:
                     self._kill_locked(entry)
                     self._vtt.pop(key, None)
 
-    def _kill_locked(self, entry: _HlsProc) -> None:
+    def _kill_locked(self, entry: "_HlsProc | _SubProc") -> None:
         proc = entry.proc
         if proc is None or proc.poll() is not None:
             return
@@ -3077,3 +3078,94 @@ class StreamEngine:
             entry = self._hls.pop(key, None)
             if entry is not None:
                 self._kill_locked(entry)
+
+    def forget_local(self, path: str) -> bool:
+        """Stop and purge every trace of one library file: True when one existed.
+
+        This is what `DELETE /api/local/session` calls when the tracker removes
+        an episode: the remuxer and the subtitle segmenter of that file die, the
+        session directory (playlists, segments, subtitles, cached frames) leaves
+        `HLS_DIR`, and every in-memory answer derived from the file is dropped —
+        so a re-import of the same path later starts from zero instead of
+        serving the playlists of the run that was just deleted.
+
+        The key comes from the path alone, never from a stat: the tracker
+        deletes the episode and only then asks for the session to stop, so the
+        file is usually already gone. An absolute path that never played is not
+        an error either — there is simply nothing to drop.
+        """
+        target = os.path.abspath(str(path or ""))
+        real = os.path.realpath(target)
+        keys = {self.local_hash(target), self.local_hash(real)}
+        found = False
+        with self._lock:
+            for key, entry in list(self._local.items()):
+                stored = str(entry.get("path") or "")
+                if key in keys or stored in (target, real):
+                    self._local.pop(key, None)
+                    keys.add(key)
+                    found = True
+            for key in keys:
+                proc = self._hls.pop((key, 0), None)
+                if proc is not None:
+                    self._kill_locked(proc)
+                    found = True
+                segmenter = self._vtt.pop((key, 0), None)
+                if segmenter is not None:
+                    self._kill_locked(segmenter)
+                    found = True
+                if self._forget_local_metadata_locked(key, target, real):
+                    found = True
+        # Off the lock: a session directory can hold thousands of segments, and
+        # the next request must not queue behind that many unlinks.
+        for key in keys:
+            if self._remove_session_dir(key):
+                found = True
+        if found:
+            log.info("local session forgotten: %s", real)
+        return found
+
+    def _forget_local_metadata_locked(self, key: str, *paths: str) -> bool:
+        """Drop the cached answers derived from one local file; True if any went."""
+        pair = (key, 0)
+        found = False
+        for book in (self._durations, self._plans, self._subs, self._sub_probe,
+                     self._sub_full, self._sub_full_err, self._translated):
+            for item in [k for k in book if isinstance(k, tuple) and k[:2] == pair]:
+                book.pop(item, None)
+                found = True
+        for item in (pair,):
+            self._forced.discard(item)
+            self._warm_done.discard(item)
+            self._warming.discard(item)
+        if self._frontier.pop(pair, None) is not None:
+            found = True
+        for path in paths:
+            if self._markers.pop(path, None) is not None:
+                found = True
+        for item in [k for k in self._thumbs
+                     if isinstance(k, tuple) and k and k[0] in paths]:
+            self._thumbs.pop(item, None)
+            found = True
+        return found
+
+    def _remove_session_dir(self, key: str) -> bool:
+        """Delete `{key}_*` from `HLS_DIR` (session dir and its thumbnail cache)."""
+        prefix = str(key) + "_"
+        try:
+            entries = list(os.scandir(self.hls_dir))
+        except OSError:
+            return False
+        removed = False
+        for entry in entries:
+            if not entry.name.startswith(prefix):
+                continue
+            removed = True
+            try:
+                if entry.is_dir(follow_symlinks=False):
+                    shutil.rmtree(entry.path)
+                else:
+                    os.unlink(entry.path)
+            except OSError as exc:
+                log.warning("could not remove %s: %s", entry.path, exc)
+        return removed

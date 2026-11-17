@@ -123,6 +123,9 @@ MAX_BODY = 1024 * 1024
 LOCAL_API_PATHS = ("/api/local/subtitles", "/api/local/subtitles.vtt",
                    "/api/local/subtitle-info")
 LOCAL_TRANSLATE_PATH = "/api/local/translate"
+# `DELETE /api/local/session?ref=…`: stop the transcode of a library file and
+# drop its HLS cache. The tracker sends it right after deleting an episode.
+LOCAL_SESSION_PATH = "/api/local/session"
 
 HASH_RE = r"[0-9a-zA-Z]{32,64}"
 VIDEO_TYPES = {
@@ -375,6 +378,15 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(404, {"error": "not found"})
         self._send_bytes(body, ctype, cache=cache, cors=cors)
 
+    def _no_content(self):
+        """204 with no body: the answer of an idempotent DELETE."""
+        self.send_response(204)
+        self.send_header("Content-Length", "0")
+        self.send_header("Cache-Control", "no-store")
+        if self.path.startswith(_CORS_PREFIXES):
+            self._cors_headers()
+        self.end_headers()
+
     # ---------------------------------------------------------------- verbs
     def do_OPTIONS(self):
         self.send_response(204)
@@ -530,6 +542,8 @@ class Handler(BaseHTTPRequestHandler):
         if not authorized(path, parse_qs(urlsplit(self.path).query), self.headers):
             return self._unauthorized()
         try:
+            if path == LOCAL_SESSION_PATH:
+                return self._local_session_delete()
             m = re.fullmatch(r"/api/torrents/(%s)" % HASH_RE, path)
             if not m:
                 return self._json(404, {"error": "not found"})
@@ -1174,6 +1188,35 @@ class Handler(BaseHTTPRequestHandler):
             return self._subtitle_not_ready(exc)
         except (KeyError, IndexError, FileNotFoundError):
             return self._json(404, {"error": "file not found"})
+
+    def _local_session_delete(self):
+        """`DELETE /api/local/session?ref=…`: stop a library file's session and drop its cache.
+
+        The tracker deletes an episode's file and then tells the player to
+        forget it, so the file itself is normally already gone and a stat would
+        fail: the ref decodes to a path and the engine derives the session key
+        from the path alone. The answer is therefore idempotent — 204 whether
+        the file was being transcoded, had only a leftover cache, or was never
+        seen at all — because "already stopped" is exactly what the caller
+        wants and a 404 would keep it parked in a pending state forever. Only a
+        ref that cannot be turned into a path at all is a 400, and a bad token
+        is the usual 401 from the gate these routes already sit behind.
+        """
+        assert ENGINE is not None
+        ref = (parse_qs(urlsplit(self.path).query).get("ref") or [""])[0].strip()
+        if not ref:
+            return self._json(400, {"error": "ref required"})
+        try:
+            target = decode_local_ref(ref)
+        except LocalPathError:
+            return self._json(400, {"error": "invalid ref"})
+        try:
+            ENGINE.forget_local(target)
+        except Exception as exc:  # noqa: BLE001 - a failed purge is not a failed delete
+            sys.stderr.write("could not forget local session %s: %s: %s\n"
+                             % (target, type(exc).__name__, exc))
+            sys.stderr.flush()
+        return self._no_content()
 
     def _local_translate(self, raw: bytes):
         """`POST /api/local/translate` body `{"ref": "<base64url>"}` (or `{"path": …}`)."""
