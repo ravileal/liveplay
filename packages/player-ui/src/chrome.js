@@ -47,6 +47,33 @@ export function prettyName(raw) {
   return name || String(raw).trim();
 }
 
+/* The label the bar carries has two runs (T55): the episode, which outweighs
+   the rest, and the series name after it. A host that composes the string
+   itself separates the runs with ` · ` — "T4 · EP06 · Tokyo Revengers" — so the
+   leading segments that read as a season/episode mark are the episode run and
+   everything after them is the series. A string with no such mark stays one
+   run: no hierarchy is invented out of a file name. */
+const TITLE_SEP = ' · ';
+const EPISODE_MARK = /^(?:T\d{1,2}|S\d{1,2}\s*E\d{1,3}|E\d{1,4}|EP\.?\s*\d{1,4}|(?:Season|Temporada)\s*\d{1,2})$/i;
+
+export function titleParts(value) {
+  if (value && typeof value === 'object') {
+    const episode = String(value.episode == null ? '' : value.episode).trim();
+    const series = String(value.series == null ? '' : value.series).trim();
+    return { episode, series };
+  }
+  const text = String(value == null ? '' : value).trim();
+  if (!text) return { episode: '', series: '' };
+  const segments = text.split(TITLE_SEP);
+  let cut = 0;
+  while (cut < segments.length && EPISODE_MARK.test(segments[cut].trim())) cut++;
+  if (cut === 0) return { episode: '', series: text };
+  return {
+    episode: segments.slice(0, cut).join(TITLE_SEP).trim(),
+    series: segments.slice(cut).join(TITLE_SEP).trim(),
+  };
+}
+
 export function createChrome(ctx) {
   const nodes = ctx.nodes;
   const video = nodes.video;
@@ -150,11 +177,30 @@ export function createChrome(ctx) {
     }, TOAST_MS);
   }
 
-  function setName(name) {
-    const raw = String(name || '—');
-    const label = prettyName(raw);
-    if (nodes.title.textContent !== label) nodes.title.textContent = label;
-    nodes.title.title = raw;
+  function span(className, text) {
+    const el = doc.createElement('span');
+    el.className = className;
+    el.textContent = text;
+    return el;
+  }
+
+  function setName(name, options) {
+    const pretty = !!(options && options.pretty);
+    const parts = titleParts(name);
+    const episode = pretty ? prettyName(parts.episode) : parts.episode;
+    const series = pretty ? prettyName(parts.series) : parts.series;
+    const text = [episode, series].filter(Boolean).join(TITLE_SEP);
+    // The host's own string is kept whole for the tooltip; a pretty-printed
+    // file name keeps its raw form there ("movie.mp4" under "movie").
+    const raw = name && typeof name === 'object' ? text : String(name == null ? '' : name).trim();
+
+    nodes.title.textContent = '';
+    if (episode) nodes.title.appendChild(span('pl-title-ep', episode));
+    if (episode && series) nodes.title.appendChild(span('pl-title-sep', TITLE_SEP));
+    if (series) nodes.title.appendChild(span('pl-title-series', series));
+    if (!episode && !series) nodes.title.textContent = '—';
+    nodes.title.title = raw || text || '—';
+    ctx.titleText = text || '—';
   }
 
   /* ------------------------------------------------------------ progress */

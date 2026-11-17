@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { createDocument } from './dom-stub.mjs';
 import { mount } from '../packages/player-ui/dist/player-ui.js';
 import { playerMarkup } from '../packages/player-ui/src/template.js';
+import { titleParts } from '../packages/player-ui/src/chrome.js';
 import { createApi } from '../packages/player-ui/src/api.js';
 import { parseVtt, cueAt, parseTimestamp, stripTags } from '../packages/player-ui/src/vtt.js';
 import { waitingLabel, WAIT_MS } from '../packages/player-ui/src/waiting.js';
@@ -968,6 +969,23 @@ test('the scoped sheet still carries the rules the parity needs', () => {
 });
 
 /* ------------------------------------------------------------- pure parts */
+
+test('the label splits into episode and series, and never invents one', () => {
+  // What the tracker composes: season and episode first, then the series.
+  assert.deepEqual(titleParts('T4 · EP06 · Tokyo Revengers'),
+    { episode: 'T4 · EP06', series: 'Tokyo Revengers' });
+  // Two parts: both are the episode, there is no series to show.
+  assert.deepEqual(titleParts('T4 · EP06'), { episode: 'T4 · EP06', series: '' });
+  // A season/episode mark alone is still the episode run.
+  assert.deepEqual(titleParts('EP06 · Tokyo Revengers'), { episode: 'EP06', series: 'Tokyo Revengers' });
+  // The parts may also arrive apart, from a host that already split them.
+  assert.deepEqual(titleParts({ episode: 'T4 · EP06', series: 'Tokyo Revengers' }),
+    { episode: 'T4 · EP06', series: 'Tokyo Revengers' });
+  // A plain name (a series, a file name) stays one run: no hierarchy invented.
+  assert.deepEqual(titleParts('Tokyo Revengers'), { episode: '', series: 'Tokyo Revengers' });
+  assert.deepEqual(titleParts('movie.mp4'), { episode: '', series: 'movie.mp4' });
+  assert.deepEqual(titleParts(''), { episode: '', series: '' });
+});
 
 test('WebVTT: timestamps, tags and cue lookup', () => {
   assert.equal(parseTimestamp('00:01:02.500'), 62.5);

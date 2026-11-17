@@ -571,7 +571,10 @@ export function createEngine(ctx) {
     const token = state.gen;
     state.resumeAt = savedPosition();
     loadMarkers(token);
-    ctx.ui.setName(isLocal ? localName(target.ref) : ctx.name);
+    // The name was painted by `mount()`: the host's title wins over the file
+    // name, which is only the fallback (T55). Painting it again here is what
+    // used to throw the host's label away.
+    if (ctx.paintTitle) ctx.paintTitle();
     ctx.nodes.root.hidden = false;
     if (!isLocal) {
       pollTorrents();

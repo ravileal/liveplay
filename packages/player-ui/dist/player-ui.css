@@ -113,6 +113,20 @@
   white-space: nowrap;
   text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
 }
+.lp-root .pl-title-ep {
+  font-size: 1.12em;
+  font-weight: 700;
+}
+.lp-root .pl-title-sep {
+  font-size: 0.82em;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.55);
+}
+.lp-root .pl-title-series {
+  font-size: 0.82em;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.86);
+}
 .lp-root .pl-icon {
   display: inline-flex;
   align-items: center;

@@ -50,6 +50,21 @@ function normalizeTarget(target) {
   throw new TypeError('mount: target.kind must be "torrent" or "local"');
 }
 
+/* The name the host gave the thing it is playing, or '' when it gave none.
+   `title` is the documented option; `name` is the same thing spelled the other
+   way (T55). A host that already knows the two runs of the label may hand them
+   apart: `{ episode: 'T4 · EP06', series: 'Tokyo Revengers' }`. */
+function hostName(opts) {
+  const value = opts.title != null && opts.title !== '' ? opts.title : opts.name;
+  if (value == null) return '';
+  if (typeof value === 'object') {
+    const episode = String(value.episode == null ? '' : value.episode).trim();
+    const series = String(value.series == null ? '' : value.series).trim();
+    return episode || series ? { episode, series } : '';
+  }
+  return String(value).trim();
+}
+
 export function mount(container, options = {}) {
   if (!container || typeof container.appendChild !== 'function') {
     throw new TypeError('mount(container, options): container must be a DOM element');
@@ -86,11 +101,21 @@ export function mount(container, options = {}) {
     win,
     wrap,
     nodes,
-    name: opts.title ? String(opts.title) : (target.kind === 'local' ? localName(target.ref) : ''),
+    // The host's name is the authority; the file name decoded from the ref is
+    // only the fallback for a host that passed none (T55).
+    name: hostName(opts),
+    fallbackName: target.kind === 'local' ? localName(target.ref) : '',
+    titleText: '',
     destroyed: false,
   };
 
   ctx.ui = createChrome(ctx);
+  // One rule for the label: the host's name wins; only a file name fallback is
+  // pretty-printed (a filename is not a title).
+  ctx.paintTitle = function paintTitle() {
+    if (ctx.name) ctx.ui.setName(ctx.name);
+    else ctx.ui.setName(ctx.fallbackName || '', { pretty: true });
+  };
   ctx.eng = createEngine(ctx);
   ctx.subs = createSubs(ctx);
   // The seek extras and the caption settings come last: both read the engine
@@ -101,7 +126,7 @@ export function mount(container, options = {}) {
   // The seek preview URL belongs to the engine (it knows the target), the chrome only asks.
   ctx.thumbs = ctx.eng.thumbs;
 
-  ctx.ui.setName(ctx.name || '—');
+  ctx.paintTitle();
 
   // The torrent's name lives in /api/torrents, not in the target: one read is
   // enough to title the bar, and a failure just leaves the placeholder.
@@ -116,11 +141,11 @@ export function mount(container, options = {}) {
         const files = Array.isArray(t.files) ? t.files : [];
         for (let j = 0; j < files.length; j++) {
           if (Number(files[j].index) === target.index) {
-            ctx.ui.setName(String(files[j].name || t.name || ''));
+            ctx.ui.setName(String(files[j].name || t.name || ''), { pretty: true });
             return;
           }
         }
-        if (t.name) ctx.ui.setName(String(t.name));
+        if (t.name) ctx.ui.setName(String(t.name), { pretty: true });
         return;
       }
     }).catch(() => { /* title stays a placeholder */ });
@@ -155,6 +180,11 @@ export function mount(container, options = {}) {
     /* Not part of the public surface: handy for hosts that need to know which
        file is open (a title, a router key) without parsing their own props. */
     target: { kind: target.kind, key: targetKey(target) },
+    /* The label the bar is showing, as plain text. The host sets the tab title
+       from this: the library never writes `document.title` itself (T55). */
+    get title() {
+      return ctx.titleText || '';
+    },
   };
   return handle;
 }
