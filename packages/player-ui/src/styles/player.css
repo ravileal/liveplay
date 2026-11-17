@@ -138,6 +138,25 @@
   text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
 }
 
+/* The label is two runs (T55): the episode ("T4 · EP06") outweighs the series
+   name that follows it, on the same line. Both sizes are relative to
+   .pl-title, so the small-screen (17 px) and compact-fullscreen (13 px)
+   overrides below keep the same hierarchy instead of flattening it. */
+.lp-root .pl-title-ep {
+  font-size: 1.12em;
+  font-weight: 700;
+}
+.lp-root .pl-title-sep {
+  font-size: 0.82em;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.55);
+}
+.lp-root .pl-title-series {
+  font-size: 0.82em;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.86);
+}
+
 /* --------------------------------------------------------------- round buttons */
 .lp-root .pl-icon {
   display: inline-flex;

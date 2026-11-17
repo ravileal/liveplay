@@ -15193,6 +15193,25 @@ function prettyName(raw) {
   name = name.replace(/\s{2,}/g, " ").replace(/[\s\-–]+$/, "").trim();
   return name || String(raw).trim();
 }
+var TITLE_SEP = " \xB7 ";
+var EPISODE_MARK = /^(?:T\d{1,2}|S\d{1,2}\s*E\d{1,3}|E\d{1,4}|EP\.?\s*\d{1,4}|(?:Season|Temporada)\s*\d{1,2})$/i;
+function titleParts(value) {
+  if (value && typeof value === "object") {
+    const episode = String(value.episode == null ? "" : value.episode).trim();
+    const series = String(value.series == null ? "" : value.series).trim();
+    return { episode, series };
+  }
+  const text = String(value == null ? "" : value).trim();
+  if (!text) return { episode: "", series: "" };
+  const segments = text.split(TITLE_SEP);
+  let cut = 0;
+  while (cut < segments.length && EPISODE_MARK.test(segments[cut].trim())) cut++;
+  if (cut === 0) return { episode: "", series: text };
+  return {
+    episode: segments.slice(0, cut).join(TITLE_SEP).trim(),
+    series: segments.slice(cut).join(TITLE_SEP).trim()
+  };
+}
 function createChrome(ctx) {
   const nodes = ctx.nodes;
   const video = nodes.video;
@@ -15281,11 +15300,26 @@ function createChrome(ctx) {
       nodes.toast.classList.remove("is-on");
     }, TOAST_MS);
   }
-  function setName(name) {
-    const raw = String(name || "\u2014");
-    const label = prettyName(raw);
-    if (nodes.title.textContent !== label) nodes.title.textContent = label;
-    nodes.title.title = raw;
+  function span2(className, text) {
+    const el = doc.createElement("span");
+    el.className = className;
+    el.textContent = text;
+    return el;
+  }
+  function setName(name, options) {
+    const pretty = !!(options && options.pretty);
+    const parts = titleParts(name);
+    const episode = pretty ? prettyName(parts.episode) : parts.episode;
+    const series = pretty ? prettyName(parts.series) : parts.series;
+    const text = [episode, series].filter(Boolean).join(TITLE_SEP);
+    const raw = name && typeof name === "object" ? text : String(name == null ? "" : name).trim();
+    nodes.title.textContent = "";
+    if (episode) nodes.title.appendChild(span2("pl-title-ep", episode));
+    if (episode && series) nodes.title.appendChild(span2("pl-title-sep", TITLE_SEP));
+    if (series) nodes.title.appendChild(span2("pl-title-series", series));
+    if (!episode && !series) nodes.title.textContent = "\u2014";
+    nodes.title.title = raw || text || "\u2014";
+    ctx.titleText = text || "\u2014";
   }
   function total() {
     if (state.duration > 0) return state.duration;
@@ -16521,7 +16555,7 @@ function createEngine(ctx) {
     const token = state.gen;
     state.resumeAt = savedPosition();
     loadMarkers(token);
-    ctx.ui.setName(isLocal ? localName(target.ref) : ctx.name);
+    if (ctx.paintTitle) ctx.paintTitle();
     ctx.nodes.root.hidden = false;
     if (!isLocal) {
       pollTorrents();
@@ -18607,7 +18641,7 @@ function createSettings(ctx) {
 }
 
 // src/index.js
-var VERSION = "0.3.12";
+var VERSION = "0.4.0";
 function normalizeTarget(target) {
   if (!target || typeof target !== "object") {
     throw new TypeError("mount(container, { target }): target is required");
@@ -18627,6 +18661,16 @@ function normalizeTarget(target) {
     return { kind: "local", ref };
   }
   throw new TypeError('mount: target.kind must be "torrent" or "local"');
+}
+function hostName(opts) {
+  const value = opts.title != null && opts.title !== "" ? opts.title : opts.name;
+  if (value == null) return "";
+  if (typeof value === "object") {
+    const episode = String(value.episode == null ? "" : value.episode).trim();
+    const series = String(value.series == null ? "" : value.series).trim();
+    return episode || series ? { episode, series } : "";
+  }
+  return String(value).trim();
 }
 function mount(container, options = {}) {
   if (!container || typeof container.appendChild !== "function") {
@@ -18658,16 +18702,24 @@ function mount(container, options = {}) {
     win,
     wrap,
     nodes,
-    name: opts.title ? String(opts.title) : target.kind === "local" ? localName(target.ref) : "",
+    // The host's name is the authority; the file name decoded from the ref is
+    // only the fallback for a host that passed none (T55).
+    name: hostName(opts),
+    fallbackName: target.kind === "local" ? localName(target.ref) : "",
+    titleText: "",
     destroyed: false
   };
   ctx.ui = createChrome(ctx);
+  ctx.paintTitle = function paintTitle() {
+    if (ctx.name) ctx.ui.setName(ctx.name);
+    else ctx.ui.setName(ctx.fallbackName || "", { pretty: true });
+  };
   ctx.eng = createEngine(ctx);
   ctx.subs = createSubs(ctx);
   ctx.extras = createExtras(ctx);
   ctx.settings = createSettings(ctx);
   ctx.thumbs = ctx.eng.thumbs;
-  ctx.ui.setName(ctx.name || "\u2014");
+  ctx.paintTitle();
   if (!ctx.name && target.kind === "torrent") {
     api.json("/api/torrents").then((data) => {
       if (ctx.destroyed) return;
@@ -18679,11 +18731,11 @@ function mount(container, options = {}) {
         const files = Array.isArray(t.files) ? t.files : [];
         for (let j = 0; j < files.length; j++) {
           if (Number(files[j].index) === target.index) {
-            ctx.ui.setName(String(files[j].name || t.name || ""));
+            ctx.ui.setName(String(files[j].name || t.name || ""), { pretty: true });
             return;
           }
         }
-        if (t.name) ctx.ui.setName(String(t.name));
+        if (t.name) ctx.ui.setName(String(t.name), { pretty: true });
         return;
       }
     }).catch(() => {
@@ -18727,7 +18779,12 @@ function mount(container, options = {}) {
     },
     /* Not part of the public surface: handy for hosts that need to know which
        file is open (a title, a router key) without parsing their own props. */
-    target: { kind: target.kind, key: targetKey(target) }
+    target: { kind: target.kind, key: targetKey(target) },
+    /* The label the bar is showing, as plain text. The host sets the tab title
+       from this: the library never writes `document.title` itself (T55). */
+    get title() {
+      return ctx.titleText || "";
+    }
   };
   return handle;
 }
