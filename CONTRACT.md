@@ -9,11 +9,11 @@ Duas versões, dois arquivos na raiz, e cada uma responde a uma pergunta diferen
 
 | Arquivo | Valor hoje | O que é | Quem olha |
 |---|---|---|---|
-| `VERSION` | `0.3.12` | a release da imagem (SemVer `X.Y.Z`) | tag git `vX.Y.Z`, tag da imagem no GHCR, campo `version` em `/api/health` |
+| `VERSION` | `0.4.0` | a release da imagem (SemVer `X.Y.Z`) | tag git `vX.Y.Z`, tag da imagem no GHCR, campo `version` em `/api/health` |
 | `CONTRACT` | `1` | revisão inteira da superfície HTTP que outros repos consomem — `/api/torrents`, `/hls/…`, `/thumb/…`, `/api/session`, `/markers/…` | campo `contract` em `/api/health`, e quem integra o player |
 
 Os dois são lidos do disco no boot (`app/main.py`), não são constante no código: `/api/health`
-responde `{"ok":true,"version":"0.3.12","contract":1}`, então a imagem que está rodando diz de onde
+responde `{"ok":true,"version":"0.4.0","contract":1}`, então a imagem que está rodando diz de onde
 veio sem ninguém adivinhar pela data do build.
 
 A regra é uma só, aplicada nos dois sentidos:
@@ -199,7 +199,7 @@ Rules:
 | GET | `/` | serve `web/index.html` |
 | GET | `/static/{file}` | serve `web/{file}` (js/css) |
 | GET | `/static/liveplay/{file}` | serve `packages/player-ui/dist/{file}` — o bundle da lib (`PLAYER_UI_DIR`); mesma checagem de nome e o mesmo realpath jail de `/static/`, com CORS porque é um módulo ES importado por um host de outra origem |
-| GET | `/api/health` | `{"ok":true,"version":"0.3.12","contract":1}` — liveness plus the two versions (see Versionamento); also used by healthcheck |
+| GET | `/api/health` | `{"ok":true,"version":"0.4.0","contract":1}` — liveness plus the two versions (see Versionamento); also used by healthcheck |
 | POST | `/api/torrents` | body `{"magnet":"..."}` → `{"hash","id","name"}`; 400 on bad input |
 | GET | `/api/torrents` | `{"torrents":[{hash,id,name,percentDone,rateDownload,rateUpload,eta,status,sizeWhenDone,leftUntilDone,peersConnected,sequentialDownload,files:[...]}]}` |
 | POST | `/api/torrents/{hash}/pause` \| `/resume` | `{"ok":true}` |
@@ -260,13 +260,30 @@ const p = mount(containerEl, {
   baseUrl: 'http://host:8498',      // origem do liveplayer server
   token: '…',                        // token das rotas protegidas (vai em ?token= e X-Player-Token)
   target: { kind: 'torrent', hash, index } | { kind: 'local', ref },
+  title: 'T4 · EP06 · Tokyo Revengers',  // o nome é do host — ver “o título é do host” abaixo
   autoplay: true,
   onClose: () => {},                 // X e Esc; sem callback o botão não existe
   onReport: ({ position, duration }) => {},
 });
 p.handleKey('ArrowDown');            // true = consumido
+p.title;                             // o rótulo que a barra está mostrando, em texto puro
 p.destroy();
 ```
+
+- **O título é do host (`name`/`title`)**: o rótulo da barra é o que o host passar em `title` (ou
+  `name`, o mesmo campo escrito de outro jeito) — a lib **não** o substitui. O nome do arquivo decodificado
+  do `ref` (`localName`) é **só o fallback**, para quando o host não deu nome nenhum; e um nome de arquivo
+  passa pelo limpador (`Tokyo.Revengers.S04E06.1080p.mkv` → `Tokyo Revengers S04E06`), coisa que um título
+  do host não sofre. O caso que isso consertou: abrir um EP da biblioteca mostrava o **nome do arquivo** em
+  vez do `T4 · EP06 · Tokyo Revengers` que o host já tinha montado.
+- **O rótulo tem hierarquia**: episódio primeiro, maior, e o nome da série depois, na mesma linha. O host
+  entrega a string com ` · ` entre as partes (`"T4 · EP06 · Tokyo Revengers"`) ou, se já souber separar, os
+  dois pedaços: `title: { episode: 'T4 · EP06', series: 'Tokyo Revengers' }`. O primeiro vira
+  `span.pl-title-ep` (1,12em, peso 700), o segundo `span.pl-title-series` (0,82em, peso 500), com
+  `span.pl-title-sep` no meio. Uma string sem marca de temporada/episódio fica um bloco só — a lib não
+  inventa hierarquia a partir de um nome de arquivo.
+- **A aba não é nossa**: a lib nunca escreve `document.title`; o handle expõe `p.title` (o rótulo em texto
+  puro) para o host pôr na aba dele.
 
 - **Sem opção de legendas**: não existe mais `translate` no `mount()`. O que entra em cena é derivado do
   próprio arquivo e do download (ver “A faixa e a tradução são derivadas” em Subtitles): o host não escolhe
@@ -431,7 +448,8 @@ unchanged. The only difference is ffmpeg's input: the file itself instead of `SE
   a torrent's.
 - UI: `/?local=<ref>&autoplay=1` opens the player straight on the file, hides the magnet form and the
   torrent shelf (`body.pl-local`) and never shows the "Aguardando dados" overlay — that message is
-  about missing pieces, and a library file has none. The title is the file name decoded from the ref.
+  about missing pieces, and a library file has none. The title is the host's (`title`/`name`, see “Pacote do
+  player”); the file name decoded from the ref is only the fallback for a host that passes none.
 - Env: `LIBRARY_ROOT` (default `/animes`). Mount the library **read-only**; the player never writes it.
 
 Tests: `pytest test/test_local_library.py -q` builds a real fixture episode with ffmpeg (H.264 + AAC +
