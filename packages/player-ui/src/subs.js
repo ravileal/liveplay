@@ -17,10 +17,20 @@ const SUBS_TICK_MS = 250;
    the caption layer never stays empty because the first ask was too early. */
 const DOC_RETRY_MS = 400;
 const DOC_RETRY_MAX_MS = 4000;
+/* A document that never arrives — or arrives empty, which is the same thing for
+   the picture — stops being retried after this many tries: a row stuck in
+   "pendente" forever is a lie, and the viewer has to be told. */
+const DOC_RETRY_TRIES = 12;
 /* The track list is empty while the probe has not read the head of the file:
    ask again while the download is still running, then let it go. */
 const LIST_RETRY_MS = 2500;
 const LIST_RETRY_MAX = 40;
+/* Automatic translation requests per mount, across every window (download,
+   completion, list retries). A server that keeps answering "not yet" gets a few
+   chances and then the original track stays. */
+const ASK_MAX = 6;
+const NOTICE_UNAVAILABLE = 'Tradução automática indisponível — usando a legenda original';
+const NOTICE_NO_DOCUMENT = 'Legenda ainda não disponível — tente outra faixa';
 const CAPTION_FONT = 'clamp(17px, 2.4vh, 34px)';
 const CAPTION_FONT_BIG = 'clamp(24px, 3.4vh, 52px)';
 const CAPTION_SHADOW = '0 0 3px #000, 0 0 7px rgba(0, 0, 0, 0.85), ' +
@@ -52,7 +62,20 @@ export function createSubs(ctx) {
     listTries: 0,
     asked: false,
     asks: 0,
+    // A 409 (no text track / no translator) is final for this mount: nothing
+    // the player does next changes it. The completion of the download clears it
+    // once (`onDownloadComplete`).
+    final: false,
+    // '' | 'pending' | 'answered' | 'transient' | 'refused' — what the last
+    // automatic request came back with, so the completion of the download knows
+    // whether asking again can change anything.
+    askOutcome: '',
     translatePending: null,
+    // A message the viewer has to see (translator down, caption document never
+    // arriving). Painted on the menu and on the player's hint, and cleared the
+    // moment the situation stops being true.
+    notice: '',
+    docTries: 0,
     aborted: false,
     timer: null,
     layer: null,
@@ -176,6 +199,33 @@ export function createSubs(ctx) {
     return label || lang || 'faixa ' + track.id;
   }
 
+  /* One message at a time, in the two places the viewer looks: the subtitle
+     menu (durable — it is rebuilt on every list, so it is re-painted from
+     `state.notice`) and the player's hint (immediate). An empty string clears
+     both. */
+  function setNotice(text) {
+    const message = String(text || '');
+    if (state.notice === message) return;
+    state.notice = message;
+    paintNotice();
+    if (ctx.ui && typeof ctx.ui.setHint === 'function') ctx.ui.setHint(message);
+  }
+
+  function paintNotice() {
+    const menu = nodes.subsMenu;
+    if (!menu) return;
+    const older = menu.querySelector('.pl-menu-note');
+    if (older && older.parentNode) older.parentNode.removeChild(older);
+    if (!state.notice || !state.tracks.length) return;
+    // Not a `.pl-menu-item` on purpose: it is not a choice, so the focus walk,
+    // the selection mark and the "pendente" dots must never land on it.
+    const note = ctx.doc.createElement('li');
+    note.className = 'pl-menu-note';
+    note.setAttribute('role', 'note');
+    note.textContent = state.notice;
+    menu.appendChild(note);
+  }
+
   function renderMenu() {
     const menu = nodes.subsMenu;
     menu.textContent = '';
@@ -230,6 +280,9 @@ export function createSubs(ctx) {
       menu.appendChild(row);
     }
     ctx.ui.markSelection();
+    // The menu is rebuilt from scratch: the message (translator down, captions
+    // not available) rides along at its foot.
+    paintNotice();
   }
 
   /* ------------------------------------------------------------- derivation */
@@ -239,48 +292,92 @@ export function createSubs(ctx) {
       (t.translated ? '1' : '0')).join('\u0001');
   }
 
-  /* The engine's torrent poll: "the download is over" is the one fact that
-     closes the automatic translation window. A library file has no torrent, so
-     `known` stays false and the derivation asks once. */
+  /* The engine's torrent poll: how far the download is. It no longer decides
+     *whether* the file may be translated — the rule below is the absence of a
+     Portuguese track, during the download and after it. It only decides when a
+     refused or "not yet" answer gets a second chance: the moment the file
+     finishes, the probe reads a whole file and the translator that was off may
+     be back. */
   function setProgress(progress) {
+    const was = state.progress;
     const p = progress || {};
     state.progress = {
       known: p.known === true,
       complete: p.complete === true,
       percentDone: Number(p.percentDone) || 0,
     };
+    if (state.progress.complete && !was.complete) onDownloadComplete();
   }
 
-  /* One automatic request per mount, and only while the download is still in
-     progress: a finished file with no pt-BR rendition left to publish has
-     nothing to translate (translator off, `SUB_TRANSLATE=off`, no text track),
-     so the request leaves the scene and the file's own band stays. */
+  /* The download is over. Re-open the window only when a previous answer can
+     actually change: an unanswered or in-flight ask will happen on its own (the
+     list path asks without looking at the download), and an accepted one has
+     already published the rendition. */
+  function onDownloadComplete() {
+    if (nativePortuguese(state.tracks) || translatedTrack(state.tracks)) return;
+    if (state.askOutcome !== 'transient' && state.askOutcome !== 'refused') return;
+    if (state.asks >= ASK_MAX) return;
+    state.asked = false;
+    state.final = false;
+    setNotice('');
+    load();
+  }
+
+  /* The rule the viewer asked for: translate **if and only if** the file has no
+     Portuguese track — with the same lang/title predicate on both sides. The old
+     guard returned false as soon as `percentDone` reached 1, so an episode whose
+     subtitle probe could not read the head while it was arriving (or one opened
+     after the download had already finished) never asked at all and stayed
+     without captions. The download is not a condition of the rule any more. */
   function shouldAskTranslation() {
-    if (state.asked || state.translatePending) return false;
-    const p = state.progress;
-    if (p.known && p.complete) return false;
+    if (state.translatePending || state.asked || state.final) return false;
+    if (state.asks >= ASK_MAX) return false;
+    if (!state.tracks.length) return false;
+    if (nativePortuguese(state.tracks) || translatedTrack(state.tracks)) return false;
     return true;
   }
 
   /* `POST …/translate` — the automatic rendition. Idempotent and de-duplicated
-     on purpose: a second selection never fires a second request, and a refusal
-     (409 no_text_track / translator_unavailable) is not a playback error. */
+     on purpose: a second selection never fires a second request. An answer is
+     one of three things, and each has its own consequence:
+
+       - 200 `{enabled:true}` — the rendition is published, the list is read
+         again and the new track is selected;
+       - 503 — "not yet": the probe has not read the head, so the list retry (or
+         the completion of the download) asks again, up to `ASK_MAX`;
+       - 409 — final for this file: `no_text_track` (nothing to translate) or
+         `translator_unavailable`/`local_translator_unavailable`, which the
+         viewer is told about while the original track stays selected. */
   function askTranslation(gen) {
     if (state.translatePending) return state.translatePending;
     if (state.asked) return Promise.resolve(false);
     state.asked = true;
     state.asks++;
+    state.askOutcome = 'pending';
     const endpoint = translateEndpoint();
     state.translatePending = api.post(endpoint.path, endpoint.body).then((data) => {
       state.translation = data && data.enabled === true ? 'on' : 'off';
+      state.askOutcome = state.translation === 'on' ? 'answered' : 'refused';
+      if (state.askOutcome === 'answered') setNotice('');
       return state.translation === 'on';
     }).catch((err) => {
       state.translation = 'off';
-      // 503: the probe has not read the head yet. While the file is still
-      // coming down that is "not yet", so the next list retry asks again — a
-      // 409 (nothing to translate) is final and leaves the original track.
-      const status = /http (\d+)/.exec(String((err && err.message) || ''));
-      if (status && status[1] === '503' && state.asks < 4) state.asked = false;
+      const status = Number(err && err.status) || Number((/http (\d+)/.exec(String((err && err.message) || '')) || [])[1]) || 0;
+      const code = String((err && err.code) || '');
+      if (status === 503) {
+        // The probe has not read the head yet: while the file is still coming
+        // down that is "not yet", so the next list retry asks again.
+        state.askOutcome = 'transient';
+        if (state.asks < ASK_MAX) state.asked = false;
+        return false;
+      }
+      state.askOutcome = 'refused';
+      state.final = true;
+      // `no_text_track` is not a fault to report — the file simply has nothing
+      // to translate. Everything else (translator off or down, an unexpected
+      // answer) leaves the viewer with the original track and a reason, instead
+      // of a row that spins forever.
+      setNotice(code === 'no_text_track' ? '' : NOTICE_UNAVAILABLE);
       return false;
     }).then((on) => {
       state.translatePending = null;
@@ -357,12 +454,16 @@ export function createSubs(ctx) {
     if (native) {
       // The file's own pt-BR track: nothing is translated over it.
       state.translation = 'off';
+      state.final = false;
+      setNotice('');
       choose(String(native.id));
       return;
     }
     const auto = translatedTrack(state.tracks);
     if (auto) {
       state.translation = 'on';
+      state.final = false;
+      setNotice('');
       choose(String(auto.id));
       return;
     }
@@ -418,6 +519,7 @@ export function createSubs(ctx) {
     // one that is still loading must not fire a second request.
     if (same && state.doc && String(state.doc.id) === value) { ctx.ui.markSelection(); return; }
     if (same && state.pending === value) return;
+    if (!same) state.docTries = 0;
     state.choice = value;
     state.choiceKey = trackKey(track);
     try { nodes.subsSelect.value = value; } catch (e) { /* option may be newer */ }
@@ -438,7 +540,10 @@ export function createSubs(ctx) {
 
   /* The chosen track's document. There is exactly one live request: a new
      selection aborts the old one, and a late answer for a track nobody chose
-     is dropped. Confirmation is this document arriving — never a timer. */
+     is dropped. Confirmation is the document arriving **with cues** — never a
+     timer, and never an empty body: a 200 with nothing in it is the segmenter
+     (or the translator) not having written the file yet, and marking the row
+     confirmed would leave a checked track with no caption on screen. */
   function fetchDoc(value) {
     const gen = state.gen;
     if (state.retryTimer) { clearTimeout(state.retryTimer); state.retryTimer = null; }
@@ -454,6 +559,12 @@ export function createSubs(ctx) {
       if (gen !== state.gen || String(state.choice) !== value) return;
       if (state.ctrl !== ctrl) return;          // a newer switch took over
       const cues = parseVtt(body);
+      if (!cues.length) {
+        // Not a subtitle document yet. Retried like a 503, and never confirmed:
+        // an empty document is not a success.
+        scheduleDocRetry(gen, value);
+        return;
+      }
       state.cache[value] = cues;
       confirm(value, cues);
     }).catch((err) => {
@@ -469,8 +580,10 @@ export function createSubs(ctx) {
 
   function scheduleDocRetry(gen, value) {
     if (state.retryTimer) return;
+    if (state.docTries >= DOC_RETRY_TRIES) { giveUpDocument(value); return; }
     const delay = state.retryDelay || DOC_RETRY_MS;
     state.retryDelay = Math.min(DOC_RETRY_MAX_MS, Math.round(delay * 1.6));
+    state.docTries++;
     state.retryTimer = setTimeout(() => {
       state.retryTimer = null;
       if (gen !== state.gen || String(state.choice) !== value) return;
@@ -479,12 +592,29 @@ export function createSubs(ctx) {
     if (state.retryTimer && typeof state.retryTimer.unref === 'function') state.retryTimer.unref();
   }
 
+  /* The document never came, or kept coming empty. The row stops being
+     "pendente" — a spinner that never ends is worse than the truth — and the
+     viewer is told, while the track stays unconfirmed (no cues, no check). The
+     counter goes back to zero so a deliberate re-selection gets a fresh window;
+     nothing retries on its own after this. */
+  function giveUpDocument(value) {
+    state.pending = '';
+    state.ctrl = null;
+    state.retryDelay = 0;
+    state.docTries = 0;
+    if (state.retryTimer) { clearTimeout(state.retryTimer); state.retryTimer = null; }
+    if (String(state.choice) === String(value)) setNotice(NOTICE_NO_DOCUMENT);
+    ctx.ui.markSelection();
+  }
+
   function confirm(value, cues) {
     state.pending = '';
     state.ctrl = null;
     state.retryDelay = 0;
+    state.docTries = 0;
     if (state.retryTimer) { clearTimeout(state.retryTimer); state.retryTimer = null; }
     state.doc = { id: value, cues };
+    if (state.notice === NOTICE_NO_DOCUMENT) setNotice('');
     paint();
     ctx.ui.markSelection();
   }
@@ -498,6 +628,7 @@ export function createSubs(ctx) {
     if (state.retryTimer) clearTimeout(state.retryTimer);
     state.retryTimer = null;
     state.retryDelay = 0;
+    state.docTries = 0;
   }
 
   /* Enter/OK on the subtitle button: original <-> pt-BR when the server

@@ -39,16 +39,35 @@ export function createApi(options = {}) {
     return fetchImpl(url(path), opts);
   }
 
+  /* A failed answer carries what the player needs to say *why*: the status and,
+     when the server sent one, the `error` code of the JSON body
+     (`translator_unavailable`, `no_text_track`, `waiting_for_data`…). The
+     message keeps the old `http <status>` shape, so every existing caller and
+     every test double reads the same string it did before. */
+  function failure(res, message) {
+    const status = res && typeof res.status === 'number' ? res.status : 0;
+    const err = new Error(message);
+    err.status = status;
+    if (!res || typeof res.text !== 'function') return Promise.reject(err);
+    return res.text().then((body) => {
+      try {
+        const parsed = JSON.parse(String(body || ''));
+        if (parsed && parsed.error) err.code = String(parsed.error);
+      } catch (e) { /* not JSON: the status is all there is */ }
+      throw err;
+    }, () => { throw err; });
+  }
+
   function json(path, init) {
     return request(path, init).then((res) => {
-      if (!res || !res.ok) throw new Error('http ' + (res ? res.status : 0));
+      if (!res || !res.ok) return failure(res, 'http ' + (res ? res.status : 0));
       return res.json();
     });
   }
 
   function text(path, init) {
     return request(path, init).then((res) => {
-      if (!res || !res.ok) throw new Error('http ' + (res ? res.status : 0));
+      if (!res || !res.ok) return failure(res, 'http ' + (res ? res.status : 0));
       return res.text();
     });
   }

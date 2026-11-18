@@ -9,11 +9,11 @@ Duas versões, dois arquivos na raiz, e cada uma responde a uma pergunta diferen
 
 | Arquivo | Valor hoje | O que é | Quem olha |
 |---|---|---|---|
-| `VERSION` | `0.5.0` | a release da imagem (SemVer `X.Y.Z`) | tag git `vX.Y.Z`, tag da imagem no GHCR, campo `version` em `/api/health` |
+| `VERSION` | `0.6.0` | a release da imagem (SemVer `X.Y.Z`) | tag git `vX.Y.Z`, tag da imagem no GHCR, campo `version` em `/api/health` |
 | `CONTRACT` | `1` | revisão inteira da superfície HTTP que outros repos consomem — `/api/torrents`, `/hls/…`, `/thumb/…`, `/api/session`, `/markers/…` | campo `contract` em `/api/health`, e quem integra o player |
 
 Os dois são lidos do disco no boot (`app/main.py`), não são constante no código: `/api/health`
-responde `{"ok":true,"version":"0.5.0","contract":1}`, então a imagem que está rodando diz de onde
+responde `{"ok":true,"version":"0.6.0","contract":1}`, então a imagem que está rodando diz de onde
 veio sem ninguém adivinhar pela data do build.
 
 A regra é uma só, aplicada nos dois sentidos:
@@ -68,7 +68,7 @@ torrent-play-poc/
     package.json       # name/version/exports (dist/player-ui.js + dist/player-ui.css)
     build.mjs          # esbuild -> dist/ (o gate roda isto antes dos testes)
     vendor/hls.min.js  # hls.js 1.7.4 empacotado no bundle (nunca CDN)
-    src/               # index (mount), api, engine, chrome, subs, vtt, template, styles/
+    src/               # index (mount), api, engine, chrome, clock, subs, vtt, template, styles/
     dist/              # artefato gerado — é o que a página carrega
   web/
     index.html         # form de magnet + estante (ferramenta de POC)
@@ -199,7 +199,7 @@ Rules:
 | GET | `/` | serve `web/index.html` |
 | GET | `/static/{file}` | serve `web/{file}` (js/css) |
 | GET | `/static/liveplay/{file}` | serve `packages/player-ui/dist/{file}` — o bundle da lib (`PLAYER_UI_DIR`); mesma checagem de nome e o mesmo realpath jail de `/static/`, com CORS porque é um módulo ES importado por um host de outra origem |
-| GET | `/api/health` | `{"ok":true,"version":"0.5.0","contract":1}` — liveness plus the two versions (see Versionamento); also used by healthcheck |
+| GET | `/api/health` | `{"ok":true,"version":"0.6.0","contract":1}` — liveness plus the two versions (see Versionamento); also used by healthcheck |
 | POST | `/api/torrents` | body `{"magnet":"..."}` → `{"hash","id","name"}`; 400 on bad input |
 | GET | `/api/torrents` | `{"torrents":[{hash,id,name,percentDone,rateDownload,rateUpload,eta,status,sizeWhenDone,leftUntilDone,peersConnected,sequentialDownload,files:[...]}]}` |
 | POST | `/api/torrents/{hash}/pause` \| `/resume` | `{"ok":true}` |
@@ -314,6 +314,35 @@ p.destroy();
   OSD com fade, auto-hide da HUD e retomada por episódio (`storagePrefix` da página = `tp.`, as mesmas chaves
   que os cartões leem).
 
+### O relógio da barra (`atual / total`)
+
+A barra mostra sempre **atual / total**, inclusive com o episódio ainda baixando. O total tem três
+origens, nesta ordem (`packages/player-ui/src/clock.js`):
+
+1. a duração do probe (`/markers`) — o comprimento real do arquivo, definitivo;
+2. um `video.duration` finito — arquivo direto, ou playlist que já fechou com `#EXT-X-ENDLIST`;
+3. a **soma produzida** (fim do último range *seekable*), quando o resto ainda não existe. É o caso
+   do EVENT playlist em andamento: o hls.js reporta `duration === Infinity` ali, e era isso que zerava
+   a barra (`--:--` no total, 0 % no trilho, só o tempo decorrido). O total vindo daí é uma **base que
+   cresce**, marcada na UI com um `+` discreto em `#pl-time-total.is-growing` e com
+   `aria-valuetext` terminando em `(em andamento)`;
+4. sem nada conhecido, `--:--` (nunca zero silencioso).
+
+Regras que os testes de `test/player-chrome.test.mjs` pinam:
+
+- **A posição é lida de `video.currentTime` em cada pintura**, nunca de uma fração guardada: um
+  `durationchange` (novos segmentos, ou o probe chegando) recalcula a porcentagem sem mexer nem zerar
+  o playhead. `seeking`/`seeked`/`loadeddata` também repintam, porque um seek muda o tempo antes do
+  primeiro `timeupdate` e uma playlist que cresce sob o vídeo pausado não emite `timeupdate` nenhum;
+- **o total nunca anda para trás**: cada pintura levanta um piso (`chrome.js state.floor`), então um
+  reload do playlist que devolva menos não encolhe a barra embaixo do playhead;
+- **o probe manda** quando chega: `setDuration()` é monotônico e derruba a marca de "crescendo";
+- **seek além do prefixo produzido não é clampado** pela soma provisória: o alvo vai para a
+  `seekguard`, que insiste até a produção alcançar (comportamento que já existia);
+- relatório `onReport({position, duration})` e a fração salva para retomada só saem quando o total é
+  **final**: a soma provisória faria metade de um download parecer "episódio assistido" (>= 93 %) e
+  apagaria a posição salva.
+
 ## Subtitles
 
 - One embedded **text** subtitle track per video is converted to WebVTT by a dedicated, subtitle-only ffmpeg
@@ -373,9 +402,35 @@ decide com a mesma regra do engine:
 - **O arquivo não tem faixa pt-BR** — a rendition `Português (auto)` entra automaticamente. Se o servidor já
   a publicou (o caso normal: o plano escolheu a faixa inglesa e há tradutor), a lib só a seleciona. Se não
   publicou, a lib pede **uma vez** (`POST …/translate`, deduplicado por mount) e relê a lista; um 409
-  (`no_text_track`/`translator_unavailable`) não é erro de playback. Quando o download termina e não há o
-  que traduzir, o pedido sai de cena e a faixa do arquivo fica — a tradução nunca é re-pedida a cada troca
-  de faixa.
+  (`no_text_track`/`translator_unavailable`) não é erro de playback.
+- **A janela não fecha quando o download termina** (T65). A regra é "traduzir se e somente se não existe
+  faixa em português" — durante o download **e** depois de completo. O guard antigo (`shouldAskTranslation`)
+  devolvia `false` assim que `percentDone` chegava a 1, então um episódio cujo probe não conseguia ler o
+  cabeçalho enquanto o arquivo chegava (ou aberto depois do download pronto) **nunca pedia** e ficava sem
+  legenda: era essa a queixa. Hoje:
+
+  - o pedido sai quando a lista de faixas não traz nenhuma faixa em português (mesmo predicado de
+    lang/título dos dois lados), independente do estado do download;
+  - uma resposta **503** ("o probe ainda não leu o cabeçalho") é transitória: a releitura da lista e a
+    **conclusão do download** pedem de novo, até `ASK_MAX` (6) pedidos por mount;
+  - uma resposta **409** é final para o arquivo, com duas leituras: `no_text_track` significa "não há o que
+    traduzir" (nada aparece na tela); `translator_unavailable`/`local_translator_unavailable` (ou qualquer
+    outra falha) deixa a faixa original em uso **e uma mensagem** — ver abaixo. Uma conclusão de download
+    posterior reabre a janela uma vez, porque aí o probe lê um arquivo inteiro e o tradutor pode ter voltado;
+  - nunca há laço: `final`, `asked` e `ASK_MAX` limitam os pedidos, e trocar de faixa não re-pede.
+
+- **Tradutor fora do ar** — a faixa original continua selecionada (é isso que "oferecer a legenda original"
+  quer dizer: o menu já está nela) e o motivo aparece em dois lugares: um rodapé `li.pl-menu-note` no menu de
+  legendas (durável, repintado a cada lista) e o hint do player (`#player-hint`): *"Tradução automática
+  indisponível — usando a legenda original"*. Nada fica "pendente" para sempre: a linha só mostra os três
+  pontos enquanto existe requisição viva.
+
+- **Documento vazio não é sucesso** — a confirmação de uma faixa é o documento dela chegar **com cues**. Um
+  `200` com corpo vazio (segmentador ou tradutor ainda escrevendo o arquivo) é tratado como 503: a linha
+  continua pendente, o documento é re-tentado com backoff e nada é marcado como confirmado. Esgotadas as
+  tentativas (`DOC_RETRY_TRIES`, ~30 s), a linha sai do estado pendente — sem check, sem legenda inventada — e
+  o jogador diz *"Legenda ainda não disponível — tente outra faixa"*.
+
 - **Troca de faixa** — a linha escolhida é marcada na hora (estado otimista) e ganha `is-pending` com três
   pontos na própria linha; a confirmação é o documento daquela faixa **chegar**, nunca um timeout fixo. Uma
   troca cancela o pedido anterior (`AbortController`) e só a última seleção vale: o documento atrasado de

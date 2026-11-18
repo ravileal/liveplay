@@ -398,6 +398,8 @@ function decorateVideo(video) {
   video.error = null;
   video.src = '';
   video.buffered = { length: 0, start() { return 0; }, end() { return 0; } };
+  // The produced timeline of an EVENT playlist: empty until a test fills it.
+  video.seekable = { length: 0, start() { return 0; }, end() { return 0; } };
   video.play = function play() {
     video.paused = false;
     video.dispatchEvent({ type: 'play', target: video });

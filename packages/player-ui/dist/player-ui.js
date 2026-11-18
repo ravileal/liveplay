@@ -14922,15 +14922,31 @@ function createApi(options = {}) {
     opts.headers = headers;
     return fetchImpl(url(path), opts);
   }
+  function failure(res, message) {
+    const status2 = res && typeof res.status === "number" ? res.status : 0;
+    const err = new Error(message);
+    err.status = status2;
+    if (!res || typeof res.text !== "function") return Promise.reject(err);
+    return res.text().then((body) => {
+      try {
+        const parsed = JSON.parse(String(body || ""));
+        if (parsed && parsed.error) err.code = String(parsed.error);
+      } catch (e) {
+      }
+      throw err;
+    }, () => {
+      throw err;
+    });
+  }
   function json(path, init) {
     return request(path, init).then((res) => {
-      if (!res || !res.ok) throw new Error("http " + (res ? res.status : 0));
+      if (!res || !res.ok) return failure(res, "http " + (res ? res.status : 0));
       return res.json();
     });
   }
   function text(path, init) {
     return request(path, init).then((res) => {
-      if (!res || !res.ok) throw new Error("http " + (res ? res.status : 0));
+      if (!res || !res.ok) return failure(res, "http " + (res ? res.status : 0));
       return res.text();
     });
   }
@@ -15164,6 +15180,34 @@ function collectNodes(root) {
   };
 }
 
+// src/clock.js
+function positive(value) {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+function seekableEnd(video) {
+  try {
+    const ranges = video && video.seekable;
+    if (!ranges || !ranges.length) return 0;
+    const end = Number(ranges.end(ranges.length - 1));
+    return Number.isFinite(end) && end > 0 ? end : 0;
+  } catch (e) {
+    return 0;
+  }
+}
+function resolveTotal(video, probed, floor) {
+  const known = positive(probed);
+  const produced = Math.max(seekableEnd(video), positive(floor));
+  if (known > 0) {
+    if (known >= produced) return { seconds: known, live: false };
+    return { seconds: produced, live: true };
+  }
+  const media = positive(video && video.duration);
+  if (media > 0) return { seconds: media, live: false };
+  if (produced > 0) return { seconds: produced, live: true };
+  return { seconds: 0, live: false };
+}
+
 // src/chrome.js
 var IDLE_MS = 5e3;
 var TOAST_MS = 900;
@@ -15229,6 +15273,8 @@ function createChrome(ctx) {
     toastTimer: null,
     touchVolTimer: null,
     duration: 0,
+    // The highest total this mount has shown: the bar may grow, never shrink.
+    floor: 0,
     lastVolume: 1,
     fullscreenTarget: root,
     // A TV has no pointer: the arrows walk the column instead of the volume.
@@ -15321,10 +15367,13 @@ function createChrome(ctx) {
     nodes.title.title = raw || text || "\u2014";
     ctx.titleText = text || "\u2014";
   }
+  function clock() {
+    const resolved = resolveTotal(video, state.duration, state.floor);
+    if (resolved.seconds > state.floor) state.floor = resolved.seconds;
+    return resolved;
+  }
   function total() {
-    if (state.duration > 0) return state.duration;
-    const live = Number(video && video.duration);
-    return Number.isFinite(live) && live > 0 ? live : 0;
+    return clock().seconds;
   }
   function setDuration(seconds) {
     const value = Number(seconds);
@@ -15333,16 +15382,21 @@ function createChrome(ctx) {
     paintProgress();
   }
   function paintProgress() {
-    const duration = total();
-    const now = Number(video.currentTime) || 0;
-    const pct2 = duration > 0 ? Math.min(100, now / duration * 100) : 0;
+    const { seconds: duration, live } = clock();
+    const known = duration > 0;
+    const now = Math.max(0, Number(video.currentTime) || 0);
+    const pct2 = known ? Math.min(100, now / duration * 100) : 0;
     nodes.played.style.width = pct2.toFixed(2) + "%";
     const shownNow = fmtTime(now);
     if (nodes.timeNow.textContent !== shownNow) nodes.timeNow.textContent = shownNow;
-    const shownTotal = duration > 0 ? fmtTime(duration) : "--:--";
+    const shownTotal = known ? fmtTime(duration) : "--:--";
     if (nodes.timeTotal.textContent !== shownTotal) nodes.timeTotal.textContent = shownTotal;
+    if (nodes.timeTotal.classList) nodes.timeTotal.classList.toggle("is-growing", known && live);
     nodes.seek.setAttribute("aria-valuenow", pct2.toFixed(0));
-    nodes.seek.setAttribute("aria-valuetext", shownNow + " de " + shownTotal);
+    nodes.seek.setAttribute(
+      "aria-valuetext",
+      shownNow + " de " + shownTotal + (known && live ? " (em andamento)" : "")
+    );
     let reach = now;
     try {
       const ranges = video.buffered;
@@ -15842,6 +15896,9 @@ function createChrome(ctx) {
     listen(video, "timeupdate", paintProgress);
     listen(video, "progress", paintProgress);
     listen(video, "durationchange", paintProgress);
+    listen(video, "seeking", paintProgress);
+    listen(video, "seeked", paintProgress);
+    listen(video, "loadeddata", paintProgress);
     listen(video, "volumechange", paintVolume);
     listen(video, "loadedmetadata", () => {
       paintProgress();
@@ -16181,28 +16238,29 @@ function createEngine(ctx) {
     return pos;
   }
   function savePosition() {
-    if (opts.storage === false || !state.duration) {
-      const t2 = Number(video.currentTime) || 0;
-      if (opts.storage !== false && t2 > 0) store("set", posKey(), Math.round(t2));
-      return;
-    }
+    if (opts.storage === false) return;
     const t = Number(video.currentTime) || 0;
     if (!Number.isFinite(t) || t <= 0) return;
-    if (t >= state.duration * RESUME_END) {
+    const total = clockTotal();
+    if (total.seconds > 0 && !total.live && t >= total.seconds * RESUME_END) {
       store("remove", posKey());
       store("remove", pctKey());
       return;
     }
     store("set", posKey(), Math.round(t));
-    store("set", pctKey(), (t / state.duration).toFixed(4));
+    if (total.seconds > 0 && !total.live) store("set", pctKey(), (t / total.seconds).toFixed(4));
+    else store("remove", pctKey());
+  }
+  function clockTotal() {
+    return resolveTotal(video, state.duration, 0);
   }
   function reportSnapshot() {
     if (typeof opts.onReport !== "function") return;
     const position = Number(video.currentTime) || 0;
-    const duration = state.duration > 0 ? state.duration : Number(video.duration) || 0;
-    if (!(duration > 0)) return;
+    const total = clockTotal();
+    if (!(total.seconds > 0) || total.live) return;
     try {
-      opts.onReport({ position, duration });
+      opts.onReport({ position, duration: total.seconds });
     } catch (e) {
     }
   }
@@ -16387,8 +16445,8 @@ function createEngine(ctx) {
     ctx.ui.reveal();
   }
   function seekTo(seconds) {
-    const duration = state.duration > 0 ? state.duration : Number(video.duration) || 0;
-    const limit = duration > 0 ? duration : Number.MAX_SAFE_INTEGER;
+    const total = clockTotal();
+    const limit = total.seconds > 0 && !total.live ? total.seconds : Number.MAX_SAFE_INTEGER;
     const next = Math.min(limit, Math.max(0, Number(seconds) || 0));
     guard.arm(next, Date.now());
     try {
@@ -16400,11 +16458,9 @@ function createEngine(ctx) {
   }
   function seekBy(delta, side) {
     const from = Number(video.currentTime) || 0;
-    const duration = state.duration > 0 ? state.duration : Number(video.duration) || 0;
-    const next = Math.min(
-      duration > 0 ? duration : Number.MAX_SAFE_INTEGER,
-      Math.max(0, from + delta)
-    );
+    const total = clockTotal();
+    const limit = total.seconds > 0 && !total.live ? total.seconds : Number.MAX_SAFE_INTEGER;
+    const next = Math.min(limit, Math.max(0, from + delta));
     seekTo(next);
     const sign = delta < 0 ? "-" : "+";
     ctx.ui.toast(sign + Math.abs(delta) + "s", side || (delta < 0 ? "left" : "right"));
@@ -16723,8 +16779,12 @@ function cueAt(cues, time) {
 var SUBS_TICK_MS = 250;
 var DOC_RETRY_MS = 400;
 var DOC_RETRY_MAX_MS = 4e3;
+var DOC_RETRY_TRIES = 12;
 var LIST_RETRY_MS = 2500;
 var LIST_RETRY_MAX = 40;
+var ASK_MAX = 6;
+var NOTICE_UNAVAILABLE = "Tradu\xE7\xE3o autom\xE1tica indispon\xEDvel \u2014 usando a legenda original";
+var NOTICE_NO_DOCUMENT = "Legenda ainda n\xE3o dispon\xEDvel \u2014 tente outra faixa";
 var CAPTION_FONT = "clamp(17px, 2.4vh, 34px)";
 var CAPTION_FONT_BIG = "clamp(24px, 3.4vh, 52px)";
 var CAPTION_SHADOW = "0 0 3px #000, 0 0 7px rgba(0, 0, 0, 0.85), 2px 2px 3px #000, -2px 2px 3px #000, 2px -2px 3px #000, -2px -2px 3px #000";
@@ -16753,7 +16813,20 @@ function createSubs(ctx) {
     listTries: 0,
     asked: false,
     asks: 0,
+    // A 409 (no text track / no translator) is final for this mount: nothing
+    // the player does next changes it. The completion of the download clears it
+    // once (`onDownloadComplete`).
+    final: false,
+    // '' | 'pending' | 'answered' | 'transient' | 'refused' — what the last
+    // automatic request came back with, so the completion of the download knows
+    // whether asking again can change anything.
+    askOutcome: "",
     translatePending: null,
+    // A message the viewer has to see (translator down, caption document never
+    // arriving). Painted on the menu and on the player's hint, and cleared the
+    // moment the situation stops being true.
+    notice: "",
+    docTries: 0,
     aborted: false,
     timer: null,
     layer: null,
@@ -16842,6 +16915,25 @@ function createSubs(ctx) {
     if (label && lang && duplicated) return label + " (" + lang + ")";
     return label || lang || "faixa " + track.id;
   }
+  function setNotice(text) {
+    const message = String(text || "");
+    if (state.notice === message) return;
+    state.notice = message;
+    paintNotice();
+    if (ctx.ui && typeof ctx.ui.setHint === "function") ctx.ui.setHint(message);
+  }
+  function paintNotice() {
+    const menu = nodes.subsMenu;
+    if (!menu) return;
+    const older = menu.querySelector(".pl-menu-note");
+    if (older && older.parentNode) older.parentNode.removeChild(older);
+    if (!state.notice || !state.tracks.length) return;
+    const note = ctx.doc.createElement("li");
+    note.className = "pl-menu-note";
+    note.setAttribute("role", "note");
+    note.textContent = state.notice;
+    menu.appendChild(note);
+  }
   function renderMenu() {
     const menu = nodes.subsMenu;
     menu.textContent = "";
@@ -16889,22 +16981,35 @@ function createSubs(ctx) {
       menu.appendChild(row);
     }
     ctx.ui.markSelection();
+    paintNotice();
   }
   function listKeyOf(tracks) {
     return tracks.map((t) => String(t.id) + "|" + String(t.label || "") + "|" + (t.translated ? "1" : "0")).join("");
   }
   function setProgress(progress) {
+    const was = state.progress;
     const p = progress || {};
     state.progress = {
       known: p.known === true,
       complete: p.complete === true,
       percentDone: Number(p.percentDone) || 0
     };
+    if (state.progress.complete && !was.complete) onDownloadComplete();
+  }
+  function onDownloadComplete() {
+    if (nativePortuguese(state.tracks) || translatedTrack(state.tracks)) return;
+    if (state.askOutcome !== "transient" && state.askOutcome !== "refused") return;
+    if (state.asks >= ASK_MAX) return;
+    state.asked = false;
+    state.final = false;
+    setNotice("");
+    load();
   }
   function shouldAskTranslation() {
-    if (state.asked || state.translatePending) return false;
-    const p = state.progress;
-    if (p.known && p.complete) return false;
+    if (state.translatePending || state.asked || state.final) return false;
+    if (state.asks >= ASK_MAX) return false;
+    if (!state.tracks.length) return false;
+    if (nativePortuguese(state.tracks) || translatedTrack(state.tracks)) return false;
     return true;
   }
   function askTranslation(gen) {
@@ -16912,14 +17017,25 @@ function createSubs(ctx) {
     if (state.asked) return Promise.resolve(false);
     state.asked = true;
     state.asks++;
+    state.askOutcome = "pending";
     const endpoint = translateEndpoint();
     state.translatePending = api.post(endpoint.path, endpoint.body).then((data) => {
       state.translation = data && data.enabled === true ? "on" : "off";
+      state.askOutcome = state.translation === "on" ? "answered" : "refused";
+      if (state.askOutcome === "answered") setNotice("");
       return state.translation === "on";
     }).catch((err) => {
       state.translation = "off";
-      const status2 = /http (\d+)/.exec(String(err && err.message || ""));
-      if (status2 && status2[1] === "503" && state.asks < 4) state.asked = false;
+      const status2 = Number(err && err.status) || Number((/http (\d+)/.exec(String(err && err.message || "")) || [])[1]) || 0;
+      const code = String(err && err.code || "");
+      if (status2 === 503) {
+        state.askOutcome = "transient";
+        if (state.asks < ASK_MAX) state.asked = false;
+        return false;
+      }
+      state.askOutcome = "refused";
+      state.final = true;
+      setNotice(code === "no_text_track" ? "" : NOTICE_UNAVAILABLE);
       return false;
     }).then((on) => {
       state.translatePending = null;
@@ -16979,12 +17095,16 @@ function createSubs(ctx) {
     const native = nativePortuguese(state.tracks);
     if (native) {
       state.translation = "off";
+      state.final = false;
+      setNotice("");
       choose(String(native.id));
       return;
     }
     const auto = translatedTrack(state.tracks);
     if (auto) {
       state.translation = "on";
+      state.final = false;
+      setNotice("");
       choose(String(auto.id));
       return;
     }
@@ -17038,6 +17158,7 @@ function createSubs(ctx) {
       return;
     }
     if (same && state.pending === value) return;
+    if (!same) state.docTries = 0;
     state.choice = value;
     state.choiceKey = trackKey(track);
     try {
@@ -17079,6 +17200,10 @@ function createSubs(ctx) {
       if (gen !== state.gen || String(state.choice) !== value) return;
       if (state.ctrl !== ctrl) return;
       const cues = parseVtt(body);
+      if (!cues.length) {
+        scheduleDocRetry(gen, value);
+        return;
+      }
       state.cache[value] = cues;
       confirm(value, cues);
     }).catch((err) => {
@@ -17090,8 +17215,13 @@ function createSubs(ctx) {
   }
   function scheduleDocRetry(gen, value) {
     if (state.retryTimer) return;
+    if (state.docTries >= DOC_RETRY_TRIES) {
+      giveUpDocument(value);
+      return;
+    }
     const delay = state.retryDelay || DOC_RETRY_MS;
     state.retryDelay = Math.min(DOC_RETRY_MAX_MS, Math.round(delay * 1.6));
+    state.docTries++;
     state.retryTimer = setTimeout(() => {
       state.retryTimer = null;
       if (gen !== state.gen || String(state.choice) !== value) return;
@@ -17099,15 +17229,29 @@ function createSubs(ctx) {
     }, delay);
     if (state.retryTimer && typeof state.retryTimer.unref === "function") state.retryTimer.unref();
   }
+  function giveUpDocument(value) {
+    state.pending = "";
+    state.ctrl = null;
+    state.retryDelay = 0;
+    state.docTries = 0;
+    if (state.retryTimer) {
+      clearTimeout(state.retryTimer);
+      state.retryTimer = null;
+    }
+    if (String(state.choice) === String(value)) setNotice(NOTICE_NO_DOCUMENT);
+    ctx.ui.markSelection();
+  }
   function confirm(value, cues) {
     state.pending = "";
     state.ctrl = null;
     state.retryDelay = 0;
+    state.docTries = 0;
     if (state.retryTimer) {
       clearTimeout(state.retryTimer);
       state.retryTimer = null;
     }
     state.doc = { id: value, cues };
+    if (state.notice === NOTICE_NO_DOCUMENT) setNotice("");
     paint();
     ctx.ui.markSelection();
   }
@@ -17123,6 +17267,7 @@ function createSubs(ctx) {
     if (state.retryTimer) clearTimeout(state.retryTimer);
     state.retryTimer = null;
     state.retryDelay = 0;
+    state.docTries = 0;
   }
   function pair() {
     let translated = null;
@@ -17389,8 +17534,7 @@ function createExtras(ctx) {
   };
   function duration() {
     if (state.markers && state.markers.duration > 0) return state.markers.duration;
-    const live = Number(video && video.duration);
-    return Number.isFinite(live) && live > 0 ? live : 0;
+    return resolveTotal(video, 0, 0).seconds;
   }
   function at() {
     return Number(video && video.currentTime) || 0;

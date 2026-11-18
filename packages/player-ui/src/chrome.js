@@ -10,6 +10,8 @@
  *   - selection is a background step + scale, never an outline ring.
  */
 
+import { resolveTotal } from './clock.js';
+
 const IDLE_MS = 5000;
 const HUSH_MS = 400;
 const TOAST_MS = 900;
@@ -92,6 +94,8 @@ export function createChrome(ctx) {
     toastTimer: null,
     touchVolTimer: null,
     duration: 0,
+    // The highest total this mount has shown: the bar may grow, never shrink.
+    floor: 0,
     lastVolume: 1,
     fullscreenTarget: root,
     // A TV has no pointer: the arrows walk the column instead of the volume.
@@ -205,10 +209,18 @@ export function createChrome(ctx) {
 
   /* ------------------------------------------------------------ progress */
 
+  /* The bar's clock. `state.duration` is what the probe said (the real length
+     of the file); when it is not known yet the total comes from the produced
+     playlist and is marked as growing (`clock.js`). Every paint raises the
+     floor, so the total can only move forward. */
+  function clock() {
+    const resolved = resolveTotal(video, state.duration, state.floor);
+    if (resolved.seconds > state.floor) state.floor = resolved.seconds;
+    return resolved;
+  }
+
   function total() {
-    if (state.duration > 0) return state.duration;
-    const live = Number(video && video.duration);
-    return Number.isFinite(live) && live > 0 ? live : 0;
+    return clock().seconds;
   }
 
   function setDuration(seconds) {
@@ -221,17 +233,22 @@ export function createChrome(ctx) {
   }
 
   function paintProgress() {
-    const duration = total();
-    const now = Number(video.currentTime) || 0;
-    const pct = duration > 0 ? Math.min(100, (now / duration) * 100) : 0;
+    const { seconds: duration, live } = clock();
+    const known = duration > 0;
+    const now = Math.max(0, Number(video.currentTime) || 0);
+    const pct = known ? Math.min(100, (now / duration) * 100) : 0;
 
     nodes.played.style.width = pct.toFixed(2) + '%';
     const shownNow = fmtTime(now);
     if (nodes.timeNow.textContent !== shownNow) nodes.timeNow.textContent = shownNow;
-    const shownTotal = duration > 0 ? fmtTime(duration) : '--:--';
+    // A total that is still growing is shown as a floor ("+"), never as
+    // `--:--`: the elapsed time alone is the bug this replaces.
+    const shownTotal = known ? fmtTime(duration) : '--:--';
     if (nodes.timeTotal.textContent !== shownTotal) nodes.timeTotal.textContent = shownTotal;
+    if (nodes.timeTotal.classList) nodes.timeTotal.classList.toggle('is-growing', known && live);
     nodes.seek.setAttribute('aria-valuenow', pct.toFixed(0));
-    nodes.seek.setAttribute('aria-valuetext', shownNow + ' de ' + shownTotal);
+    nodes.seek.setAttribute('aria-valuetext',
+      shownNow + ' de ' + shownTotal + (known && live ? ' (em andamento)' : ''));
 
     // Buffer shading: how far the downloaded/remuxed part reaches.
     let reach = now;
@@ -780,6 +797,12 @@ export function createChrome(ctx) {
     listen(video, 'timeupdate', paintProgress);
     listen(video, 'progress', paintProgress);
     listen(video, 'durationchange', paintProgress);
+    // A seek moves the playhead before any `timeupdate` arrives, and a playlist
+    // that grew under a paused picture fires no `timeupdate` at all: both are
+    // moments the bar has to be right in.
+    listen(video, 'seeking', paintProgress);
+    listen(video, 'seeked', paintProgress);
+    listen(video, 'loadeddata', paintProgress);
     listen(video, 'volumechange', paintVolume);
     listen(video, 'loadedmetadata', () => {
       paintProgress();

@@ -455,6 +455,17 @@
   color: rgba(255, 255, 255, 0.78);
 }
 
+/* A total that is still growing: the sum of the segments produced so far, shown
+   with a quiet "+" so it reads as "at least this much". The node is the same
+   one — no second element, no spinner, and no layout shift when the playlist
+   finally closes and the marker goes away. */
+.lp-root .pl-times #pl-time-total.is-growing::after {
+  content: '+';
+  margin-left: 2px;
+  opacity: 0.55;
+  font-size: 0.85em;
+}
+
 /* ------------------------------------------------------------------ controls */
 .lp-root .pl-controls {
   display: flex;
@@ -606,6 +617,19 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The foot of the subtitle menu when there is something to explain — the
+   translator is down, the caption document never arrived. A note, not a row:
+   muted, smaller, never a focus target (it carries no `.pl-menu-item`). */
+.lp-root .pl-menu-note {
+  margin: 4px 4px 2px;
+  padding: 8px 8px 2px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.62);
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: normal;
 }
 
 /* --------------------------------------------------------------------- hints */
