@@ -414,6 +414,12 @@
   font-variant-numeric: tabular-nums;
   color: rgba(255, 255, 255, 0.78);
 }
+.lp-root .pl-times #pl-time-total.is-growing::after {
+  content: "+";
+  margin-left: 2px;
+  opacity: 0.55;
+  font-size: 0.85em;
+}
 .lp-root .pl-controls {
   display: flex;
   align-items: center;
@@ -569,6 +575,15 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.lp-root .pl-menu-note {
+  margin: 4px 4px 2px;
+  padding: 8px 8px 2px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.62);
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: normal;
 }
 .lp-root .pl-hint {
   margin: 0;

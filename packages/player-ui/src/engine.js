@@ -8,6 +8,7 @@ import Hls from '../vendor/hls.min.cjs';
 import { waitingLabel, WAIT_MS } from './waiting.js';
 import { sanitizeMarkers } from './markers.js';
 import { createSeekGuard } from './seekguard.js';
+import { resolveTotal } from './clock.js';
 
 const RETRY_MS = 2000;
 const MAX_RETRIES = 60;
@@ -153,32 +154,45 @@ export function createEngine(ctx) {
     return pos;
   }
 
+  /* Resume is a position, and a fraction only when the total is final: the sum
+     of a playlist that is still being written would make the middle of a
+     download look like the end of the episode (`RESUME_END`) and throw the saved
+     position away. */
   function savePosition() {
-    if (opts.storage === false || !state.duration) {
-      const t = Number(video.currentTime) || 0;
-      if (opts.storage !== false && t > 0) store('set', posKey(), Math.round(t));
-      return;
-    }
+    if (opts.storage === false) return;
     const t = Number(video.currentTime) || 0;
     if (!Number.isFinite(t) || t <= 0) return;
-    if (t >= state.duration * RESUME_END) {
+    const total = clockTotal();
+    if (total.seconds > 0 && !total.live && t >= total.seconds * RESUME_END) {
       store('remove', posKey());
       store('remove', pctKey());
       return;
     }
     store('set', posKey(), Math.round(t));
-    store('set', pctKey(), (t / state.duration).toFixed(4));
+    if (total.seconds > 0 && !total.live) store('set', pctKey(), (t / total.seconds).toFixed(4));
+    else store('remove', pctKey());
   }
 
   /* ----------------------------------------------------------------- report */
 
+  /* The total this engine works with, resolved the same way the bar resolves
+     it: the probe's duration, a finite `video.duration`, or the produced sum of
+     a playlist that is still being written (`clock.js`). `state.duration` stays
+     the probe's own answer — monotonic, never the growing number. */
+  function clockTotal() {
+    return resolveTotal(video, state.duration, 0);
+  }
+
   function reportSnapshot() {
     if (typeof opts.onReport !== 'function') return;
     const position = Number(video.currentTime) || 0;
-    const duration = state.duration > 0 ? state.duration : (Number(video.duration) || 0);
-    if (!(duration > 0)) return;
+    const total = clockTotal();
+    // A growing playlist has no honest length yet, and a report is a fraction
+    // somebody will act on ("watched"): the producer total would mark a half
+    // downloaded episode as finished. No total, no report.
+    if (!(total.seconds > 0) || total.live) return;
     try {
-      opts.onReport({ position, duration });
+      opts.onReport({ position, duration: total.seconds });
     } catch (e) { /* a broken consumer must not stop the film */ }
   }
 
@@ -386,8 +400,10 @@ export function createEngine(ctx) {
   }
 
   function seekTo(seconds) {
-    const duration = state.duration > 0 ? state.duration : Number(video.duration) || 0;
-    const limit = duration > 0 ? duration : Number.MAX_SAFE_INTEGER;
+    const total = clockTotal();
+    // A growing playlist is not a limit: a seek past the produced prefix is a
+    // place the guard waits for, not a request to clamp to what exists.
+    const limit = total.seconds > 0 && !total.live ? total.seconds : Number.MAX_SAFE_INTEGER;
     const next = Math.min(limit, Math.max(0, Number(seconds) || 0));
     // The playlist may still be growing: remember where the user wants to be,
     // so the periodic tick can insist on it while hls.js clamps to the
@@ -400,9 +416,9 @@ export function createEngine(ctx) {
 
   function seekBy(delta, side) {
     const from = Number(video.currentTime) || 0;
-    const duration = state.duration > 0 ? state.duration : Number(video.duration) || 0;
-    const next = Math.min(duration > 0 ? duration : Number.MAX_SAFE_INTEGER,
-      Math.max(0, from + delta));
+    const total = clockTotal();
+    const limit = total.seconds > 0 && !total.live ? total.seconds : Number.MAX_SAFE_INTEGER;
+    const next = Math.min(limit, Math.max(0, from + delta));
     seekTo(next);
     const sign = delta < 0 ? '-' : '+';
     ctx.ui.toast(sign + Math.abs(delta) + 's', side || (delta < 0 ? 'left' : 'right'));

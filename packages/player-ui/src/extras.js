@@ -17,6 +17,7 @@
  */
 
 import { sanitizeMarkers, spanHas, chapterAt, chapterIndexAt } from './markers.js';
+import { resolveTotal } from './clock.js';
 
 /* The sessions drawer, ported from web/seek-extras.js (7e19e35). The exit
    number is the CSS one: the node is only removed when the animation is over. */
@@ -65,8 +66,10 @@ export function createExtras(ctx) {
 
   function duration() {
     if (state.markers && state.markers.duration > 0) return state.markers.duration;
-    const live = Number(video && video.duration);
-    return Number.isFinite(live) && live > 0 ? live : 0;
+    // A growing playlist reports `duration === Infinity` through hls.js: the
+    // pills and the chapter bar would vanish. `clock.js` answers the produced
+    // sum instead, the same total the time row shows.
+    return resolveTotal(video, 0, 0).seconds;
   }
 
   function at() {

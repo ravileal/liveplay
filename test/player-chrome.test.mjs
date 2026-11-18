@@ -640,3 +640,162 @@ test('opening the caption menu puts the focus on the track in use', async () => 
     env.player.destroy();
   }
 });
+
+
+/* ------------------------------------------------ the clock of the bar (T65)
+   An EVENT playlist without `#EXT-X-ENDLIST` — every episode still being
+   downloaded/remuxed — reaches the page as `duration === Infinity`. The bar used
+   to treat that as "no total": `--:--` on the right, 0 % on the track, and the
+   viewer saw only the elapsed time. These tests pin the three cases the spec
+   names: a `duration` that starts unknown, a `durationchange`, and a position
+   that survives both. */
+
+/* What hls.js leaves on the element for a growing playlist: no finite duration,
+   and the produced segments as the seekable range. */
+function growingPlaylist(video, produced) {
+  video.duration = Infinity;
+  video.seekable = { length: 1, start: () => 0, end: () => produced };
+}
+
+const bar = (env) => ({
+  now: env.$('#pl-time-now').textContent,
+  total: env.$('#pl-time-total').textContent,
+  growing: env.$('#pl-time-total').classList.contains('is-growing'),
+  played: env.$('#pl-seek-played').style.width,
+  valuetext: env.$('#pl-seek').getAttribute('aria-valuetext'),
+});
+
+test('a growing playlist shows the total and the position, not only the elapsed time', async () => {
+  const env = setup({ routes: [['/markers/', 503]] });
+  try {
+    await settle();
+    growingPlaylist(env.video, 600);
+    env.video.currentTime = 100;
+    env.video.dispatchEvent({ type: 'durationchange', target: env.video });
+
+    const shown = bar(env);
+    assert.equal(shown.now, '1:40', 'the position');
+    assert.equal(shown.total, '10:00', 'the sum of the produced segments, never --:--');
+    assert.equal(shown.growing, true, 'and it says it is still growing');
+    assert.equal(shown.played, '16.67%', 'the bar covers the produced timeline');
+    assert.match(shown.valuetext, /em andamento/);
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('new segments grow the total and leave the position where it is', async () => {
+  const env = setup({ routes: [['/markers/', 503]] });
+  try {
+    await settle();
+    growingPlaylist(env.video, 600);
+    env.video.currentTime = 100;
+    env.video.dispatchEvent({ type: 'durationchange', target: env.video });
+    assert.equal(bar(env).total, '10:00');
+
+    // The download advanced: 150 s more of the episode exist.
+    growingPlaylist(env.video, 750);
+    env.video.dispatchEvent({ type: 'durationchange', target: env.video });
+    const shown = bar(env);
+    assert.equal(shown.total, '12:30', 'the total followed production');
+    assert.equal(shown.now, '1:40', 'the playhead did not move');
+    assert.equal(shown.played, '13.33%', 'and the fraction was recomputed, not reset');
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('a durationchange never zeroes or stalls the position', async () => {
+  const env = setup({ routes: [['/markers/', 503]] });
+  try {
+    await settle();
+    growingPlaylist(env.video, 600);
+    env.video.currentTime = 100;
+    env.video.dispatchEvent({ type: 'durationchange', target: env.video });
+
+    // The three shapes a `duration` takes while a playlist is written: unknown,
+    // infinite, then a number. None of them may touch the playhead.
+    const shapes = [NaN, Infinity, 900];
+    for (const shape of shapes) {
+      env.video.duration = shape;
+      env.video.dispatchEvent({ type: 'durationchange', target: env.video });
+      assert.equal(env.video.currentTime, 100, 'the media position is untouched');
+      assert.equal(bar(env).now, '1:40', 'and the bar still shows it (duration ' + shape + ')');
+    }
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('the total never moves backwards under the playhead', async () => {
+  const env = setup({ routes: [['/markers/', 503]] });
+  try {
+    await settle();
+    growingPlaylist(env.video, 900);
+    env.video.currentTime = 300;
+    env.video.dispatchEvent({ type: 'durationchange', target: env.video });
+    assert.equal(bar(env).total, '15:00');
+
+    // A playlist reload that reports less (a range dropped, a torn manifest)
+    // must not shrink the bar: the playhead would jump to the far right.
+    growingPlaylist(env.video, 600);
+    env.video.dispatchEvent({ type: 'durationchange', target: env.video });
+    assert.equal(bar(env).total, '15:00', 'the floor holds');
+    assert.equal(bar(env).now, '5:00');
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('the probe duration wins and drops the growing marker', async () => {
+  const env = setup({ routes: [['/markers/', { duration: 1422 }]] });
+  try {
+    await settle();
+    growingPlaylist(env.video, 600);
+    env.video.currentTime = 300;
+    env.video.dispatchEvent({ type: 'durationchange', target: env.video });
+
+    const shown = bar(env);
+    assert.equal(shown.total, '23:42', 'the length of the file, not of the prefix');
+    assert.equal(shown.now, '5:00');
+    assert.equal(shown.growing, false, 'a known length is not marked as growing');
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('a seek keeps its position through the next durationchange', async () => {
+  const env = setup({ routes: [['/markers/', 503]] });
+  try {
+    await settle();
+    growingPlaylist(env.video, 600);
+    env.video.dispatchEvent({ type: 'durationchange', target: env.video });
+
+    env.video.currentTime = 240;
+    env.video.dispatchEvent({ type: 'seeking', target: env.video });
+    assert.equal(bar(env).now, '4:00', 'the bar followed the seek at once');
+
+    growingPlaylist(env.video, 900);
+    env.video.dispatchEvent({ type: 'durationchange', target: env.video });
+    assert.equal(bar(env).now, '4:00', 'still the place the viewer chose');
+    assert.equal(bar(env).played, '26.67%', 'within the new total');
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('the clock resolver: probe, then a finite duration, then the produced sum', async () => {
+  const { resolveTotal } = await import('../packages/player-ui/src/clock.js');
+  const video = (duration, produced) => ({
+    duration,
+    seekable: { length: produced ? 1 : 0, start: () => 0, end: () => produced || 0 },
+  });
+
+  assert.deepEqual(resolveTotal(video(Infinity, 600), 0, 0), { seconds: 600, live: true });
+  assert.deepEqual(resolveTotal(video(Infinity, 600), 1422, 0), { seconds: 1422, live: false });
+  assert.deepEqual(resolveTotal(video(600, 0), 0, 0), { seconds: 600, live: false });
+  // A probe of a file that was still arriving knows less than what exists.
+  assert.deepEqual(resolveTotal(video(Infinity, 900), 300, 0), { seconds: 900, live: true });
+  // Nothing known: the bar keeps its placeholder.
+  assert.deepEqual(resolveTotal(video(NaN, 0), 0, 0), { seconds: 0, live: false });
+});

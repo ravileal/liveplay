@@ -32,6 +32,7 @@ const BASE = 'http://host:8498';
 const TOKEN = 's3cret';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /* Bounding box of an SVG path's drawn points. The paths in the template only
    use M/L and their relative forms, which is all this needs — the point is to
@@ -593,21 +594,174 @@ test('a file with no pt-BR track asks for the translation automatically and sele
   }
 });
 
-test('a finished download with no pt-BR rendition does not ask for a translation', async () => {
-  const fetchImpl = makeFetch([
-    ['/subtitles.vtt', 'WEBVTT\n\n00:00:00.000 --> 00:00:05.000\nOriginal\n'],
-    ['/subtitles', { tracks: [{ id: '0', label: 'Inglês', lang: 'eng', title: 'English' }] }],
-    ['/markers/', { duration: 600 }],
-    ['/api/torrents', { torrents: [{ hash: TORRENT.hash, name: 'Show', percentDone: 1, files: [] }] }],
-  ]);
-  const env = setup({ fetch: fetchImpl });
+/* The rule the viewer asked for (T65): translate if and only if the file has no
+   Portuguese track — during the download **and** after it. These four tests are
+   the cases the spec names: a finished download, a "not yet" answer that only
+   becomes answerable at completion, a translator that is down, and a caption
+   document that arrives empty. */
+
+const VTT_PT = 'WEBVTT\n\n00:00:00.000 --> 00:00:05.000\nOlá\n';
+const VTT_EN = 'WEBVTT\n\n00:00:00.000 --> 00:00:05.000\nHello\n';
+
+function jsonAnswer(payload) {
+  return Promise.resolve({
+    ok: true, status: 200,
+    json: () => Promise.resolve(payload),
+    text: () => Promise.resolve(JSON.stringify(payload)),
+  });
+}
+
+function errorAnswer(status, payload) {
+  return Promise.resolve({
+    ok: false, status,
+    json: () => Promise.resolve(payload),
+    text: () => Promise.resolve(JSON.stringify(payload || {})),
+  });
+}
+
+/* A server that only publishes the pt-BR rendition after `POST …/translate`,
+   like the engine does: the list before the POST carries the original only. */
+function translationServer(options = {}) {
+  const calls = [];
+  const startedAt = Date.now();
+  const state = { translated: false, docAsks: 0, posts: 0 };
+  const impl = (url, init) => {
+    const full = String(url);
+    calls.push({ url: full, init: init || {} });
+    const path = full.replace(/^https?:\/\/[^/]+/, '');
+    if (path.indexOf('/translate') >= 0) {
+      state.posts++;
+      if (options.refuse) return errorAnswer(409, { error: options.refuse });
+      // A file whose head is not readable yet answers "no text track": true for
+      // the bytes that exist, wrong for the episode.
+      if (options.refuseFirst && state.posts === 1) return errorAnswer(409, { error: options.refuseFirst });
+      if (options.notYetTimes && state.posts <= options.notYetTimes) return errorAnswer(503, { error: 'subtitle not ready' });
+      state.translated = true;
+      return jsonAnswer({ enabled: true, playlist: 'index_vtt_pt.m3u8' });
+    }
+    if (path.indexOf('/subtitles.vtt') >= 0) {
+      state.docAsks++;
+      if (path.indexOf('id=1') >= 0) return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(VTT_PT), json: () => Promise.reject(new Error('not json')) });
+      const empty = options.emptyDocs === undefined ? 0 : options.emptyDocs;
+      const body = state.docAsks <= empty ? '' : VTT_EN;
+      return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(body), json: () => Promise.reject(new Error('not json')) });
+    }
+    if (path.indexOf('/subtitles') >= 0) {
+      const tracks = [{ id: '0', label: 'Inglês', lang: 'eng', title: 'English' }];
+      if (state.translated) tracks.push({ id: '1', label: 'Português (auto)', lang: 'pt-BR', translated: true });
+      return jsonAnswer({ tracks });
+    }
+    if (path.indexOf('/markers/') >= 0) return jsonAnswer({ duration: 600 });
+    if (path.indexOf('/api/torrents') >= 0) {
+      // The download the engine polls every 2 s. It is keyed on time, not on a
+      // call count: the page asks this route once for the title before the
+      // engine's first poll, and a counter would make the fixture depend on
+      // that order.
+      const after = options.progressAtMs === undefined ? 0 : options.progressAtMs;
+      const late = Date.now() - startedAt >= after;
+      const value = late ? (options.progressDone === undefined ? 1 : options.progressDone)
+        : (options.progressBefore === undefined ? 0 : options.progressBefore);
+      return jsonAnswer({ torrents: [{ hash: TORRENT.hash, name: 'Show', percentDone: value, files: [] }] });
+    }
+    return errorAnswer(404, { error: 'not found' });
+  };
+  impl.calls = calls;
+  impl.state = state;
+  return impl;
+}
+
+test('a finished download with no pt-BR track still asks for the translation', async () => {
+  const impl = translationServer();
+  const env = setup({ fetch: impl });
   try {
     await settle();
     await settle();
-    const urls = fetchImpl.calls.map((c) => c.url);
-    assert.equal(urls.some((u) => u.indexOf('/translate') >= 0), false,
-      'download over and nothing left to translate: ' + urls.join(' '));
-    assert.equal(env.wrap.querySelector('#subs-select').value, '0');
+    await settle();
+    const posts = impl.calls.filter((c) => c.url.indexOf('/translate') >= 0);
+    assert.equal(posts.length, 1, 'the download is over and the file has no pt-BR track: ' + impl.calls.map((c) => c.url).join(' '));
+    assert.equal(posts[0].init.method, 'POST');
+    assert.equal(env.wrap.querySelector('#subs-select').value, '1',
+      'the rendition the POST published is applied');
+    const video = env.wrap.querySelector('video');
+    video.currentTime = 1;
+    video.dispatchEvent({ type: 'timeupdate' });
+    assert.equal(env.wrap.querySelector('.pl-captions').textContent, 'Olá');
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('a file that finishes after a "not yet" answer asks again at completion', async () => {
+  // While the file was arriving the probe could not read a text track at all
+  // (409 no_text_track, final for the old code). The download then reached
+  // 100 % — the moment that code had already closed the window, which is why the
+  // episode stayed without captions. No list retry is pending here, so the
+  // second request can only come from the completion.
+  const impl = translationServer({ progressAtMs: 1200, progressBefore: 0.4, refuseFirst: 'no_text_track' });
+  const env = setup({ fetch: impl });
+  try {
+    await settle();
+    await settle();
+    assert.equal(env.wrap.querySelector('#subs-select').value, '0', 'nothing published yet: the original stays');
+    assert.equal(impl.state.posts, 1, 'one ask while the file was still arriving');
+    // The engine polls the torrent every 2 s; the poll after 1.2 s reports 100 %.
+    await sleep(2600);
+    await settle();
+    await settle();
+    assert.equal(impl.state.posts, 2, 'the completion re-opened the window');
+    assert.equal(env.wrap.querySelector('#subs-select').value, '1', 'and the rendition is applied');
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('the translator is down: the menu says so and the original track stays', async () => {
+  const impl = translationServer({ refuse: 'translator_unavailable' });
+  const env = setup({ fetch: impl });
+  try {
+    await settle();
+    await settle();
+    await settle();
+    const posts = impl.calls.filter((c) => c.url.indexOf('/translate') >= 0);
+    assert.equal(posts.length, 1, 'one request, never a loop: ' + impl.calls.map((c) => c.url).join(' '));
+    assert.equal(env.wrap.querySelector('#subs-select').value, '0', 'the original track is the one in use');
+    const note = env.wrap.querySelector('#subs-menu .pl-menu-note');
+    assert.ok(note, 'the menu carries the reason');
+    assert.match(note.textContent, /Tradução automática indisponível/);
+    assert.match(note.textContent, /legenda original/);
+    assert.equal(note.classList.contains('pl-menu-item'), false, 'a note is not a choice');
+    // The row is not left spinning: the 409 is an answer, not a pending state.
+    const rows = env.wrap.querySelectorAll('#subs-menu .pl-menu-item');
+    assert.equal(rows.some((row) => row.classList.contains('is-pending')), false);
+    const hint = env.wrap.querySelector('#player-hint');
+    assert.equal(hint.hidden, false, 'and the player says it on screen too');
+    assert.match(hint.textContent, /indisponível/);
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('an empty subtitle document is never confirmed: the next answer paints', async () => {
+  // No translatable rendition (409 no_text_track): the file's own track is the
+  // one in use, and its document answers 200 with an empty body twice — what a
+  // segmenter that has not written the file yet looks like.
+  const impl = translationServer({ refuse: 'no_text_track', emptyDocs: 2 });
+  const env = setup({ fetch: impl });
+  try {
+    await settle();
+    await settle();
+    const video = env.wrap.querySelector('video');
+    video.currentTime = 1;
+    video.dispatchEvent({ type: 'timeupdate' });
+    // The server answered 200 with an empty body twice: the track stays pending
+    // and the caption layer stays empty — an empty document is not a subtitle.
+    assert.equal(env.wrap.querySelector('.pl-captions').textContent, '');
+    const row = () => env.wrap.querySelectorAll('#subs-menu .pl-menu-item')[1];
+    assert.equal(row().classList.contains('is-pending'), true, 'still waiting, not confirmed');
+    await sleep(1400);
+    await settle();
+    assert.equal(row().classList.contains('is-pending'), false, 'the document with cues confirmed it');
+    assert.equal(env.wrap.querySelector('.pl-captions').textContent, 'Hello');
   } finally {
     env.player.destroy();
   }
