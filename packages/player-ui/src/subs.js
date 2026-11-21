@@ -6,9 +6,18 @@
  * letterboxed inside a full-height stage, so the text lands on the screen edge
  * behind the chrome and the viewer sees nothing even though `activeCues` is
  * correct. We parse the WebVTT ourselves and paint from `video.currentTime`.
+ *
+ * The translated rendition is published in the menu long before its document
+ * exists (one strict whole-file translation pass, measured in minutes). The
+ * layer therefore never waits with an empty screen: the original document is
+ * read at once and stands in, with a discreet line saying so, and the
+ * fragments of the translated rendition — which the engine writes one by one,
+ * well before the document — are preferred whenever they already cover the
+ * playhead. When the document lands the swap happens where the video is.
  */
 
 import { parseVtt, cueAt } from './vtt.js';
+import { parseSubtitlePlaylist, segmentsFor, mergeCues } from './subplaylist.js';
 
 const SUBS_TICK_MS = 250;
 /* A subtitle document is written on demand by the segmenter (and translated on
@@ -21,6 +30,12 @@ const DOC_RETRY_MAX_MS = 4000;
    the picture — stops being retried after this many tries: a row stuck in
    "pendente" forever is a lie, and the viewer has to be told. */
 const DOC_RETRY_TRIES = 12;
+/* The translated document is a different animal: one strict pass over the whole
+   file, minutes long, while the original is already on screen. Giving up on it
+   at the count above would leave the viewer on English forever (measured: ten
+   minutes). So it gets the budget the pass needs, and a longer cap. */
+const DOC_RETRY_TRIES_TRANSLATED = 120;
+const DOC_RETRY_MAX_TRANSLATED_MS = 8000;
 /* The track list is empty while the probe has not read the head of the file:
    ask again while the download is still running, then let it go. */
 const LIST_RETRY_MS = 2500;
@@ -29,8 +44,25 @@ const LIST_RETRY_MAX = 40;
    completion, list retries). A server that keeps answering "not yet" gets a few
    chances and then the original track stays. */
 const ASK_MAX = 6;
+/* The original standing in for a translation that is not ready: its own
+   document can also be a moment late (the segmenter writes it on demand), so it
+   is retried a few times on a short backoff. */
+const FALLBACK_RETRY_MS = 700;
+const FALLBACK_RETRY_MAX_MS = 4000;
+const FALLBACK_RETRY_TRIES = 10;
+/* Translated fragments read per request, and how long a read is held off after
+   one lands: the window covers ~16 s of video, so a fresh read every few
+   seconds keeps the picture ahead of the playhead without hammering the host. */
+const SEGMENT_WINDOW = 4;
+const SEGMENT_READ_MS = 1500;
+const SEGMENT_HEADROOM = 6;
+/* Bounded like every other wait here: if the segmented rendition never covers
+   the playhead (a host that does not serve it, a file whose fragments are not
+   written), the player stops asking and the original stays. */
+const SEGMENT_TRIES_MAX = 40;
 const NOTICE_UNAVAILABLE = 'Tradução automática indisponível — usando a legenda original';
 const NOTICE_NO_DOCUMENT = 'Legenda ainda não disponível — tente outra faixa';
+const NOTICE_TRANSLATING = 'Traduzindo… mostrando a legenda original';
 const CAPTION_FONT = 'clamp(17px, 2.4vh, 34px)';
 const CAPTION_FONT_BIG = 'clamp(24px, 3.4vh, 52px)';
 const CAPTION_SHADOW = '0 0 3px #000, 0 0 7px rgba(0, 0, 0, 0.85), ' +
@@ -79,7 +111,25 @@ export function createSubs(ctx) {
     aborted: false,
     timer: null,
     layer: null,
+    note: null,
     painted: null,
+    // The original document standing in while the chosen translated document is
+    // being written: `{ id, cues }`, with its own read/retry state.
+    fallback: null,
+    fbTarget: '',
+    fbPending: '',
+    fbTimer: null,
+    fbTries: 0,
+    fbDelay: 0,
+    // Translated cues read from the rendition's own fragments, for the stretch
+    // of the file they cover: `{ cues, from, until }`. A bridge to the document.
+    seg: null,
+    segBusy: false,
+    segAt: 0,
+    segTries: 0,
+    // '' | NOTICE_TRANSLATING — what the caption layer is standing in for. The
+    // durable notice below always wins over it.
+    noticeLive: '',
     // 'off' | 'on': whether the pt-BR rendition is the one in use. There is no
     // host option any more; the file's own tracks (and the download) decide.
     translation: 'off',
@@ -211,18 +261,36 @@ export function createSubs(ctx) {
     if (ctx.ui && typeof ctx.ui.setHint === 'function') ctx.ui.setHint(message);
   }
 
+  /* The transient line of a translation that is not ready yet ("traduzindo…
+     mostrando o original"). It lives on its own element above the caption
+     rather than on the player's hint: the engine writes that hint on every
+     manifest and fragment event, and a status line that disappears on the next
+     fragment is not a notice. The menu shows it too, after the durable one. */
+  function setLiveNotice(text) {
+    const message = String(text || '');
+    if (state.noticeLive === message) return;
+    state.noticeLive = message;
+    paintNotice();
+    paintNote();
+  }
+
+  function noteText() {
+    return state.notice || state.noticeLive || '';
+  }
+
   function paintNotice() {
     const menu = nodes.subsMenu;
     if (!menu) return;
     const older = menu.querySelector('.pl-menu-note');
     if (older && older.parentNode) older.parentNode.removeChild(older);
-    if (!state.notice || !state.tracks.length) return;
+    const text = noteText();
+    if (!text || !state.tracks.length) return;
     // Not a `.pl-menu-item` on purpose: it is not a choice, so the focus walk,
     // the selection mark and the "pendente" dots must never land on it.
     const note = ctx.doc.createElement('li');
     note.className = 'pl-menu-note';
     note.setAttribute('role', 'note');
-    note.textContent = state.notice;
+    note.textContent = text;
     menu.appendChild(note);
   }
 
@@ -502,6 +570,8 @@ export function createSubs(ctx) {
     const value = id == null ? '' : String(id);
     if (!value) {
       cancelDoc();
+      stopStandby();
+      setLiveNotice('');
       state.choice = '';
       state.choiceKey = null;
       state.doc = null;
@@ -514,6 +584,12 @@ export function createSubs(ctx) {
     }
     const track = byId(value);
     if (!track) return;
+    // A track that is not the translation has nothing to stand in for: the
+    // original document is the document.
+    if (!track.translated && state.fbTarget) {
+      stopStandby();
+      setLiveNotice('');
+    }
     const same = String(state.choice) === value;
     // Selecting the row that is already confirmed is a no-op; selecting the
     // one that is still loading must not fire a second request.
@@ -555,6 +631,10 @@ export function createSubs(ctx) {
     state.pending = value;
     ctx.ui.markSelection();
     const init = ctrl ? { signal: ctrl.signal } : undefined;
+    // A translated document is a whole-file pass; the original document and the
+    // already translated fragments start now, so the caption layer is never
+    // left empty while it is written.
+    if (isTranslatedId(value)) startStandby(gen);
     api.text(docPath(value), init).then((body) => {
       if (gen !== state.gen || String(state.choice) !== value) return;
       if (state.ctrl !== ctrl) return;          // a newer switch took over
@@ -578,11 +658,22 @@ export function createSubs(ctx) {
     });
   }
 
+  /* How long the chosen document is waited for. A translated one is a single
+     strict pass over the whole file — minutes, not seconds — and while it runs
+     the original is already on screen, so there is nothing to give up on. */
+  function docRetryBudget() {
+    return isTranslatedId(state.choice) ? DOC_RETRY_TRIES_TRANSLATED : DOC_RETRY_TRIES;
+  }
+
+  function docRetryCap() {
+    return isTranslatedId(state.choice) ? DOC_RETRY_MAX_TRANSLATED_MS : DOC_RETRY_MAX_MS;
+  }
+
   function scheduleDocRetry(gen, value) {
     if (state.retryTimer) return;
-    if (state.docTries >= DOC_RETRY_TRIES) { giveUpDocument(value); return; }
+    if (state.docTries >= docRetryBudget()) { giveUpDocument(value); return; }
     const delay = state.retryDelay || DOC_RETRY_MS;
-    state.retryDelay = Math.min(DOC_RETRY_MAX_MS, Math.round(delay * 1.6));
+    state.retryDelay = Math.min(docRetryCap(), Math.round(delay * 1.6));
     state.docTries++;
     state.retryTimer = setTimeout(() => {
       state.retryTimer = null;
@@ -594,16 +685,20 @@ export function createSubs(ctx) {
 
   /* The document never came, or kept coming empty. The row stops being
      "pendente" — a spinner that never ends is worse than the truth — and the
-     viewer is told, while the track stays unconfirmed (no cues, no check). The
-     counter goes back to zero so a deliberate re-selection gets a fresh window;
-     nothing retries on its own after this. */
+     viewer is told what is actually on screen: the original, when it could be
+     read, or nothing at all. The counter goes back to zero so a deliberate
+     re-selection gets a fresh window; nothing retries on its own after this. */
   function giveUpDocument(value) {
     state.pending = '';
     state.ctrl = null;
     state.retryDelay = 0;
     state.docTries = 0;
     if (state.retryTimer) { clearTimeout(state.retryTimer); state.retryTimer = null; }
-    if (String(state.choice) === String(value)) setNotice(NOTICE_NO_DOCUMENT);
+    if (String(state.choice) === String(value)) {
+      // Fragments of the translation on screen: there is nothing to apologise
+      // for, the viewer is already reading Portuguese.
+      setNotice(state.seg ? '' : (state.fallback ? NOTICE_UNAVAILABLE : NOTICE_NO_DOCUMENT));
+    }
     ctx.ui.markSelection();
   }
 
@@ -614,6 +709,10 @@ export function createSubs(ctx) {
     state.docTries = 0;
     if (state.retryTimer) { clearTimeout(state.retryTimer); state.retryTimer = null; }
     state.doc = { id: value, cues };
+    // The document is the truth in full: the stand-in and the fragments read
+    // for a stretch of the file step aside.
+    stopStandby();
+    setLiveNotice('');
     if (state.notice === NOTICE_NO_DOCUMENT) setNotice('');
     paint();
     ctx.ui.markSelection();
@@ -635,22 +734,14 @@ export function createSubs(ctx) {
      published that pair, otherwise cycle Off -> first track -> next track. */
   function pair() {
     let translated = null;
-    const originals = [];
     for (let i = 0; i < state.tracks.length; i++) {
       const track = state.tracks[i];
-      if (!track || track.id === undefined) continue;
-      if (track.translated) { if (!translated) translated = track; }
-      else originals.push(track);
+      if (!track || track.id === undefined || !track.translated) continue;
+      translated = track;
+      break;
     }
-    if (!translated || !originals.length) return null;
-    let pick = null;
-    for (let i = 0; i < originals.length; i++) {
-      const label = String(originals[i].title || originals[i].label || '').toLowerCase();
-      if (label.indexOf('forced') >= 0 || label.indexOf('sdh') >= 0) continue;
-      if (String(originals[i].lang || '').toLowerCase().indexOf('en') === 0) { pick = originals[i]; break; }
-      if (!pick) pick = originals[i];
-    }
-    if (!pick) pick = originals[0];
+    const pick = originalOf(state.tracks);
+    if (!translated || !pick) return null;
     return { translated: String(translated.id), original: String(pick.id) };
   }
 
@@ -691,6 +782,154 @@ export function createSubs(ctx) {
 
   function pendingId() {
     return String(state.pending || '');
+  }
+
+  /* ------------------------------------------------- the original standby */
+
+  function isTranslatedId(id) {
+    const track = byId(id);
+    return !!(track && track.translated);
+  }
+
+  /* The original the standby is read from: the same pick `pair()` makes —
+     English first, never a forced or SDH cue track. */
+  function originalOf(tracks) {
+    const list = Array.isArray(tracks) ? tracks : state.tracks;
+    let pick = null;
+    for (let i = 0; i < list.length; i++) {
+      const track = list[i];
+      if (!track || track.id === undefined || track.translated) continue;
+      const label = String(track.title || track.label || '').toLowerCase();
+      if (label.indexOf('forced') >= 0 || label.indexOf('sdh') >= 0) continue;
+      if (String(track.lang || '').toLowerCase().indexOf('en') === 0) return track;
+      if (!pick) pick = track;
+    }
+    return pick;
+  }
+
+  function hlsDir() {
+    return isLocal
+      ? '/hls/local/' + enc(target.ref)
+      : '/hls/' + enc(target.hash) + '/' + target.index;
+  }
+
+  /* The segmented, already translated rendition: every URI in it points at a
+     `*.pt.vtt` fragment the engine writes (and caches) on demand. Reading it is
+     what lets the caption layer show Portuguese minutes before the whole-file
+     document exists. */
+  function segmentPlaylistPath() {
+    return hlsDir() + '/index_vtt_pt.m3u8';
+  }
+
+  function segmentPath(uri) {
+    return hlsDir() + '/' + String(uri || '').replace(/^\/+/, '');
+  }
+
+  /* The document of the chosen translated track is not here yet: start standing
+     in for it — the original document now, the translated fragments that are
+     already on disk at the same time. Idempotent, because the document retries
+     call this again. */
+  function startStandby(gen) {
+    if (!isTranslatedId(state.choice)) { stopStandby(); return; }
+    readSegments();
+    const track = originalOf(state.tracks);
+    if (!track) return;                            // nothing to stand in with
+    const id = String(track.id);
+    if (state.fbTarget === id && (state.fallback || state.fbPending || state.fbTimer)) return;
+    state.fbTarget = id;
+    state.fbTries = 0;
+    state.fbDelay = 0;
+    readFallback(gen, id);
+    // The line appears at once, even on a paused player: the viewer chose a
+    // translation that is being written, and that is the state to show.
+    paint();
+  }
+
+  function readFallback(gen, id) {
+    if (state.fbPending) return;
+    state.fbPending = id;
+    api.text(docPath(id)).then((body) => {
+      if (state.fbPending === id) state.fbPending = '';
+      if (gen !== state.gen || state.fbTarget !== id) return;
+      const cues = parseVtt(body);
+      // An empty document is not a subtitle yet: the original is written on
+      // demand too, so this can answer before it has any cue in it.
+      if (!cues.length) { retryFallback(gen, id); return; }
+      state.fallback = { id, cues };
+      state.pending = '';                          // the row is not "loading" an empty screen
+      ctx.ui.markSelection();
+      paint();
+    }).catch((err) => {
+      if (state.fbPending === id) state.fbPending = '';
+      if (gen !== state.gen || state.fbTarget !== id) return;
+      if (err && (err.name === 'AbortError' || err.aborted)) return;
+      retryFallback(gen, id);
+    });
+  }
+
+  function retryFallback(gen, id) {
+    if (state.fbTimer) return;
+    if (state.fbTries >= FALLBACK_RETRY_TRIES) return;
+    const delay = state.fbDelay || FALLBACK_RETRY_MS;
+    state.fbDelay = Math.min(FALLBACK_RETRY_MAX_MS, Math.round(delay * 1.6));
+    state.fbTries++;
+    state.fbTimer = setTimeout(() => {
+      state.fbTimer = null;
+      if (gen !== state.gen || state.fbTarget !== id) return;
+      readFallback(gen, id);
+    }, delay);
+    if (state.fbTimer && typeof state.fbTimer.unref === 'function') state.fbTimer.unref();
+  }
+
+  /* Back to the chosen document alone: the translation arrived, the viewer
+     picked another track, or the subtitles were turned off. */
+  function stopStandby() {
+    if (state.fbTimer) clearTimeout(state.fbTimer);
+    state.fbTimer = null;
+    state.fbTarget = '';
+    state.fbPending = '';
+    state.fbTries = 0;
+    state.fbDelay = 0;
+    state.fallback = null;
+    state.seg = null;
+    state.segBusy = false;
+    state.segAt = 0;
+    state.segTries = 0;
+  }
+
+  /* The translated fragments that cover the playhead. Cue timecodes inside a
+     fragment are absolute (the segmenter keeps the source timestamps), so they
+     merge into one list as they are — no offset arithmetic, and the parser is
+     the same one the full document uses. */
+  function readSegments() {
+    if (!isTranslatedId(state.choice)) return;
+    if (state.doc && String(state.doc.id) === String(state.choice)) return;
+    if (state.segBusy) return;
+    if (state.segTries >= SEGMENT_TRIES_MAX) return;
+    if (Date.now() - state.segAt < SEGMENT_READ_MS) return;
+    const at = Number(video.currentTime) || 0;
+    // What is already read is enough while it still covers the playhead with
+    // headroom; a seek outside it asks for the fragments around the new spot.
+    if (state.seg && state.seg.until - at > SEGMENT_HEADROOM && at >= state.seg.from - 2) return;
+    state.segAt = Date.now();
+    state.segTries++;
+    state.segBusy = true;
+    api.text(segmentPlaylistPath()).then((body) => {
+      const rows = parseSubtitlePlaylist(body);
+      if (!rows.length) return null;               // the segmenter has not written one yet
+      const window = segmentsFor(rows, at, SEGMENT_WINDOW);
+      return Promise.all(window.map((row) => api.text(segmentPath(row.uri))
+        .then((fragment) => parseVtt(fragment))
+        .catch(() => []))).then((lists) => {
+        const cues = mergeCues(lists);
+        if (!cues.length) return;
+        state.seg = { cues, from: cues[0].start, until: cues[cues.length - 1].end };
+        state.pending = '';
+        ctx.ui.markSelection();
+        paint();
+      });
+    }).catch(() => { /* no segmented rendition on this host: the document path still runs */ })
+      .then(() => { state.segBusy = false; });
   }
 
   /* -------------------------------------------------------- caption layer */
@@ -771,6 +1010,65 @@ export function createSubs(ctx) {
     return layer;
   }
 
+  /* The discreet line that says the text on screen is the original while the
+     translation is written. It is ours, not the player's hint: the engine
+     writes that hint on every manifest and fragment event, and a status line
+     that vanishes on the next fragment is not a notice. It sits one caption
+     line above the caption box, where the eye already is. */
+  function ensureNote() {
+    if (state.note && state.note.parentNode) return state.note;
+    const stage = video.parentNode;
+    if (!stage) return null;
+    const el = ctx.doc.createElement('div');
+    el.className = 'pl-captions-note';
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    const s = el.style;
+    s.position = 'absolute';
+    s.left = '0';
+    s.right = '0';
+    s.maxWidth = '88%';
+    s.margin = '0 auto';
+    s.boxSizing = 'border-box';
+    s.pointerEvents = 'none';
+    s.zIndex = '1';
+    s.transition = 'bottom 180ms ease-out';
+    s.textAlign = 'center';
+    s.color = '#fff';
+    s.fontFamily = 'system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+    s.fontWeight = '500';
+    s.fontSize = 'clamp(12px, 1.6vh, 20px)';
+    s.lineHeight = '1.2';
+    s.textShadow = CAPTION_SHADOW;
+    s.opacity = '0.85';
+    s.display = 'none';
+    // Right after the caption box when it is already there, otherwise where it
+    // would go: over the picture, under the HUD and the menus.
+    const layer = state.layer;
+    if (layer && layer.parentNode === stage) stage.insertBefore(el, layer.nextSibling);
+    else {
+      const hud = stage.querySelector('.pl-top');
+      if (hud && hud.parentNode === stage) stage.insertBefore(el, hud);
+      else stage.appendChild(el);
+    }
+    state.note = el;
+    return el;
+  }
+
+  function paintNote() {
+    if (!state.noticeLive) {
+      if (!state.note) return;
+      state.note.textContent = '';
+      state.note.style.display = 'none';
+      return;
+    }
+    const el = ensureNote();
+    if (!el) return;
+    el.textContent = state.noticeLive;
+    el.style.display = 'block';
+    place();
+  }
+
   /* The foot of the layer is the VISIBLE edge of the bottom bar, not its
      padding box: `offsetHeight` carries a few pixels of breathing room and the
      subtitle ends up floating too high. */
@@ -799,6 +1097,12 @@ export function createSubs(ctx) {
     layer.style.bottom = bottom + 'px';
     layer.style.fontSize = captionFont();
     styleLayer(layer);
+    // The stand-in notice rides one caption line above the text, whatever the
+    // settings did to the caption size or to its position on screen.
+    if (state.note && state.note.parentNode === stage) {
+      const fontPx = parseFloat(layer.style.fontSize) || 24;
+      state.note.style.bottom = Math.round(bottom + fontPx * 1.35) + 'px';
+    }
   }
 
   function clear() {
@@ -822,33 +1126,62 @@ export function createSubs(ctx) {
     } catch (e) { /* no textTracks (direct stream): nothing to hide */ }
   }
 
+  /* What the layer paints, in the order the viewer asked for: the confirmed
+     document of the chosen track, then the translated fragments already read
+     for this stretch, then the original standing in for a document that is
+     still being written. The first source with a cue at the playhead wins, so a
+     gap in the translated fragments is filled by the original instead of
+     leaving the screen empty. */
+  function captionAt(time) {
+    const sources = [state.doc, state.seg, state.fallback];
+    for (let i = 0; i < sources.length; i++) {
+      const entry = sources[i];
+      if (!entry || !entry.cues) continue;
+      const cue = cueAt(entry.cues, time);
+      if (cue) return { text: cue.text, translated: entry !== state.fallback };
+    }
+    return { text: '', translated: false };
+  }
+
+  /* The chosen track is a translation whose document is not here yet: that is
+     the one state the viewer has to be told about. */
+  function translationPending() {
+    const chosen = byId(state.choice);
+    if (!chosen || !chosen.translated) return false;
+    return !(state.doc && String(state.doc.id) === String(state.choice));
+  }
+
   function paint() {
     hideNativeTracks();
-    if (!state.doc || !state.doc.cues) return;
-    const cue = cueAt(state.doc.cues, Number(video.currentTime) || 0);
-    const text = cue ? cue.text : '';
+    const shown = captionAt(Number(video.currentTime) || 0);
     const layer = ensureLayer();
-    if (!layer) return;
-    if (text === state.painted && (layer.style.display === 'block' || !text)) return;
-    state.painted = text;
-    if (!text) {
-      layer.textContent = '';
-      layer.style.display = 'none';
-      return;
+    if (layer && shown.text !== state.painted) {
+      state.painted = shown.text;
+      if (!shown.text) {
+        layer.textContent = '';
+        layer.style.display = 'none';
+      } else {
+        place();
+        layer.textContent = shown.text;
+        layer.style.display = 'block';
+      }
     }
-    place();
-    layer.textContent = text;
-    layer.style.display = 'block';
+    // The notice follows the state, never the cue: a silent stretch still says
+    // "traduzindo…" while the translation is not the thing on screen.
+    setLiveNotice(translationPending() && !shown.translated ? NOTICE_TRANSLATING : '');
+    readSegments();
   }
 
   function destroy() {
     stopClock();
     cancelDoc();
     clearListRetry();
+    stopStandby();
     state.translatePending = null;
     clear();
     state.cache = {};
     state.tracks = [];
+    state.note = null;
     unlistenAll();
   }
 

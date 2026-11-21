@@ -47,6 +47,14 @@ the engine's own predicate) is the main one and nothing is translated over it; w
 the server has not published it yet (while the download is still running). The `translate` option of 0.3.x
 is therefore ignored.
 
+The translated *document* is one strict pass over the whole file (measured: minutes), so the caption layer
+never waits for it with an empty screen. The original track is read at once and stands in, with a small
+`Traduzindo… mostrando a legenda original` line one caption line above the text; the fragments of the
+translated rendition (`*.pt.vtt`, written one by one and usually ready long before the document) are read
+as soon as they cover the playhead, so Portuguese can be on screen while the pass is still running. When
+the document does arrive it takes over at the position the video is in — no seek, no reload — and the line
+goes away. A file that already ships pt-BR is untouched: no notice, no fragment reads, nothing translated.
+
 Optional extras: `title` (raw name; the bar shows it cleaned and keeps the raw one in `title`),
 `storage: false` (no resume), `storagePrefix` (default `liveplay.`; the PoC page passes `tp.` so its
 cards read the same fraction), `fetch` (a fetch implementation, for tests). hls.js is bundled in the
@@ -73,6 +81,7 @@ artifact — the player never fetches a script from a CDN.
 | `/markers/<hash>/<index>`, `/markers/local/<ref>` | duration, chapter bar, intro/credits spans (the pills) |
 | `/api/torrents` | the title and where the file starts inside the torrent |
 | `/api/torrents/<hash>/pieces` | the 200-cell piece map (torrent targets only) |
+| `/hls/<hash>/<index>/index_vtt_pt.m3u8` | the translated fragments read while the pt-BR document is not ready |
 
 A missing answer is never an error: the bar, the pills and the map stay hidden. The probe is retried a
 few times at boot, because the first play of a library file can hit the route while ffprobe is still

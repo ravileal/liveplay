@@ -944,6 +944,238 @@ test('a 503 on the subtitle document is retried until the track arrives', async 
   }
 });
 
+/* T76 — the translated track exists in the menu long before its document does.
+   Measured on the TV: `Português (auto)` selected, `503 subtitle not ready` for
+   the first ten minutes, and no caption at all on screen — the player never
+   fell back to the original it already had. These tests build that server: the
+   original document is one request away, the whole-file translation is not, and
+   the fragments of the translated rendition are already written. */
+
+function textAnswer(body) {
+  return Promise.resolve({
+    ok: true, status: 200,
+    text: () => Promise.resolve(body),
+    json: () => Promise.reject(new Error('not json')),
+  });
+}
+
+const VTT_EN_LONG = 'WEBVTT\n\n00:00:00.000 --> 00:00:05.000\nHello\n\n' +
+  '00:00:10.000 --> 00:00:15.000\nStill English\n';
+const VTT_PT_LONG = 'WEBVTT\n\n00:00:00.000 --> 00:00:05.000\nOlá\n';
+const PT_PLAYLIST = '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:4\n' +
+  '#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:EVENT\n' +
+  '#EXTINF:4.000000,\nvtt00000.pt.vtt\n' +
+  '#EXTINF:4.000000,\nvtt00001.pt.vtt\n' +
+  '#EXTINF:4.000000,\nvtt00002.pt.vtt\n';
+const VTT_SEG_PT = 'WEBVTT\n\n00:00:00.000 --> 00:00:04.000\nOlá do segmento\n';
+
+function fallbackServer(options = {}) {
+  const calls = [];
+  const state = { posts: 0, docAsks: 0, originalAsks: 0, playlistAsks: 0 };
+  const impl = (url, init) => {
+    const full = String(url);
+    calls.push({ url: full, init: init || {} });
+    const path = full.replace(/^https?:\/\/[^/]+/, '');
+    if (path.indexOf('/translate') >= 0) {
+      state.posts++;
+      return jsonAnswer({ enabled: true });
+    }
+    if (path.indexOf('/index_vtt_pt.m3u8') >= 0) {
+      state.playlistAsks++;
+      return options.segments ? textAnswer(PT_PLAYLIST) : errorAnswer(404, { error: 'not found' });
+    }
+    if (/vtt\d+\.pt\.vtt(\?|$)/.test(path)) {
+      return textAnswer(path.indexOf('vtt00000.pt.vtt') > 0 ? VTT_SEG_PT : 'WEBVTT\n');
+    }
+    if (path.indexOf('/subtitles.vtt') >= 0) {
+      if (path.indexOf('id=1') >= 0) {
+        state.docAsks++;
+        if (options.translatedDoc === 'never') return errorAnswer(503, { error: 'subtitle not ready' });
+        const after = options.translatedAfterAsks === undefined ? 0 : options.translatedAfterAsks;
+        if (state.docAsks <= after) return errorAnswer(503, { error: 'subtitle not ready' });
+        return textAnswer(VTT_PT_LONG);
+      }
+      state.originalAsks++;
+      const empty = options.emptyOriginal === undefined ? 0 : options.emptyOriginal;
+      return textAnswer(state.originalAsks <= empty ? '' : VTT_EN_LONG);
+    }
+    if (path.indexOf('/subtitles') >= 0) {
+      const tracks = [{ id: '0', label: 'Inglês', lang: 'eng', title: 'English' }];
+      tracks.push(options.native === true
+        ? { id: '1', label: 'Português (Brazilian)', lang: 'por', title: 'Brazilian_CR' }
+        : { id: '1', label: 'Português (auto)', lang: 'pt-BR', translated: true });
+      return jsonAnswer({ tracks });
+    }
+    if (path.indexOf('/markers/') >= 0) return jsonAnswer({ duration: 600 });
+    if (path.indexOf('/api/torrents') >= 0) return jsonAnswer({ torrents: [] });
+    return errorAnswer(404, { error: 'not found' });
+  };
+  impl.calls = calls;
+  impl.state = state;
+  return impl;
+}
+
+test('a translation that is not ready shows the original, with a discreet notice', async () => {
+  const impl = fallbackServer({ translatedDoc: 'never' });
+  const env = setup({ fetch: impl });
+  try {
+    await settle();
+    await settle();
+    const video = env.wrap.querySelector('video');
+    video.currentTime = 1;
+    video.dispatchEvent({ type: 'timeupdate' });
+    await settle();
+
+    const layer = env.wrap.querySelector('.pl-captions');
+    assert.equal(env.wrap.querySelector('#subs-select').value, '1',
+      'the translated track stays the chosen one while its document is written');
+    assert.equal(layer.textContent, 'Hello', 'the original cue stands in — not an empty screen');
+    assert.equal(layer.style.display, 'block');
+
+    const hint = env.wrap.querySelector('.pl-captions-note');
+    assert.ok(hint, 'the discreet line lives above the caption, on its own element');
+    assert.equal(hint.hidden, false);
+    assert.equal(hint.style.display, 'block');
+    assert.match(hint.textContent, /traduzindo/i);
+    assert.match(hint.textContent, /original/i);
+    const note = env.wrap.querySelector('#subs-menu .pl-menu-note');
+    assert.ok(note, 'the menu carries the same line, durably');
+    assert.match(note.textContent, /traduzindo/i);
+    assert.equal(note.classList.contains('pl-menu-item'), false, 'a note is never a choice');
+
+    // Every sample inside an original cue during the wait shows text: the
+    // layer is never empty while the file has an original track to fall on.
+    const samples = [2.5, 4.2, 10.5, 14.5];
+    for (let i = 0; i < samples.length; i++) {
+      video.currentTime = samples[i];
+      video.dispatchEvent({ type: 'timeupdate' });
+      assert.equal(layer.style.display, 'block', 'a cue is on screen at ' + samples[i] + 's');
+      assert.ok(layer.textContent.length > 0, 'and it has text at ' + samples[i] + 's');
+      assert.match(hint.textContent, /traduzindo/i);
+    }
+
+    // A silent stretch is not a reason to drop the notice: the state is still
+    // "translating, showing the original".
+    video.currentTime = 30;
+    video.dispatchEvent({ type: 'timeupdate' });
+    assert.equal(layer.style.display, 'none', 'no cue at this instant');
+    assert.match(env.wrap.querySelector('.pl-captions-note').textContent, /traduzindo/i);
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('the switch to portuguese happens at the playhead once the document arrives', async () => {
+  // Two 503s, then the document: the pass the engine runs while the viewer is
+  // already watching.
+  const impl = fallbackServer({ translatedAfterAsks: 2 });
+  const env = setup({ fetch: impl });
+  try {
+    await settle();
+    const video = env.wrap.querySelector('video');
+    video.currentTime = 3;
+    video.dispatchEvent({ type: 'timeupdate' });
+    await settle();
+    const layer = env.wrap.querySelector('.pl-captions');
+    assert.equal(layer.textContent, 'Hello', 'the original is on screen before the document');
+
+    // 400 ms + 640 ms of backoff: the third ask is the one that answers.
+    await sleep(1800);
+    video.dispatchEvent({ type: 'timeupdate' });
+    await settle();
+    assert.equal(layer.textContent, 'Olá', 'the translated cue takes over where the video is');
+    assert.equal(video.currentTime, 3, 'no seek, no reload: the position is untouched');
+    const noteEl = env.wrap.querySelector('.pl-captions-note');
+    assert.ok(!noteEl || noteEl.style.display === 'none',
+      'the notice goes away with the translation');
+    assert.equal(env.wrap.querySelector('#subs-menu .pl-menu-note'), null);
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('translated segments already on disk are preferred over the original', async () => {
+  // The measured case: 351 `*.pt.vtt` fragments were translated while the whole
+  // document was not. Reading the fragment under the playhead shows Portuguese
+  // now, instead of waiting for the pass to finish.
+  const impl = fallbackServer({ translatedDoc: 'never', segments: true });
+  const env = setup({ fetch: impl });
+  try {
+    await settle();
+    await settle();
+    const video = env.wrap.querySelector('video');
+    video.currentTime = 3;
+    video.dispatchEvent({ type: 'timeupdate' });
+    await settle();
+    await settle();
+
+    const layer = env.wrap.querySelector('.pl-captions');
+    assert.equal(layer.textContent, 'Olá do segmento',
+      'the fragment of the translated rendition is what the viewer reads');
+    assert.equal(impl.state.playlistAsks >= 1, true, 'the translated playlist was read');
+    const noteEl = env.wrap.querySelector('.pl-captions-note');
+    assert.ok(!noteEl || noteEl.style.display === 'none',
+      'translated cues on screen: nothing to announce');
+    // The whole-file document is still being asked for: the fragments are a
+    // bridge, not the destination.
+    assert.ok(impl.state.docAsks >= 1);
+
+    // Past the fragment read (0–4 s) the original fills the gap instead of an
+    // empty line, and the line comes back to say so.
+    video.currentTime = 4.5;
+    video.dispatchEvent({ type: 'timeupdate' });
+    assert.equal(layer.textContent, 'Hello', 'the gap is filled by the original');
+    assert.match(env.wrap.querySelector('.pl-captions-note').textContent, /original/i);
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('an original document that is also late is retried, never abandoned', async () => {
+  // Both documents are late: the original answers 200 with an empty body twice
+  // (the segmenter has not written it yet). The fallback has to keep asking
+  // instead of announcing that there is no subtitle.
+  const impl = fallbackServer({ translatedDoc: 'never', emptyOriginal: 2 });
+  const env = setup({ fetch: impl });
+  try {
+    await settle();
+    const video = env.wrap.querySelector('video');
+    video.currentTime = 1;
+    video.dispatchEvent({ type: 'timeupdate' });
+    await sleep(2200);
+    video.dispatchEvent({ type: 'timeupdate' });
+    await settle();
+    assert.equal(env.wrap.querySelector('.pl-captions').textContent, 'Hello',
+      'the original arrives on a retry and fills the screen');
+    const hint = env.wrap.querySelector('#player-hint');
+    assert.equal(/ainda não disponível/i.test(hint.textContent), false,
+      'nothing was given up on: ' + hint.textContent);
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('a file whose own pt-BR track is there keeps todays behaviour', async () => {
+  const impl = fallbackServer({ native: true });
+  const env = setup({ fetch: impl });
+  try {
+    await settle();
+    await settle();
+    const video = env.wrap.querySelector('video');
+    video.currentTime = 1;
+    video.dispatchEvent({ type: 'timeupdate' });
+    await settle();
+    assert.equal(env.wrap.querySelector('.pl-captions').textContent, 'Olá');
+    assert.equal(env.wrap.querySelector('.pl-captions-note'), null,
+      'no notice: there is nothing to translate');
+    assert.equal(env.wrap.querySelector('#subs-menu .pl-menu-note'), null);
+    assert.equal(impl.state.playlistAsks, 0, 'the segmented rendition is not read at all');
+    assert.equal(impl.state.posts, 0, 'and nothing is translated');
+  } finally {
+    env.player.destroy();
+  }
+});
+
 /* -------------------------------------------------------------- destroy */
 
 test('destroy removes the DOM, the listeners, and adds nothing else to the document', async () => {

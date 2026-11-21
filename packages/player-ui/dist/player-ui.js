@@ -16775,16 +16775,76 @@ function cueAt(cues, time) {
   return found;
 }
 
+// src/subplaylist.js
+function parseSubtitlePlaylist(source) {
+  const lines = String(source || "").replace(/\r\n?/g, "\n").split("\n");
+  const rows = [];
+  let duration = NaN;
+  let start = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line) continue;
+    if (line.charAt(0) === "#") {
+      const match = /^#EXTINF:\s*([0-9]+(?:\.[0-9]+)?)/i.exec(line);
+      if (match) duration = Number(match[1]);
+      continue;
+    }
+    if (line.charAt(0) === "/" || line.indexOf("..") >= 0 || /^[a-z][a-z0-9+.-]*:/i.test(line)) continue;
+    const seconds = Number.isFinite(duration) ? duration : 0;
+    rows.push({ uri: line, duration: seconds, start });
+    start += seconds;
+    duration = NaN;
+  }
+  return rows;
+}
+function segmentsFor(rows, time, count) {
+  const size = Number(count) > 0 ? Math.floor(Number(count)) : 1;
+  if (!Array.isArray(rows) || !rows.length) return [];
+  const t = Number(time);
+  if (!Number.isFinite(t) || t <= 0) return rows.slice(0, size);
+  let at = 0;
+  for (let i = 0; i < rows.length; i++) if (rows[i].start <= t) at = i;
+  return rows.slice(at, at + size);
+}
+function mergeCues(lists) {
+  const out = [];
+  const seen = {};
+  const groups = Array.isArray(lists) ? lists : [];
+  for (let i = 0; i < groups.length; i++) {
+    const list = Array.isArray(groups[i]) ? groups[i] : [];
+    for (let j = 0; j < list.length; j++) {
+      const cue = list[j];
+      if (!cue) continue;
+      const key = cue.start + "|" + cue.end + "|" + cue.text;
+      if (seen[key]) continue;
+      seen[key] = true;
+      out.push({ start: cue.start, end: cue.end, text: cue.text });
+    }
+  }
+  out.sort((a, b) => a.start - b.start);
+  return out;
+}
+
 // src/subs.js
 var SUBS_TICK_MS = 250;
 var DOC_RETRY_MS = 400;
 var DOC_RETRY_MAX_MS = 4e3;
 var DOC_RETRY_TRIES = 12;
+var DOC_RETRY_TRIES_TRANSLATED = 120;
+var DOC_RETRY_MAX_TRANSLATED_MS = 8e3;
 var LIST_RETRY_MS = 2500;
 var LIST_RETRY_MAX = 40;
 var ASK_MAX = 6;
+var FALLBACK_RETRY_MS = 700;
+var FALLBACK_RETRY_MAX_MS = 4e3;
+var FALLBACK_RETRY_TRIES = 10;
+var SEGMENT_WINDOW = 4;
+var SEGMENT_READ_MS = 1500;
+var SEGMENT_HEADROOM = 6;
+var SEGMENT_TRIES_MAX = 40;
 var NOTICE_UNAVAILABLE = "Tradu\xE7\xE3o autom\xE1tica indispon\xEDvel \u2014 usando a legenda original";
 var NOTICE_NO_DOCUMENT = "Legenda ainda n\xE3o dispon\xEDvel \u2014 tente outra faixa";
+var NOTICE_TRANSLATING = "Traduzindo\u2026 mostrando a legenda original";
 var CAPTION_FONT = "clamp(17px, 2.4vh, 34px)";
 var CAPTION_FONT_BIG = "clamp(24px, 3.4vh, 52px)";
 var CAPTION_SHADOW = "0 0 3px #000, 0 0 7px rgba(0, 0, 0, 0.85), 2px 2px 3px #000, -2px 2px 3px #000, 2px -2px 3px #000, -2px -2px 3px #000";
@@ -16830,7 +16890,25 @@ function createSubs(ctx) {
     aborted: false,
     timer: null,
     layer: null,
+    note: null,
     painted: null,
+    // The original document standing in while the chosen translated document is
+    // being written: `{ id, cues }`, with its own read/retry state.
+    fallback: null,
+    fbTarget: "",
+    fbPending: "",
+    fbTimer: null,
+    fbTries: 0,
+    fbDelay: 0,
+    // Translated cues read from the rendition's own fragments, for the stretch
+    // of the file they cover: `{ cues, from, until }`. A bridge to the document.
+    seg: null,
+    segBusy: false,
+    segAt: 0,
+    segTries: 0,
+    // '' | NOTICE_TRANSLATING — what the caption layer is standing in for. The
+    // durable notice below always wins over it.
+    noticeLive: "",
     // 'off' | 'on': whether the pt-BR rendition is the one in use. There is no
     // host option any more; the file's own tracks (and the download) decide.
     translation: "off",
@@ -16922,16 +17000,27 @@ function createSubs(ctx) {
     paintNotice();
     if (ctx.ui && typeof ctx.ui.setHint === "function") ctx.ui.setHint(message);
   }
+  function setLiveNotice(text) {
+    const message = String(text || "");
+    if (state.noticeLive === message) return;
+    state.noticeLive = message;
+    paintNotice();
+    paintNote();
+  }
+  function noteText() {
+    return state.notice || state.noticeLive || "";
+  }
   function paintNotice() {
     const menu = nodes.subsMenu;
     if (!menu) return;
     const older = menu.querySelector(".pl-menu-note");
     if (older && older.parentNode) older.parentNode.removeChild(older);
-    if (!state.notice || !state.tracks.length) return;
+    const text = noteText();
+    if (!text || !state.tracks.length) return;
     const note = ctx.doc.createElement("li");
     note.className = "pl-menu-note";
     note.setAttribute("role", "note");
-    note.textContent = state.notice;
+    note.textContent = text;
     menu.appendChild(note);
   }
   function renderMenu() {
@@ -17140,6 +17229,8 @@ function createSubs(ctx) {
     const value = id == null ? "" : String(id);
     if (!value) {
       cancelDoc();
+      stopStandby();
+      setLiveNotice("");
       state.choice = "";
       state.choiceKey = null;
       state.doc = null;
@@ -17152,6 +17243,10 @@ function createSubs(ctx) {
     }
     const track = byId(value);
     if (!track) return;
+    if (!track.translated && state.fbTarget) {
+      stopStandby();
+      setLiveNotice("");
+    }
     const same = String(state.choice) === value;
     if (same && state.doc && String(state.doc.id) === value) {
       ctx.ui.markSelection();
@@ -17196,6 +17291,7 @@ function createSubs(ctx) {
     state.pending = value;
     ctx.ui.markSelection();
     const init = ctrl ? { signal: ctrl.signal } : void 0;
+    if (isTranslatedId(value)) startStandby(gen);
     api.text(docPath(value), init).then((body) => {
       if (gen !== state.gen || String(state.choice) !== value) return;
       if (state.ctrl !== ctrl) return;
@@ -17213,14 +17309,20 @@ function createSubs(ctx) {
       scheduleDocRetry(gen, value);
     });
   }
+  function docRetryBudget() {
+    return isTranslatedId(state.choice) ? DOC_RETRY_TRIES_TRANSLATED : DOC_RETRY_TRIES;
+  }
+  function docRetryCap() {
+    return isTranslatedId(state.choice) ? DOC_RETRY_MAX_TRANSLATED_MS : DOC_RETRY_MAX_MS;
+  }
   function scheduleDocRetry(gen, value) {
     if (state.retryTimer) return;
-    if (state.docTries >= DOC_RETRY_TRIES) {
+    if (state.docTries >= docRetryBudget()) {
       giveUpDocument(value);
       return;
     }
     const delay = state.retryDelay || DOC_RETRY_MS;
-    state.retryDelay = Math.min(DOC_RETRY_MAX_MS, Math.round(delay * 1.6));
+    state.retryDelay = Math.min(docRetryCap(), Math.round(delay * 1.6));
     state.docTries++;
     state.retryTimer = setTimeout(() => {
       state.retryTimer = null;
@@ -17238,7 +17340,9 @@ function createSubs(ctx) {
       clearTimeout(state.retryTimer);
       state.retryTimer = null;
     }
-    if (String(state.choice) === String(value)) setNotice(NOTICE_NO_DOCUMENT);
+    if (String(state.choice) === String(value)) {
+      setNotice(state.seg ? "" : state.fallback ? NOTICE_UNAVAILABLE : NOTICE_NO_DOCUMENT);
+    }
     ctx.ui.markSelection();
   }
   function confirm(value, cues) {
@@ -17251,6 +17355,8 @@ function createSubs(ctx) {
       state.retryTimer = null;
     }
     state.doc = { id: value, cues };
+    stopStandby();
+    setLiveNotice("");
     if (state.notice === NOTICE_NO_DOCUMENT) setNotice("");
     paint();
     ctx.ui.markSelection();
@@ -17271,26 +17377,14 @@ function createSubs(ctx) {
   }
   function pair() {
     let translated = null;
-    const originals = [];
     for (let i = 0; i < state.tracks.length; i++) {
       const track = state.tracks[i];
-      if (!track || track.id === void 0) continue;
-      if (track.translated) {
-        if (!translated) translated = track;
-      } else originals.push(track);
+      if (!track || track.id === void 0 || !track.translated) continue;
+      translated = track;
+      break;
     }
-    if (!translated || !originals.length) return null;
-    let pick = null;
-    for (let i = 0; i < originals.length; i++) {
-      const label = String(originals[i].title || originals[i].label || "").toLowerCase();
-      if (label.indexOf("forced") >= 0 || label.indexOf("sdh") >= 0) continue;
-      if (String(originals[i].lang || "").toLowerCase().indexOf("en") === 0) {
-        pick = originals[i];
-        break;
-      }
-      if (!pick) pick = originals[i];
-    }
-    if (!pick) pick = originals[0];
+    const pick = originalOf(state.tracks);
+    if (!translated || !pick) return null;
     return { translated: String(translated.id), original: String(pick.id) };
   }
   function cycle() {
@@ -17323,6 +17417,124 @@ function createSubs(ctx) {
   }
   function pendingId() {
     return String(state.pending || "");
+  }
+  function isTranslatedId(id) {
+    const track = byId(id);
+    return !!(track && track.translated);
+  }
+  function originalOf(tracks) {
+    const list = Array.isArray(tracks) ? tracks : state.tracks;
+    let pick = null;
+    for (let i = 0; i < list.length; i++) {
+      const track = list[i];
+      if (!track || track.id === void 0 || track.translated) continue;
+      const label = String(track.title || track.label || "").toLowerCase();
+      if (label.indexOf("forced") >= 0 || label.indexOf("sdh") >= 0) continue;
+      if (String(track.lang || "").toLowerCase().indexOf("en") === 0) return track;
+      if (!pick) pick = track;
+    }
+    return pick;
+  }
+  function hlsDir() {
+    return isLocal ? "/hls/local/" + enc(target.ref) : "/hls/" + enc(target.hash) + "/" + target.index;
+  }
+  function segmentPlaylistPath() {
+    return hlsDir() + "/index_vtt_pt.m3u8";
+  }
+  function segmentPath(uri) {
+    return hlsDir() + "/" + String(uri || "").replace(/^\/+/, "");
+  }
+  function startStandby(gen) {
+    if (!isTranslatedId(state.choice)) {
+      stopStandby();
+      return;
+    }
+    readSegments();
+    const track = originalOf(state.tracks);
+    if (!track) return;
+    const id = String(track.id);
+    if (state.fbTarget === id && (state.fallback || state.fbPending || state.fbTimer)) return;
+    state.fbTarget = id;
+    state.fbTries = 0;
+    state.fbDelay = 0;
+    readFallback(gen, id);
+    paint();
+  }
+  function readFallback(gen, id) {
+    if (state.fbPending) return;
+    state.fbPending = id;
+    api.text(docPath(id)).then((body) => {
+      if (state.fbPending === id) state.fbPending = "";
+      if (gen !== state.gen || state.fbTarget !== id) return;
+      const cues = parseVtt(body);
+      if (!cues.length) {
+        retryFallback(gen, id);
+        return;
+      }
+      state.fallback = { id, cues };
+      state.pending = "";
+      ctx.ui.markSelection();
+      paint();
+    }).catch((err) => {
+      if (state.fbPending === id) state.fbPending = "";
+      if (gen !== state.gen || state.fbTarget !== id) return;
+      if (err && (err.name === "AbortError" || err.aborted)) return;
+      retryFallback(gen, id);
+    });
+  }
+  function retryFallback(gen, id) {
+    if (state.fbTimer) return;
+    if (state.fbTries >= FALLBACK_RETRY_TRIES) return;
+    const delay = state.fbDelay || FALLBACK_RETRY_MS;
+    state.fbDelay = Math.min(FALLBACK_RETRY_MAX_MS, Math.round(delay * 1.6));
+    state.fbTries++;
+    state.fbTimer = setTimeout(() => {
+      state.fbTimer = null;
+      if (gen !== state.gen || state.fbTarget !== id) return;
+      readFallback(gen, id);
+    }, delay);
+    if (state.fbTimer && typeof state.fbTimer.unref === "function") state.fbTimer.unref();
+  }
+  function stopStandby() {
+    if (state.fbTimer) clearTimeout(state.fbTimer);
+    state.fbTimer = null;
+    state.fbTarget = "";
+    state.fbPending = "";
+    state.fbTries = 0;
+    state.fbDelay = 0;
+    state.fallback = null;
+    state.seg = null;
+    state.segBusy = false;
+    state.segAt = 0;
+    state.segTries = 0;
+  }
+  function readSegments() {
+    if (!isTranslatedId(state.choice)) return;
+    if (state.doc && String(state.doc.id) === String(state.choice)) return;
+    if (state.segBusy) return;
+    if (state.segTries >= SEGMENT_TRIES_MAX) return;
+    if (Date.now() - state.segAt < SEGMENT_READ_MS) return;
+    const at = Number(video.currentTime) || 0;
+    if (state.seg && state.seg.until - at > SEGMENT_HEADROOM && at >= state.seg.from - 2) return;
+    state.segAt = Date.now();
+    state.segTries++;
+    state.segBusy = true;
+    api.text(segmentPlaylistPath()).then((body) => {
+      const rows = parseSubtitlePlaylist(body);
+      if (!rows.length) return null;
+      const window2 = segmentsFor(rows, at, SEGMENT_WINDOW);
+      return Promise.all(window2.map((row) => api.text(segmentPath(row.uri)).then((fragment) => parseVtt(fragment)).catch(() => []))).then((lists) => {
+        const cues = mergeCues(lists);
+        if (!cues.length) return;
+        state.seg = { cues, from: cues[0].start, until: cues[cues.length - 1].end };
+        state.pending = "";
+        ctx.ui.markSelection();
+        paint();
+      });
+    }).catch(() => {
+    }).then(() => {
+      state.segBusy = false;
+    });
   }
   function stageHeight() {
     try {
@@ -17390,6 +17602,56 @@ function createSubs(ctx) {
     styleLayer(layer);
     return layer;
   }
+  function ensureNote() {
+    if (state.note && state.note.parentNode) return state.note;
+    const stage = video.parentNode;
+    if (!stage) return null;
+    const el = ctx.doc.createElement("div");
+    el.className = "pl-captions-note";
+    el.setAttribute("role", "status");
+    el.setAttribute("aria-live", "polite");
+    const s = el.style;
+    s.position = "absolute";
+    s.left = "0";
+    s.right = "0";
+    s.maxWidth = "88%";
+    s.margin = "0 auto";
+    s.boxSizing = "border-box";
+    s.pointerEvents = "none";
+    s.zIndex = "1";
+    s.transition = "bottom 180ms ease-out";
+    s.textAlign = "center";
+    s.color = "#fff";
+    s.fontFamily = 'system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+    s.fontWeight = "500";
+    s.fontSize = "clamp(12px, 1.6vh, 20px)";
+    s.lineHeight = "1.2";
+    s.textShadow = CAPTION_SHADOW;
+    s.opacity = "0.85";
+    s.display = "none";
+    const layer = state.layer;
+    if (layer && layer.parentNode === stage) stage.insertBefore(el, layer.nextSibling);
+    else {
+      const hud = stage.querySelector(".pl-top");
+      if (hud && hud.parentNode === stage) stage.insertBefore(el, hud);
+      else stage.appendChild(el);
+    }
+    state.note = el;
+    return el;
+  }
+  function paintNote() {
+    if (!state.noticeLive) {
+      if (!state.note) return;
+      state.note.textContent = "";
+      state.note.style.display = "none";
+      return;
+    }
+    const el = ensureNote();
+    if (!el) return;
+    el.textContent = state.noticeLive;
+    el.style.display = "block";
+    place();
+  }
   function place() {
     const layer = ensureLayer();
     if (!layer) return;
@@ -17414,6 +17676,10 @@ function createSubs(ctx) {
     layer.style.bottom = bottom + "px";
     layer.style.fontSize = captionFont();
     styleLayer(layer);
+    if (state.note && state.note.parentNode === stage) {
+      const fontPx = parseFloat(layer.style.fontSize) || 24;
+      state.note.style.bottom = Math.round(bottom + fontPx * 1.35) + "px";
+    }
   }
   function clear() {
     const layer = state.layer;
@@ -17431,32 +17697,49 @@ function createSubs(ctx) {
     } catch (e) {
     }
   }
+  function captionAt(time) {
+    const sources = [state.doc, state.seg, state.fallback];
+    for (let i = 0; i < sources.length; i++) {
+      const entry = sources[i];
+      if (!entry || !entry.cues) continue;
+      const cue = cueAt(entry.cues, time);
+      if (cue) return { text: cue.text, translated: entry !== state.fallback };
+    }
+    return { text: "", translated: false };
+  }
+  function translationPending() {
+    const chosen = byId(state.choice);
+    if (!chosen || !chosen.translated) return false;
+    return !(state.doc && String(state.doc.id) === String(state.choice));
+  }
   function paint() {
     hideNativeTracks();
-    if (!state.doc || !state.doc.cues) return;
-    const cue = cueAt(state.doc.cues, Number(video.currentTime) || 0);
-    const text = cue ? cue.text : "";
+    const shown = captionAt(Number(video.currentTime) || 0);
     const layer = ensureLayer();
-    if (!layer) return;
-    if (text === state.painted && (layer.style.display === "block" || !text)) return;
-    state.painted = text;
-    if (!text) {
-      layer.textContent = "";
-      layer.style.display = "none";
-      return;
+    if (layer && shown.text !== state.painted) {
+      state.painted = shown.text;
+      if (!shown.text) {
+        layer.textContent = "";
+        layer.style.display = "none";
+      } else {
+        place();
+        layer.textContent = shown.text;
+        layer.style.display = "block";
+      }
     }
-    place();
-    layer.textContent = text;
-    layer.style.display = "block";
+    setLiveNotice(translationPending() && !shown.translated ? NOTICE_TRANSLATING : "");
+    readSegments();
   }
   function destroy() {
     stopClock();
     cancelDoc();
     clearListRetry();
+    stopStandby();
     state.translatePending = null;
     clear();
     state.cache = {};
     state.tracks = [];
+    state.note = null;
     unlistenAll();
   }
   listen(video, "timeupdate", paint);
@@ -18785,7 +19068,7 @@ function createSettings(ctx) {
 }
 
 // src/index.js
-var VERSION = "0.4.0";
+var VERSION = "0.6.1";
 function normalizeTarget(target) {
   if (!target || typeof target !== "object") {
     throw new TypeError("mount(container, { target }): target is required");
