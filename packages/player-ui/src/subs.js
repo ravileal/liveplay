@@ -18,6 +18,12 @@
 
 import { parseVtt, cueAt } from './vtt.js';
 import { parseSubtitlePlaylist, segmentsFor, mergeCues } from './subplaylist.js';
+import {
+  SEGMENT_READ_MS,
+  segmentCadence,
+  documentRetryOpen,
+  documentRetryRemaining,
+} from './subbudget.js';
 
 const SUBS_TICK_MS = 250;
 /* A subtitle document is written on demand by the segmenter (and translated on
@@ -31,10 +37,10 @@ const DOC_RETRY_MAX_MS = 4000;
    "pendente" forever is a lie, and the viewer has to be told. */
 const DOC_RETRY_TRIES = 12;
 /* The translated document is a different animal: one strict pass over the whole
-   file, minutes long, while the original is already on screen. Giving up on it
-   at the count above would leave the viewer on English forever (measured: ten
-   minutes). So it gets the budget the pass needs, and a longer cap. */
-const DOC_RETRY_TRIES_TRANSLATED = 120;
+   file, minutes long, while the original is already on screen. Measured at
+   22 m 43 s, so it is bounded by a wall-clock deadline (subbudget.js) instead
+   of a try count: a count covered the pass by a slim margin and could run out
+   between two reads while the document was about to land. */
 const DOC_RETRY_MAX_TRANSLATED_MS = 8000;
 /* The track list is empty while the probe has not read the head of the file:
    ask again while the download is still running, then let it go. */
@@ -50,16 +56,12 @@ const ASK_MAX = 6;
 const FALLBACK_RETRY_MS = 700;
 const FALLBACK_RETRY_MAX_MS = 4000;
 const FALLBACK_RETRY_TRIES = 10;
-/* Translated fragments read per request, and how long a read is held off after
-   one lands: the window covers ~16 s of video, so a fresh read every few
-   seconds keeps the picture ahead of the playhead without hammering the host. */
+/* Translated fragments read per request. The read cadence and its ceiling live
+   in subbudget.js: the window covers ~16 s of video, and a fresh read while the
+   playhead is outside it keeps the picture ahead of the viewer without
+   hammering the host. */
 const SEGMENT_WINDOW = 4;
-const SEGMENT_READ_MS = 1500;
 const SEGMENT_HEADROOM = 6;
-/* Bounded like every other wait here: if the segmented rendition never covers
-   the playhead (a host that does not serve it, a file whose fragments are not
-   written), the player stops asking and the original stays. */
-const SEGMENT_TRIES_MAX = 40;
 const NOTICE_UNAVAILABLE = 'Tradução automática indisponível — usando a legenda original';
 const NOTICE_NO_DOCUMENT = 'Legenda ainda não disponível — tente outra faixa';
 const NOTICE_TRANSLATING = 'Traduzindo… mostrando a legenda original';
@@ -126,7 +128,14 @@ export function createSubs(ctx) {
     seg: null,
     segBusy: false,
     segAt: 0,
-    segTries: 0,
+    // Read cadence of the bridge: fast while the fragments keep covering the
+    // playhead, backing off on reads that bring nothing new. There is no read
+    // count any more — only the translated-document deadline closes it.
+    segDelay: SEGMENT_READ_MS,
+    segClosed: false,
+    // When the chosen translated document started being waited for. The retry
+    // budget is a deadline measured from here, not a number of tries.
+    docWaitAt: 0,
     // '' | NOTICE_TRANSLATING — what the caption layer is standing in for. The
     // durable notice below always wins over it.
     noticeLive: '',
@@ -595,7 +604,14 @@ export function createSubs(ctx) {
     // one that is still loading must not fire a second request.
     if (same && state.doc && String(state.doc.id) === value) { ctx.ui.markSelection(); return; }
     if (same && state.pending === value) return;
-    if (!same) state.docTries = 0;
+    if (!same) {
+      // Another track: its document wait, its retry schedule and its fragment
+      // bridge all start from zero.
+      state.docTries = 0;
+      state.docWaitAt = 0;
+      state.retryDelay = 0;
+      resetSegmentBridge();
+    }
     state.choice = value;
     state.choiceKey = trackKey(track);
     try { nodes.subsSelect.value = value; } catch (e) { /* option may be newer */ }
@@ -635,6 +651,9 @@ export function createSubs(ctx) {
     // already translated fragments start now, so the caption layer is never
     // left empty while it is written.
     if (isTranslatedId(value)) startStandby(gen);
+    // The deadline of a translated document runs from its first ask, never
+    // from the latest retry: a retry loop must not extend the wait forever.
+    if (isTranslatedId(value) && !state.docWaitAt) state.docWaitAt = Date.now();
     api.text(docPath(value), init).then((body) => {
       if (gen !== state.gen || String(state.choice) !== value) return;
       if (state.ctrl !== ctrl) return;          // a newer switch took over
@@ -660,40 +679,60 @@ export function createSubs(ctx) {
 
   /* How long the chosen document is waited for. A translated one is a single
      strict pass over the whole file — minutes, not seconds — and while it runs
-     the original is already on screen, so there is nothing to give up on. */
-  function docRetryBudget() {
-    return isTranslatedId(state.choice) ? DOC_RETRY_TRIES_TRANSLATED : DOC_RETRY_TRIES;
-  }
-
+     the original is already on screen. It is therefore bounded by a wall-clock
+     deadline (subbudget.js), never by a try count: the measured 22 m 43 s pass
+     left a count covering it by a slim margin, and a count that ran out between
+     two reads threw away a document that was about to land. The original
+     document keeps the short count: the segmenter writes it in seconds, and a
+     row that never ends is worse than the truth. */
   function docRetryCap() {
     return isTranslatedId(state.choice) ? DOC_RETRY_MAX_TRANSLATED_MS : DOC_RETRY_MAX_MS;
   }
 
   function scheduleDocRetry(gen, value) {
     if (state.retryTimer) return;
-    if (state.docTries >= docRetryBudget()) { giveUpDocument(value); return; }
+    const translated = isTranslatedId(state.choice);
+    if (translated) {
+      if (!state.docWaitAt) state.docWaitAt = Date.now();
+      if (!documentRetryOpen(state.docWaitAt, Date.now())) { giveUpDocument(value); return; }
+    } else if (state.docTries >= DOC_RETRY_TRIES) {
+      giveUpDocument(value);
+      return;
+    }
     const delay = state.retryDelay || DOC_RETRY_MS;
     state.retryDelay = Math.min(docRetryCap(), Math.round(delay * 1.6));
     state.docTries++;
+    // A translated wait never sleeps past its deadline: the timer is clamped to
+    // the remaining time, so the last read lands exactly at the deadline and a
+    // pass that ends just inside the window is still adopted. The next schedule
+    // after that read is the one that gives up.
+    const wait = translated
+      ? Math.min(delay, documentRetryRemaining(state.docWaitAt, Date.now()))
+      : delay;
     state.retryTimer = setTimeout(() => {
       state.retryTimer = null;
       if (gen !== state.gen || String(state.choice) !== value) return;
       fetchDoc(value);
-    }, delay);
+    }, wait);
     if (state.retryTimer && typeof state.retryTimer.unref === 'function') state.retryTimer.unref();
   }
 
   /* The document never came, or kept coming empty. The row stops being
      "pendente" — a spinner that never ends is worse than the truth — and the
      viewer is told what is actually on screen: the original, when it could be
-     read, or nothing at all. The counter goes back to zero so a deliberate
+     read, or nothing at all. The counters go back to zero so a deliberate
      re-selection gets a fresh window; nothing retries on its own after this. */
   function giveUpDocument(value) {
+    const translated = isTranslatedId(value);
     state.pending = '';
     state.ctrl = null;
     state.retryDelay = 0;
     state.docTries = 0;
+    state.docWaitAt = 0;
     if (state.retryTimer) { clearTimeout(state.retryTimer); state.retryTimer = null; }
+    // The whole-file wait is the bridge's horizon too: past its deadline there
+    // is nothing left to read fragments for on this mount.
+    if (translated) state.segClosed = true;
     if (String(state.choice) === String(value)) {
       // Fragments of the translation on screen: there is nothing to apologise
       // for, the viewer is already reading Portuguese.
@@ -707,6 +746,7 @@ export function createSubs(ctx) {
     state.ctrl = null;
     state.retryDelay = 0;
     state.docTries = 0;
+    state.docWaitAt = 0;
     if (state.retryTimer) { clearTimeout(state.retryTimer); state.retryTimer = null; }
     state.doc = { id: value, cues };
     // The document is the truth in full: the stand-in and the fragments read
@@ -891,45 +931,80 @@ export function createSubs(ctx) {
     state.fbTries = 0;
     state.fbDelay = 0;
     state.fallback = null;
+    resetSegmentBridge();
+  }
+
+  /* The bridge belongs to one translated track and one mount: a new selection
+     starts it from the fast cadence with no closed window. */
+  function resetSegmentBridge() {
     state.seg = null;
     state.segBusy = false;
     state.segAt = 0;
-    state.segTries = 0;
+    state.segDelay = SEGMENT_READ_MS;
+    state.segClosed = false;
   }
 
   /* The translated fragments that cover the playhead. Cue timecodes inside a
      fragment are absolute (the segmenter keeps the source timestamps), so they
      merge into one list as they are — no offset arithmetic, and the parser is
-     the same one the full document uses. */
+     the same one the full document uses.
+
+     Cadence, not a read count: a read that extends what the bridge already has
+     keeps it on the fast interval; a read that brings nothing new backs it off
+     to `SEGMENT_READ_MAX_MS` and no further. The bridge stays open for as long
+     as the translated document is being waited for (or until the viewer picks
+     another track), so fragments that land minutes into the pass are still
+     picked up. */
   function readSegments() {
     if (!isTranslatedId(state.choice)) return;
     if (state.doc && String(state.doc.id) === String(state.choice)) return;
-    if (state.segBusy) return;
-    if (state.segTries >= SEGMENT_TRIES_MAX) return;
-    if (Date.now() - state.segAt < SEGMENT_READ_MS) return;
+    if (state.segBusy || state.segClosed) return;
+    // The whole-file wait is the bridge's horizon: past its deadline nothing is
+    // being written for this mount any more, and the original stays.
+    if (state.docWaitAt && !documentRetryOpen(state.docWaitAt, Date.now())) return;
     const at = Number(video.currentTime) || 0;
+    const now = Date.now();
+    if (now - state.segAt < state.segDelay) return;
     // What is already read is enough while it still covers the playhead with
     // headroom; a seek outside it asks for the fragments around the new spot.
     if (state.seg && state.seg.until - at > SEGMENT_HEADROOM && at >= state.seg.from - 2) return;
-    state.segAt = Date.now();
-    state.segTries++;
+    state.segAt = now;
     state.segBusy = true;
     api.text(segmentPlaylistPath()).then((body) => {
       const rows = parseSubtitlePlaylist(body);
-      if (!rows.length) return null;               // the segmenter has not written one yet
+      if (!rows.length) { noteSegment(false); return null; } // no rendition yet
       const window = segmentsFor(rows, at, SEGMENT_WINDOW);
       return Promise.all(window.map((row) => api.text(segmentPath(row.uri))
         .then((fragment) => parseVtt(fragment))
         .catch(() => []))).then((lists) => {
         const cues = mergeCues(lists);
-        if (!cues.length) return;
-        state.seg = { cues, from: cues[0].start, until: cues[cues.length - 1].end };
+        if (!cues.length) { noteSegment(false); return; }
+        const from = cues[0].start;
+        const until = cues[cues.length - 1].end;
+        const previous = state.seg;
+        // New coverage — not merely a non-empty answer — is what buys the fast
+        // cadence: the same window read twice is a miss like any other.
+        const gained = !previous || from < previous.from - 0.5 || until > previous.until + 0.5;
+        noteSegment(gained);
+        state.seg = { cues, from, until };
         state.pending = '';
         ctx.ui.markSelection();
         paint();
       });
-    }).catch(() => { /* no segmented rendition on this host: the document path still runs */ })
+    }).catch(() => { noteSegment(false); /* no segmented rendition on this host: the document path still runs */ })
       .then(() => { state.segBusy = false; });
+  }
+
+  function noteSegment(gained) {
+    state.segDelay = segmentCadence(state.segDelay, gained);
+  }
+
+  /* A seek is the viewer asking for another part of the file: the cadence
+     belongs to the stretch they left, so the new position is asked for at
+     once instead of waiting out a backoff earned somewhere else. */
+  function onSeek() {
+    state.segAt = 0;
+    state.segDelay = SEGMENT_READ_MS;
   }
 
   /* -------------------------------------------------------- caption layer */
@@ -1186,6 +1261,10 @@ export function createSubs(ctx) {
   }
 
   listen(video, 'timeupdate', paint);
+  // A seek resets the fragment bridge first: the read that follows this paint
+  // belongs to the new position, not to the cadence of the one left behind.
+  listen(video, 'seeking', onSeek);
+  listen(video, 'seeked', onSeek);
   listen(video, 'seeking', paint);
   listen(video, 'seeked', paint);
   listen(video, 'play', startClock);

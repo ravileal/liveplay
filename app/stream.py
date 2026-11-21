@@ -2261,7 +2261,23 @@ class StreamEngine:
         return _SubProc(proc, list_path, restarts=restarts)
 
     def translated_vtt(self, hash_str: str, file_index: int, name: str) -> bytes:
-        """Serve one ffmpeg VTT segment translated to pt-BR (cached per version)."""
+        """Serve one ffmpeg VTT segment translated to pt-BR (cached per version).
+
+        A fragment whose translation comes back equal to its source is a
+        translator that did nothing, and it must never be served as the
+        translated rendition: measured live, ``vtt00011.pt.vtt`` answered 200
+        with the ORIGINAL English cue (braces of the translator's own note
+        included), so the player painted English under the Portuguese label with
+        the "traduzindo" notice hidden, and the untranslated body stayed in this
+        cache for the rest of the session. Same rule as the whole-document pass:
+        a document that did not change is not a translation.
+
+        The fragment is translated strictly (a failed call raises instead of
+        echoing the source) and retried once, which absorbs a translator
+        hiccup. If it still fails, or the answer still equals the source, the
+        request is refused with ``FileNotFoundError`` (the route answers 503,
+        which the player retries) and nothing enters the cache.
+        """
         if self._translator is None or not self._translation_active(hash_str, file_index):
             raise FileNotFoundError(name)
         clean = os.path.basename(str(name or ""))
@@ -2276,11 +2292,23 @@ class StreamEngine:
             return cached
         with open(path, "r", encoding="utf-8", errors="replace") as fh:
             body = fh.read()
-        data = self._translator.translate_vtt(body).encode("utf-8")
-        if len(self._translated) >= 512:
-            self._translated.clear()
-        self._translated[key] = data
-        return data
+        original = normalize_vtt_document(body)
+        for _ in range(2):
+            try:
+                answer = self._translator.translate_vtt(body, strict=True)
+            except Exception as exc:  # noqa: BLE001 - a refusal, never the source
+                log.warning("translated fragment %s failed: %s", clean, exc)
+                continue
+            if normalize_vtt_document(answer) == original:
+                log.warning("translated fragment %s came back as the source "
+                            "text: refusing to serve it as pt-BR", clean)
+                continue
+            data = answer.encode("utf-8")
+            if len(self._translated) >= 512:
+                self._translated.clear()
+            self._translated[key] = data
+            return data
+        raise FileNotFoundError(name)
 
     def _spawn_locked(self, hash_str: str, file_index: int, out_dir: str,
                       restarts: int, complete: bool = False) -> _HlsProc:

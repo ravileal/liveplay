@@ -242,5 +242,102 @@ class PlaylistReuseTest(unittest.TestCase):
         self.assertTrue(os.path.exists(self.playlist))
 
 
+SOURCE_FRAGMENT = (
+    "WEBVTT\n"
+    "\n"
+    "00:00:44.000 --> 00:00:48.000\n"
+    "{translator note}Hello there\n"
+)
+
+
+class _FragmentTranslator:
+    """Only the two methods ``translated_vtt`` uses."""
+
+    def __init__(self, answer):
+        self.answer = answer
+        self.calls = 0
+
+    def available(self):
+        return True
+
+    def translate_vtt(self, body, batch_cues=None, strict=False):
+        self.calls += 1
+        if isinstance(self.answer, BaseException):
+            raise self.answer
+        return self.answer
+
+
+class TranslatedFragmentTest(unittest.TestCase):
+    """One ``*.pt.vtt`` fragment: a translation that changed nothing is refused.
+
+    Measured live: ``vtt00011.pt.vtt`` was served with the ORIGINAL English text
+    and HTTP 200 (the cue still carried the translator's own
+    ``{translator note}`` braces), so the caption layer painted English while
+    the "traduzindo" notice was hidden, and the untranslated body was cached in
+    memory for the rest of the session. The whole-document path already refused
+    a document equal to its source; the fragment path has to apply the same
+    rule — and never store the refusal in the per-version cache.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.engine = _engine(self.tmp)
+        self.key = ("abc123", 0)
+        self.engine._subs[self.key] = _plan()
+        out_dir = self.engine._hls_out_dir(*self.key)
+        os.makedirs(out_dir, exist_ok=True)
+        with open(os.path.join(out_dir, "vtt00011.vtt"), "w",
+                  encoding="utf-8") as fh:
+            fh.write(SOURCE_FRAGMENT)
+        self.name = "vtt00011.pt.vtt"
+
+    def _serve(self, answer):
+        translator = _FragmentTranslator(answer)
+        self.engine._translator = translator
+        return translator
+
+    def test_a_fragment_that_equals_its_source_is_refused_not_cached(self):
+        translator = self._serve(SOURCE_FRAGMENT)
+
+        with self.assertRaises(FileNotFoundError):
+            self.engine.translated_vtt(*self.key, self.name)
+
+        self.assertEqual({}, self.engine._translated,
+                         "English must never be cached as the translated version")
+        self.assertEqual(2, translator.calls,
+                         "the fragment was re-translated once before refusing it")
+
+    def test_the_refusal_does_not_depend_on_line_endings(self):
+        self._serve(SOURCE_FRAGMENT.replace("\n", "\r\n") + "\n")
+
+        with self.assertRaises(FileNotFoundError):
+            self.engine.translated_vtt(*self.key, self.name)
+
+        self.assertEqual({}, self.engine._translated)
+
+    def test_a_failed_translation_is_refused_not_answered_with_the_source(self):
+        translator = self._serve(RuntimeError("translator failed: 503"))
+
+        with self.assertRaises(FileNotFoundError):
+            self.engine.translated_vtt(*self.key, self.name)
+
+        self.assertEqual({}, self.engine._translated)
+        self.assertEqual(2, translator.calls)
+
+    def test_a_real_translation_is_served_and_cached(self):
+        translated = ("WEBVTT\n"
+                      "\n"
+                      "00:00:44.000 --> 00:00:48.000\n"
+                      "Olá\n")
+        translator = self._serve(translated)
+
+        data = self.engine.translated_vtt(*self.key, self.name)
+
+        self.assertEqual(translated.encode("utf-8"), data)
+        self.assertEqual(1, len(self.engine._translated))
+        self.assertEqual(data, self.engine.translated_vtt(*self.key, self.name))
+        self.assertEqual(1, translator.calls, "the second read comes from the cache")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

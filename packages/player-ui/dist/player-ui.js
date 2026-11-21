@@ -16825,12 +16825,36 @@ function mergeCues(lists) {
   return out;
 }
 
+// src/subbudget.js
+var SEGMENT_READ_MS = 1500;
+var SEGMENT_READ_MAX_MS = 15e3;
+var DOC_RETRY_DEADLINE_MS = 60 * 60 * 1e3;
+function segmentCadence(delay, gained) {
+  if (gained) return SEGMENT_READ_MS;
+  const current = Number(delay);
+  const base = Number.isFinite(current) && current > 0 ? current : SEGMENT_READ_MS;
+  return Math.min(SEGMENT_READ_MAX_MS, Math.round(base * 1.6));
+}
+function documentRetryOpen(startedAt, now) {
+  const start = Number(startedAt);
+  const at = Number(now);
+  if (!Number.isFinite(start) || start <= 0) return true;
+  if (!Number.isFinite(at)) return true;
+  return at - start < DOC_RETRY_DEADLINE_MS;
+}
+function documentRetryRemaining(startedAt, now) {
+  const start = Number(startedAt);
+  const at = Number(now);
+  if (!Number.isFinite(start) || start <= 0) return DOC_RETRY_DEADLINE_MS;
+  if (!Number.isFinite(at)) return DOC_RETRY_DEADLINE_MS;
+  return Math.max(0, DOC_RETRY_DEADLINE_MS - (at - start));
+}
+
 // src/subs.js
 var SUBS_TICK_MS = 250;
 var DOC_RETRY_MS = 400;
 var DOC_RETRY_MAX_MS = 4e3;
 var DOC_RETRY_TRIES = 12;
-var DOC_RETRY_TRIES_TRANSLATED = 120;
 var DOC_RETRY_MAX_TRANSLATED_MS = 8e3;
 var LIST_RETRY_MS = 2500;
 var LIST_RETRY_MAX = 40;
@@ -16839,9 +16863,7 @@ var FALLBACK_RETRY_MS = 700;
 var FALLBACK_RETRY_MAX_MS = 4e3;
 var FALLBACK_RETRY_TRIES = 10;
 var SEGMENT_WINDOW = 4;
-var SEGMENT_READ_MS = 1500;
 var SEGMENT_HEADROOM = 6;
-var SEGMENT_TRIES_MAX = 40;
 var NOTICE_UNAVAILABLE = "Tradu\xE7\xE3o autom\xE1tica indispon\xEDvel \u2014 usando a legenda original";
 var NOTICE_NO_DOCUMENT = "Legenda ainda n\xE3o dispon\xEDvel \u2014 tente outra faixa";
 var NOTICE_TRANSLATING = "Traduzindo\u2026 mostrando a legenda original";
@@ -16905,7 +16927,14 @@ function createSubs(ctx) {
     seg: null,
     segBusy: false,
     segAt: 0,
-    segTries: 0,
+    // Read cadence of the bridge: fast while the fragments keep covering the
+    // playhead, backing off on reads that bring nothing new. There is no read
+    // count any more — only the translated-document deadline closes it.
+    segDelay: SEGMENT_READ_MS,
+    segClosed: false,
+    // When the chosen translated document started being waited for. The retry
+    // budget is a deadline measured from here, not a number of tries.
+    docWaitAt: 0,
     // '' | NOTICE_TRANSLATING — what the caption layer is standing in for. The
     // durable notice below always wins over it.
     noticeLive: "",
@@ -17253,7 +17282,12 @@ function createSubs(ctx) {
       return;
     }
     if (same && state.pending === value) return;
-    if (!same) state.docTries = 0;
+    if (!same) {
+      state.docTries = 0;
+      state.docWaitAt = 0;
+      state.retryDelay = 0;
+      resetSegmentBridge();
+    }
     state.choice = value;
     state.choiceKey = trackKey(track);
     try {
@@ -17292,6 +17326,7 @@ function createSubs(ctx) {
     ctx.ui.markSelection();
     const init = ctrl ? { signal: ctrl.signal } : void 0;
     if (isTranslatedId(value)) startStandby(gen);
+    if (isTranslatedId(value) && !state.docWaitAt) state.docWaitAt = Date.now();
     api.text(docPath(value), init).then((body) => {
       if (gen !== state.gen || String(state.choice) !== value) return;
       if (state.ctrl !== ctrl) return;
@@ -17309,37 +17344,45 @@ function createSubs(ctx) {
       scheduleDocRetry(gen, value);
     });
   }
-  function docRetryBudget() {
-    return isTranslatedId(state.choice) ? DOC_RETRY_TRIES_TRANSLATED : DOC_RETRY_TRIES;
-  }
   function docRetryCap() {
     return isTranslatedId(state.choice) ? DOC_RETRY_MAX_TRANSLATED_MS : DOC_RETRY_MAX_MS;
   }
   function scheduleDocRetry(gen, value) {
     if (state.retryTimer) return;
-    if (state.docTries >= docRetryBudget()) {
+    const translated = isTranslatedId(state.choice);
+    if (translated) {
+      if (!state.docWaitAt) state.docWaitAt = Date.now();
+      if (!documentRetryOpen(state.docWaitAt, Date.now())) {
+        giveUpDocument(value);
+        return;
+      }
+    } else if (state.docTries >= DOC_RETRY_TRIES) {
       giveUpDocument(value);
       return;
     }
     const delay = state.retryDelay || DOC_RETRY_MS;
     state.retryDelay = Math.min(docRetryCap(), Math.round(delay * 1.6));
     state.docTries++;
+    const wait = translated ? Math.min(delay, documentRetryRemaining(state.docWaitAt, Date.now())) : delay;
     state.retryTimer = setTimeout(() => {
       state.retryTimer = null;
       if (gen !== state.gen || String(state.choice) !== value) return;
       fetchDoc(value);
-    }, delay);
+    }, wait);
     if (state.retryTimer && typeof state.retryTimer.unref === "function") state.retryTimer.unref();
   }
   function giveUpDocument(value) {
+    const translated = isTranslatedId(value);
     state.pending = "";
     state.ctrl = null;
     state.retryDelay = 0;
     state.docTries = 0;
+    state.docWaitAt = 0;
     if (state.retryTimer) {
       clearTimeout(state.retryTimer);
       state.retryTimer = null;
     }
+    if (translated) state.segClosed = true;
     if (String(state.choice) === String(value)) {
       setNotice(state.seg ? "" : state.fallback ? NOTICE_UNAVAILABLE : NOTICE_NO_DOCUMENT);
     }
@@ -17350,6 +17393,7 @@ function createSubs(ctx) {
     state.ctrl = null;
     state.retryDelay = 0;
     state.docTries = 0;
+    state.docWaitAt = 0;
     if (state.retryTimer) {
       clearTimeout(state.retryTimer);
       state.retryTimer = null;
@@ -17503,38 +17547,61 @@ function createSubs(ctx) {
     state.fbTries = 0;
     state.fbDelay = 0;
     state.fallback = null;
+    resetSegmentBridge();
+  }
+  function resetSegmentBridge() {
     state.seg = null;
     state.segBusy = false;
     state.segAt = 0;
-    state.segTries = 0;
+    state.segDelay = SEGMENT_READ_MS;
+    state.segClosed = false;
   }
   function readSegments() {
     if (!isTranslatedId(state.choice)) return;
     if (state.doc && String(state.doc.id) === String(state.choice)) return;
-    if (state.segBusy) return;
-    if (state.segTries >= SEGMENT_TRIES_MAX) return;
-    if (Date.now() - state.segAt < SEGMENT_READ_MS) return;
+    if (state.segBusy || state.segClosed) return;
+    if (state.docWaitAt && !documentRetryOpen(state.docWaitAt, Date.now())) return;
     const at = Number(video.currentTime) || 0;
+    const now = Date.now();
+    if (now - state.segAt < state.segDelay) return;
     if (state.seg && state.seg.until - at > SEGMENT_HEADROOM && at >= state.seg.from - 2) return;
-    state.segAt = Date.now();
-    state.segTries++;
+    state.segAt = now;
     state.segBusy = true;
     api.text(segmentPlaylistPath()).then((body) => {
       const rows = parseSubtitlePlaylist(body);
-      if (!rows.length) return null;
+      if (!rows.length) {
+        noteSegment(false);
+        return null;
+      }
       const window2 = segmentsFor(rows, at, SEGMENT_WINDOW);
       return Promise.all(window2.map((row) => api.text(segmentPath(row.uri)).then((fragment) => parseVtt(fragment)).catch(() => []))).then((lists) => {
         const cues = mergeCues(lists);
-        if (!cues.length) return;
-        state.seg = { cues, from: cues[0].start, until: cues[cues.length - 1].end };
+        if (!cues.length) {
+          noteSegment(false);
+          return;
+        }
+        const from = cues[0].start;
+        const until = cues[cues.length - 1].end;
+        const previous = state.seg;
+        const gained = !previous || from < previous.from - 0.5 || until > previous.until + 0.5;
+        noteSegment(gained);
+        state.seg = { cues, from, until };
         state.pending = "";
         ctx.ui.markSelection();
         paint();
       });
     }).catch(() => {
+      noteSegment(false);
     }).then(() => {
       state.segBusy = false;
     });
+  }
+  function noteSegment(gained) {
+    state.segDelay = segmentCadence(state.segDelay, gained);
+  }
+  function onSeek() {
+    state.segAt = 0;
+    state.segDelay = SEGMENT_READ_MS;
   }
   function stageHeight() {
     try {
@@ -17743,6 +17810,8 @@ function createSubs(ctx) {
     unlistenAll();
   }
   listen(video, "timeupdate", paint);
+  listen(video, "seeking", onSeek);
+  listen(video, "seeked", onSeek);
   listen(video, "seeking", paint);
   listen(video, "seeked", paint);
   listen(video, "play", startClock);
@@ -19068,7 +19137,7 @@ function createSettings(ctx) {
 }
 
 // src/index.js
-var VERSION = "0.6.1";
+var VERSION = "0.6.2";
 function normalizeTarget(target) {
   if (!target || typeof target !== "object") {
     throw new TypeError("mount(container, { target }): target is required");

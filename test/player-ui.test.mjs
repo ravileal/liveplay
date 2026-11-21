@@ -758,7 +758,11 @@ test('an empty subtitle document is never confirmed: the next answer paints', as
     assert.equal(env.wrap.querySelector('.pl-captions').textContent, '');
     const row = () => env.wrap.querySelectorAll('#subs-menu .pl-menu-item')[1];
     assert.equal(row().classList.contains('is-pending'), true, 'still waiting, not confirmed');
-    await sleep(1400);
+    // Two retries at 400 ms + 640 ms of backoff, then the answer with cues:
+    // wait for the row to stop being pending instead of assuming how long the
+    // fetch takes on a loaded machine.
+    const deadline = Date.now() + 5000;
+    while (row().classList.contains('is-pending') && Date.now() < deadline) await sleep(50);
     await settle();
     assert.equal(row().classList.contains('is-pending'), false, 'the document with cues confirmed it');
     assert.equal(env.wrap.querySelector('.pl-captions').textContent, 'Hello');
@@ -1015,6 +1019,55 @@ function fallbackServer(options = {}) {
   return impl;
 }
 
+/* A rendition that keeps growing under the playhead: fragment N covers
+   [4N, 4N+4) and carries "pt N". The playlist is long on purpose — the point
+   of these tests is that the bridge does not stop asking after a fixed number
+   of reads, and a three-fragment playlist cannot show that. */
+const LONG_PT_PLAYLIST = (() => {
+  let out = '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:4\n' +
+    '#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:EVENT\n';
+  for (let i = 0; i < 400; i++) {
+    out += '#EXTINF:4.000000,\nvtt' + String(i).padStart(5, '0') + '.pt.vtt\n';
+  }
+  return out;
+})();
+
+function longSegmentServer() {
+  const state = { playlistAsks: 0, fragmentAsks: 0 };
+  const stamp = (seconds) => new Date(seconds * 1000).toISOString().substr(11, 12);
+  const impl = (url) => {
+    const path = String(url).replace(/^https?:\/\/[^/]+/, '');
+    if (path.indexOf('/translate') >= 0) return jsonAnswer({ enabled: true });
+    if (path.indexOf('/index_vtt_pt.m3u8') >= 0) {
+      state.playlistAsks++;
+      return textAnswer(LONG_PT_PLAYLIST);
+    }
+    const frag = /vtt(\d{5})\.pt\.vtt/.exec(path);
+    if (frag) {
+      state.fragmentAsks++;
+      const at = Number(frag[1]) * 4;
+      return textAnswer('WEBVTT\n\n' + stamp(at) + ' --> ' + stamp(at + 4) +
+        '\npt ' + Number(frag[1]) + '\n');
+    }
+    if (path.indexOf('/subtitles.vtt') >= 0) {
+      // The whole document is the slow pass the fragments stand in for.
+      if (path.indexOf('id=1') >= 0) return errorAnswer(503, { error: 'subtitle not ready' });
+      return textAnswer(VTT_EN_LONG);
+    }
+    if (path.indexOf('/subtitles') >= 0) {
+      return jsonAnswer({ tracks: [
+        { id: '0', label: 'Inglês', lang: 'eng', title: 'English' },
+        { id: '1', label: 'Português (auto)', lang: 'pt-BR', translated: true },
+      ] });
+    }
+    if (path.indexOf('/markers/') >= 0) return jsonAnswer({ duration: 1600 });
+    if (path.indexOf('/api/torrents') >= 0) return jsonAnswer({ torrents: [] });
+    return errorAnswer(404, { error: 'not found' });
+  };
+  impl.state = state;
+  return impl;
+}
+
 test('a translation that is not ready shows the original, with a discreet notice', async () => {
   const impl = fallbackServer({ translatedDoc: 'never' });
   const env = setup({ fetch: impl });
@@ -1127,6 +1180,79 @@ test('translated segments already on disk are preferred over the original', asyn
     assert.equal(layer.textContent, 'Hello', 'the gap is filled by the original');
     assert.match(env.wrap.querySelector('.pl-captions-note').textContent, /original/i);
   } finally {
+    env.player.destroy();
+  }
+});
+
+test('the fragment bridge keeps reading past any fixed count while coverage advances', async () => {
+  // Measured live: a cold translation answers fragments for ~22 minutes, and
+  // the old fixed budget (40 reads, ~3.6 min at the read interval) ran out
+  // long before the pass did — after that the player never read a translated
+  // fragment again for that mount, and a seek showed English with the notice
+  // for 50+ s while translated fragments were there in 5 ms. The bridge is
+  // paced by coverage now: 60 windows, each one further ahead than the last,
+  // and it is still reading at the end.
+  const impl = longSegmentServer();
+  const env = setup({ fetch: impl });
+  const realNow = Date.now;
+  let fake = realNow();
+  // The cadence is wall-clock, so the test owns the clock instead of waiting
+  // minutes for the read interval to elapse: the bridge must not care.
+  Date.now = () => fake;
+  try {
+    await settle();
+    await settle();
+    const video = env.wrap.querySelector('video');
+    for (let i = 0; i < 60; i++) {
+      fake += 2000;
+      video.currentTime = i * 16 + 1;     // a fresh 4-fragment window each time
+      video.dispatchEvent({ type: 'timeupdate' });
+      await settle();
+      await settle();
+    }
+    assert.ok(impl.state.playlistAsks >= 55,
+      'the bridge is still asking after 60 windows: ' + impl.state.playlistAsks);
+    assert.equal(env.wrap.querySelector('.pl-captions').textContent, 'pt 236',
+      'and the window under the playhead is the translated one');
+    assert.ok(impl.state.fragmentAsks > 40, 'the fragments themselves were read');
+  } finally {
+    Date.now = realNow;
+    env.player.destroy();
+  }
+});
+
+test('a seek re-opens the bridge at once instead of waiting out the cadence', async () => {
+  // The viewer jumps to another part of the file while the translation is
+  // still running: the read cadence belongs to the stretch they left, so the
+  // new position is asked for immediately.
+  const impl = longSegmentServer();
+  const env = setup({ fetch: impl });
+  const realNow = Date.now;
+  let fake = realNow();
+  Date.now = () => fake;
+  try {
+    await settle();
+    await settle();
+    const video = env.wrap.querySelector('video');
+    video.currentTime = 5;
+    video.dispatchEvent({ type: 'timeupdate' });
+    await settle();
+    await settle();
+    const before = impl.state.playlistAsks;
+    assert.ok(before >= 1, 'the first window was read');
+
+    fake += 200;                          // well inside the 1.5 s read cadence
+    video.currentTime = 305;              // fragment 76, far outside the window read
+    video.dispatchEvent({ type: 'seeking' });
+    video.dispatchEvent({ type: 'seeked' });
+    await settle();
+    await settle();
+
+    assert.ok(impl.state.playlistAsks > before,
+      'the new position is asked for now, not after the cadence');
+    assert.equal(env.wrap.querySelector('.pl-captions').textContent, 'pt 76');
+  } finally {
+    Date.now = realNow;
     env.player.destroy();
   }
 });
