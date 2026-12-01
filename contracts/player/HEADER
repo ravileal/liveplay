@@ -1,0 +1,19 @@
+# Player payload contract fixtures — vendored from the api repository.
+#
+# Who writes these files: the api side of the pair (anime-tracker), captured from
+# a liveplay instance that answers CONTRACT 1, and asserted there by its own spec
+# (apps/api/src/player/player.contract.spec.ts). This copy exists so the player
+# proves its own handlers still emit them (test/test_contract.py) — the producer
+# records, the consumer checks.
+#
+# Re-blessing: only after re-capturing both payloads against a build that speaks
+# the new CONTRACT revision. Update `contract:` and the digests below in the same
+# commit that touches the fixtures; test/test_contract_fixtures.py fails when the
+# CONTRACT file is bumped and this header still carries the previous revision, or
+# when a fixture was edited without its digest following.
+source_repo: anime-tracker@23cfc69353e613dd70901e009da9abe8138c618f
+source_path: contracts/player
+source_build: liveplay 0.6.2 @ 583e227, answering CONTRACT 1
+contract: 1
+sha256 torrents.v1.json: 442ad7651c2860001b0842273ead2666b18743411d86bc670fb04ff307d12539
+sha256 subtitle-info.v1.json: b7d35ddb3709872bab9701cd5f7e51afc15287f8c284e5ec7b3ad34dd8e6543d

@@ -201,12 +201,12 @@ Rules:
 | GET | `/static/liveplay/{file}` | serve `packages/player-ui/dist/{file}` — o bundle da lib (`PLAYER_UI_DIR`); mesma checagem de nome e o mesmo realpath jail de `/static/`, com CORS porque é um módulo ES importado por um host de outra origem |
 | GET | `/api/health` | `{"ok":true,"version":"0.6.1","contract":1}` — liveness plus the two versions (see Versionamento); also used by healthcheck |
 | POST | `/api/torrents` | body `{"magnet":"..."}` → `{"hash","id","name"}`; 400 on bad input |
-| GET | `/api/torrents` | `{"torrents":[{hash,id,name,percentDone,rateDownload,rateUpload,eta,status,sizeWhenDone,leftUntilDone,peersConnected,sequentialDownload,files:[...]}]}` |
+| GET | `/api/torrents` | `{"torrents":[{hash,id,name,percentDone,rateDownload,rateUpload,eta,status,sizeWhenDone,leftUntilDone,peersConnected,sequentialDownload,files:[...]}]}` — payload pinado em `contracts/player/torrents.v1.json` (ver "Payloads pinados") |
 | POST | `/api/torrents/{hash}/pause` \| `/resume` | `{"ok":true}` |
 | DELETE | `/api/torrents/{hash}` | no body; stops its HLS remuxers, `torrent-remove` with `delete-local-data`, drops `{hash}_*` from `HLS_DIR` → `{"ok":true,"deleted":true}`; 404 if unknown |
 | GET | `/api/torrents/{hash}/pieces` | `{"pieceCount","pieceSize","bitfield"}` (base64) for the buffer map |
 | GET | `/api/session` | `{"ok":true,"sub_translate":"auto","translator_mode":"http","translator_available":true,"version":"..."}` — what another service checks before embedding the player; `translator_available` is the cheap answer (no model load) to "can this container translate now" |
-| GET | `/api/torrents/{hash}/{index}/subtitle-info` | `{"tracks":[{"index":2,"lang":"en","title":"English","text":true}],"ptbr":false,"source":"embedded"\|"none"}` — the segmenter's own probe; no text track → `"tracks":[],"ptbr":false,"source":"none"` |
+| GET | `/api/torrents/{hash}/{index}/subtitle-info` | `{"tracks":[{"index":3,"lang":"eng","title":"","text":true,"default":true}],"ptbr":false,"default":0,"default_index":3,"default_lang":"eng","translate":true,"source":"embedded"\|"none"}` — the segmenter's own probe; `index` is the **stream** index (not the list position), `default` is the engine's pick per track, `default`/`default_index`/`default_lang` the same pick as ordinal/stream index/lang; no text track → `"tracks":[],"ptbr":false,"default":null,"default_index":null,"default_lang":"","translate":false,"source":"none"`. Payload pinado em `contracts/player/subtitle-info.v1.json` |
 | POST | `/api/torrents/{hash}/{index}/translate` | switches live pt-BR translation on for that pair, idempotent → `{"enabled":true,"playlist":"index_vtt_pt.m3u8"}`; a file that already carries a pt-BR track is a no-op (`enabled:true` with the source playlist — nothing is translated over it); 404 unknown torrent/file, 409 `{"error":"no_text_track"}` (or `translator_unavailable`, `local_translator_unavailable`), 503 while the probe has not succeeded |
 | GET | `/stream/{hash}/{index}` | raw bytes; honours `Range` (`bytes=a-b`, `bytes=a-`) → 206 + `Content-Range`, else 200; `Content-Length` = full file length; blocks until bytes exist |
 | GET | `/hls/{hash}/{index}/index.m3u8` | playlist (`application/vnd.apple.mpegurl`, `Cache-Control: no-store`), starts ffmpeg; while the first piece is missing it answers **503** + `Retry-After: 2` with `{"error":"waiting_for_data","percentDone":<float 0..1>,"peers":<int>}` (`application/json`) |
@@ -225,7 +225,15 @@ Rules:
 | GET | `/markers/local/{ref}` | the same payload for a **library file**: `{ref}` is the absolute path in base64url, validated against `LIBRARY_ROOT` (403 `outside_library`, 404 `not_found`) |
 | GET | `/thumb/{hash}/{index}?t={seconds}&w={px}` | one JPEG frame at that instant (`image/jpeg`, `Cache-Control: public, max-age=86400`); `w` clamped to the engine's range, missing → default width; 400 `invalid t`/`invalid w`, 404 while ffmpeg has no frame yet |
 | GET | `/thumb/local/{ref}?t={seconds}&w={px}` | the same frame for a **library file**, through the same ffmpeg path and with the same `LIBRARY_ROOT` jail (403 `outside_library`, 404 `not_found`) |
-Errors as JSON `{"error":"..."}` with proper status. CORS `*` on `/api/*`, `/hls/*`, `/markers/*`, `/thumb/*`, `/stream/*` and `/static/liveplay/*` (the routes a host on another origin calls), or only the `ALLOWED_ORIGINS` list when that env is set (see below).
+|Errors as JSON `{"error":"..."}` with proper status. CORS `*` on `/api/*`, `/hls/*`, `/markers/*`, `/thumb/*`, `/stream/*` and `/static/liveplay/*` (the routes a host on another origin calls), or only the `ALLOWED_ORIGINS` list when that env is set (see below).
+
+**Payloads pinados.** `contracts/player/torrents.v1.json` e
+`contracts/player/subtitle-info.v1.json` são a captura do que este build responde nas duas rotas
+que o api lê à mão. `test/test_contract.py` passa os handlers reais (com `RPC`/`ENGINE` stubados) e
+exige igualdade com os arquivos, ordem de chaves inclusa; o lado do anime-tracker guarda a mesma
+cópia e exige que o parser dele leia tudo. `contracts/player/HEADER` registra o commit do api de
+onde a cópia veio e o digest de cada arquivo; subir `CONTRACT` sem re-capturar e re-blessar
+(regravar os digests no mesmo commit) deixa `test/test_contract_fixtures.py` vermelho.
 
 ## Front — `web/`
 Single page, no framework. The page itself has no build step; the **player** is a package

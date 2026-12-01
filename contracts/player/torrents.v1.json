@@ -1,0 +1,91 @@
+{
+  "torrents": [
+    {
+      "hash": "e980dbf1a2f46bdf7bb7b3ac138d13418d6e0948",
+      "id": 1,
+      "name": "Tokyo.Revengers.S04E01.Break.Up.REPACK.1080p.HULU.WEB-DL.DUAL.AAC2.0.H.264.MSubs-ToonsHub.mkv",
+      "percentDone": 1.0,
+      "rateDownload": 0,
+      "rateUpload": 0,
+      "eta": -1,
+      "status": 6,
+      "sizeWhenDone": 847558320,
+      "leftUntilDone": 0,
+      "peersConnected": 23,
+      "sequentialDownload": true,
+      "files": [
+        {
+          "index": 0,
+          "name": "Tokyo.Revengers.S04E01.Break.Up.REPACK.1080p.HULU.WEB-DL.DUAL.AAC2.0.H.264.MSubs-ToonsHub.mkv",
+          "length": 847558320,
+          "bytesCompleted": 847558320,
+          "wanted": true,
+          "offset": 0,
+          "begin_piece": 0,
+          "end_piece": 405
+        }
+      ]
+    },
+    {
+      "hash": "2f330b49f156b2e4f1633aa9ad63aad5477b2c3e",
+      "id": 2,
+      "name": "Sakura-sou no Pet na Kanojo",
+      "percentDone": 0.0,
+      "rateDownload": 0,
+      "rateUpload": 0,
+      "eta": -1,
+      "status": 0,
+      "sizeWhenDone": 8635116736,
+      "leftUntilDone": 8635116736,
+      "peersConnected": 0,
+      "sequentialDownload": true,
+      "files": [
+        {
+          "index": 0,
+          "name": "Sakura-sou no Pet na Kanojo/Extras/[DB]Sakura-sou no Pet na Kanojo_-_NCED01_(10bit_BD1080p_x265).mkv",
+          "length": 59595928,
+          "bytesCompleted": 0,
+          "wanted": true,
+          "offset": 0,
+          "begin_piece": 0,
+          "end_piece": 15
+        },
+        {
+          "index": 1,
+          "name": "Sakura-sou no Pet na Kanojo/Extras/[DB]Sakura-sou no Pet na Kanojo_-_NCED02_(10bit_BD1080p_x265).mkv",
+          "length": 46228874,
+          "bytesCompleted": 0,
+          "wanted": true,
+          "offset": 59595928,
+          "begin_piece": 14,
+          "end_piece": 26
+        },
+        {
+          "index": 2,
+          "name": "Sakura-sou no Pet na Kanojo/Extras/[DB]Sakura-sou no Pet na Kanojo_-_NCOP01_(10bit_BD1080p_x265).mkv",
+          "length": 42113016,
+          "bytesCompleted": 0,
+          "wanted": true,
+          "offset": 105824802,
+          "begin_piece": 25,
+          "end_piece": 36
+        }
+      ]
+    },
+    {
+      "hash": "b76d55167cbcb0eda51783734d9234134bcf0932",
+      "id": 3,
+      "name": "b76d55167cbcb0eda51783734d9234134bcf0932",
+      "percentDone": 0.0,
+      "rateDownload": 0,
+      "rateUpload": 0,
+      "eta": -1,
+      "status": 0,
+      "sizeWhenDone": 0,
+      "leftUntilDone": 0,
+      "peersConnected": 0,
+      "sequentialDownload": true,
+      "files": []
+    }
+  ]
+}
