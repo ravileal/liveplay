@@ -61,6 +61,8 @@ function server(options = {}) {
   };
 }
 
+const LOCAL = { kind: 'local', ref: 'L2FuaW1lcy9lcC5ta3Y' };
+
 function setup(options = {}) {
   const { doc, win } = createDocument();
   const container = doc.createElement('div');
@@ -70,7 +72,7 @@ function setup(options = {}) {
   const player = mount(container, {
     baseUrl: BASE,
     token: 's3cret',
-    target: { kind: 'torrent', hash: HASH, index: 0 },
+    target: options.target || { kind: 'torrent', hash: HASH, index: 0 },
     autoplay: false,
     fetch: fetchImpl,
   });
@@ -225,6 +227,56 @@ test('an unknown percentage spins with no number instead of inventing 0,0 %', as
     assert.equal(env.wrap.querySelector('.seek-ring-label').textContent, '', 'no number is painted');
     assert.equal(ringTokens(env.wrap).length, 0, 'nothing invented in the circle');
     assert.equal(pillTokens(env.wrap).length, 0, 'and nothing invented below it');
+  } finally {
+    env.player.destroy();
+  }
+});
+
+/* The path the owner actually hits: the media element stops for lack of data.
+   On 0.6.8 the `waiting` event only reached tickWaiting(), which returns early
+   for a library file, so a real buffer left the screen with no ring at all —
+   measured on production: `waiting` at 3.5 s, readyState 1, `#seek-ring`
+   display:none for the next 9 s. */
+test('a library file that stops for data shows the ring too, straight from the event', () => {
+  const env = setup({ target: LOCAL });
+  try {
+    const video = env.wrap.querySelector('video');
+    const ring = env.wrap.querySelector('#seek-ring');
+    video.paused = false;
+    video.readyState = 1;
+    video.dispatchEvent({ type: 'waiting' });
+
+    assert.equal(ring.hidden, false, 'the wait paints the ring for a local file as well');
+    assert.equal(ring.classList.contains('is-spinning'), true, 'and it turns');
+    assert.equal(ring.classList.contains('is-unknown'), true, 'no torrent, no number');
+    assert.equal(env.wrap.querySelector('.seek-ring-label').textContent, '');
+
+    // Data is back: the same event family takes it off the screen.
+    video.readyState = 4;
+    video.dispatchEvent({ type: 'playing' });
+    assert.equal(ring.hidden, true, 'playing hides the ring');
+    assert.equal(ring.classList.contains('is-spinning'), false);
+  } finally {
+    env.player.destroy();
+  }
+});
+
+/* A starved HLS stream can sit at readyState 2 (HAVE_CURRENT_DATA) while the
+   picture is frozen: the property says "there is a frame", the event says
+   "nothing is moving". The event has to win, or the ring never comes up. */
+test('the element saying it is waiting beats a readyState that looks fine', () => {
+  const env = setup({ target: LOCAL });
+  try {
+    const video = env.wrap.querySelector('video');
+    const ring = env.wrap.querySelector('#seek-ring');
+    video.paused = false;
+    video.readyState = 2;
+    video.dispatchEvent({ type: 'stalled' });
+    assert.equal(ring.hidden, false, 'readyState 2 with a stalled element still means waiting');
+
+    video.readyState = 3;
+    video.dispatchEvent({ type: 'canplay' });
+    assert.equal(ring.hidden, true, 'canplay is data being back');
   } finally {
     env.player.destroy();
   }

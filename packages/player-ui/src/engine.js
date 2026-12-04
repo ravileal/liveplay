@@ -78,6 +78,10 @@ export function createEngine(ctx) {
     lastSaveAt: 0,
     destroyed: false,
     seekPending: false,
+    /* The element said it has nothing to paint: `waiting`/`stalled` set it,
+       `playing`/`canplay`/`seeked` clear it. readyState alone is not enough
+       (a starved HLS stream often sits at 2, HAVE_CURRENT_DATA). */
+    mediaGap: false,
     // The seek in flight is a promise the viewer asked for (opening pill),
     // not an incidental seek: it must not be dropped silently.
     seekHold: false,
@@ -246,7 +250,7 @@ export function createEngine(ctx) {
     tickSeekGuard();
     // A library file waits for nothing: "aguardando dados" is torrent
     // vocabulary and would be a lie there.
-    if (isLocal) { hideWaiting(); return; }
+    if (isLocal) { hideWaiting(); refreshLoading(); return; }
     if (video.paused || video.ended) {
       state.waitPos = Number(video.currentTime) || 0;
       state.waitAt = Date.now();
@@ -399,6 +403,12 @@ export function createEngine(ctx) {
      must show nothing. */
   function refreshLoading() {
     if (state.destroyed) return;
+    /* The gap is a latch, not a memory: it is armed by `waiting`/`stalled` and
+       released by the facts that mean "there is data again" — a played frame,
+       a landed seek, or a buffer with something ahead of the playhead. Events
+       missed (a stream that resumes without a `playing` of its own) cannot
+       leave the ring on screen for good. */
+    if (state.mediaGap && !video.seeking && video.readyState >= 3) state.mediaGap = false;
     let loading = false;
     let label = '';
 
@@ -411,7 +421,13 @@ export function createEngine(ctx) {
       loading = true;
       label = labelFromTorrent();
     } else if (!video.paused && !video.ended) {
-      const stalled = video.readyState < 2;
+      /* Two readings of the same fact: the event (`waiting`, and whatever sent
+         it) and the property. The event is the one that fires while an HLS
+         stream is starved with readyState at 2, which is the common shape of
+         a buffering episode — the property alone missed it, and nothing
+         re-evaluated the ring during the wait, so the screen sat frozen with
+         no animation at all. */
+      const stalled = state.mediaGap || video.readyState < 2;
       if (stalled) { loading = true; label = labelFromTorrent(); }
     } else if (video.paused) {
       // Paused with no data ahead AND something still to download.
@@ -692,12 +708,20 @@ export function createEngine(ctx) {
 
   /* Media wiring, once per mount. */
   function bindMedia() {
-    listen(video, 'waiting', tickWaiting);
-    listen(video, 'stalled', tickWaiting);
-    listen(video, 'playing', () => { resetWaitingClock(); refreshLoading(); });
+    /* `waiting`/`stalled` are the element saying "the picture stopped for lack
+       of data". They used to reach only tickWaiting, which waits 4 s before
+       showing the torrent overlay and returns early for a library file — so
+       the ring never came up during a real buffer, and nothing on screen
+       moved. The ring is refreshed from the event itself, no clock involved. */
+    const mediaGap = () => { state.mediaGap = true; tickWaiting(); refreshLoading(); };
+    listen(video, 'waiting', mediaGap);
+    listen(video, 'stalled', mediaGap);
+    /* Data is back (or the seek landed): the ring goes with the same event. */
+    const gapOver = () => { state.mediaGap = false; refreshLoading(); };
+    listen(video, 'playing', () => { state.mediaGap = false; resetWaitingClock(); refreshLoading(); });
     listen(video, 'seeking', () => { resetWaitingClock(); });
-    listen(video, 'seeked', refreshLoading);
-    listen(video, 'canplay', refreshLoading);
+    listen(video, 'seeked', gapOver);
+    listen(video, 'canplay', gapOver);
     listen(video, 'loadedmetadata', () => {
       const live = Number(video.duration);
       if (!state.duration && Number.isFinite(live) && live > 0 && live !== Infinity) {

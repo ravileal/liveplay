@@ -16239,6 +16239,10 @@ function createEngine(ctx) {
     lastSaveAt: 0,
     destroyed: false,
     seekPending: false,
+    /* The element said it has nothing to paint: `waiting`/`stalled` set it,
+       `playing`/`canplay`/`seeked` clear it. readyState alone is not enough
+       (a starved HLS stream often sits at 2, HAVE_CURRENT_DATA). */
+    mediaGap: false,
     // The seek in flight is a promise the viewer asked for (opening pill),
     // not an incidental seek: it must not be dropped silently.
     seekHold: false
@@ -16364,6 +16368,7 @@ function createEngine(ctx) {
     tickSeekGuard();
     if (isLocal) {
       hideWaiting();
+      refreshLoading();
       return;
     }
     if (video.paused || video.ended) {
@@ -16480,6 +16485,7 @@ function createEngine(ctx) {
   }
   function refreshLoading() {
     if (state.destroyed) return;
+    if (state.mediaGap && !video.seeking && video.readyState >= 3) state.mediaGap = false;
     let loading = false;
     let label = "";
     if (state.seekPending) {
@@ -16489,7 +16495,7 @@ function createEngine(ctx) {
       loading = true;
       label = labelFromTorrent();
     } else if (!video.paused && !video.ended) {
-      const stalled = video.readyState < 2;
+      const stalled = state.mediaGap || video.readyState < 2;
       if (stalled) {
         loading = true;
         label = labelFromTorrent();
@@ -16728,17 +16734,27 @@ function createEngine(ctx) {
     startHls(token);
   }
   function bindMedia() {
-    listen(video, "waiting", tickWaiting);
-    listen(video, "stalled", tickWaiting);
+    const mediaGap = () => {
+      state.mediaGap = true;
+      tickWaiting();
+      refreshLoading();
+    };
+    listen(video, "waiting", mediaGap);
+    listen(video, "stalled", mediaGap);
+    const gapOver = () => {
+      state.mediaGap = false;
+      refreshLoading();
+    };
     listen(video, "playing", () => {
+      state.mediaGap = false;
       resetWaitingClock();
       refreshLoading();
     });
     listen(video, "seeking", () => {
       resetWaitingClock();
     });
-    listen(video, "seeked", refreshLoading);
-    listen(video, "canplay", refreshLoading);
+    listen(video, "seeked", gapOver);
+    listen(video, "canplay", gapOver);
     listen(video, "loadedmetadata", () => {
       const live = Number(video.duration);
       if (!state.duration && Number.isFinite(live) && live > 0 && live !== Infinity) {

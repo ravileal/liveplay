@@ -30,6 +30,14 @@ node waiting_once.js             # o percentual aparece UMA vez (no anel) no est
 node ringspin.js                 # o anel GIRA enquanto carrega (delta de pixels entre dois frames de
                                  # 300 ms) e para quando toca; percentual desconhecido gira sem número;
                                  # 1920x1080, 1280x720 e prefers-reduced-motion
+
+# o caminho REAL de buffering: HLS de verdade + rede estrangulada por CDP
+PLAYER_UPSTREAM=http://172.21.0.7:8080 PLAYER_TOKEN=<token> \
+  PLAYER_LOCAL_REF=<base64url do caminho no container> node ring_live.js
+                                 # seek para 900 s com 600 ms/120 kB/s: o anel do meio fica PINTADO e
+                                 # girando durante a espera (delta > 0) e some quando volta a tocar.
+                                 # PLAYER_TORRENT_HASH=<40 hex> finge um torrent com percentual para
+                                 # provar o número dentro do anel (o HLS continua real).
 node home_v1.js                  # vitrine: grade, miniatura, play, modo lista
 node home_add.js                 # colar magnet -> cartão na grade (API mockada)
 node tv_v1.js                    # controle remoto: foco na barra, HUD em 5 s, legenda na TV
