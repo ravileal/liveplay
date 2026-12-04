@@ -334,6 +334,12 @@ export function createChrome(ctx) {
   function setLoading(loading, label) {
     const on = !!loading;
     nodes.ring.hidden = !on;
+    /* The ring turns exactly while it is up: `is-spinning` is the whole state
+       of the motion, so "it stopped" is one class check, and the CSS can swap
+       the turn for a pulse under prefers-reduced-motion without JS reading a
+       media query. Waiting for data, a seek chasing an unproduced range and a
+       buffer stall all arrive here through the same call. */
+    nodes.ring.classList.toggle('is-spinning', on);
     nodes.center.classList.toggle('seek-ring-on', on);
     if (!on) return;
     /* The ring is the only node that paints the percentage now — the pill

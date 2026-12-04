@@ -27,6 +27,9 @@ node waiting_layout.js           # "aguardando dados" (peers, velocidade) abaixo
                                  # medido em 1920x1080, 1280x720 e 390x844
 node waiting_once.js             # o percentual aparece UMA vez (no anel) no estado is-waiting real,
                                  # depois de dois tiques, em 1920x1080 e 1280x720
+node ringspin.js                 # o anel GIRA enquanto carrega (delta de pixels entre dois frames de
+                                 # 300 ms) e para quando toca; percentual desconhecido gira sem número;
+                                 # 1920x1080, 1280x720 e prefers-reduced-motion
 node home_v1.js                  # vitrine: grade, miniatura, play, modo lista
 node home_add.js                 # colar magnet -> cartão na grade (API mockada)
 node tv_v1.js                    # controle remoto: foco na barra, HUD em 5 s, legenda na TV

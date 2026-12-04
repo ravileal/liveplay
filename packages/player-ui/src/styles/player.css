@@ -712,6 +712,14 @@
   }
 .lp-root .pl-stage.is-idle .pl-top,
 .lp-root .pl-stage.is-idle .pl-bottom { transform: none; }
+/* The loading ring keeps signalling without rotation: the turning segment
+   stops and breathes in place instead. Rotation is the one motion a
+   vestibular-sensitive user cannot ignore, and the ring is up for seconds at a
+   time — a pulse says "working" without sweeping the screen. */
+.lp-root .seek-ring.is-spinning .seek-ring-spinner { animation: none !important; }
+.lp-root .seek-ring.is-spinning .seek-ring-spin-arc {
+  animation: lp-seek-ring-breathe 1.6s ease-in-out infinite !important;
+}
 .lp-root .pl-icon:hover,
 .lp-root .pl-icon:focus,
 .lp-root .pl-icon:focus-visible,

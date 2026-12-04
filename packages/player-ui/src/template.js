@@ -42,6 +42,11 @@ const VOL_MUTE_ICON = '<path d="M4 9.5h3.2L12 5.8v12.4L7.2 14.5H4z"/>' +
 
 const RING_RADIUS = 54;
 const RING_CIRC = 2 * Math.PI * RING_RADIUS;
+/* The turning segment of the loading ring: about 60 degrees of the circle. It
+   is a separate layer from the progress arc on purpose — one shows how much
+   is downloaded, the other shows that the player is alive, and neither may
+   overwrite the other. */
+const RING_SPIN_LEN = RING_CIRC * 0.17;
 
 /* `withClose` is false when the host gave no `onClose`: a close button that
    cannot close anything is worse than no button (and on the TV the remote's
@@ -86,10 +91,14 @@ export function playerMarkup(options = {}) {
         <svg viewBox="0 0 24 24" aria-hidden="true">${ICONS.play}</svg>
       </button>
       <div id="seek-ring" class="seek-ring" hidden aria-hidden="true">
-        <svg viewBox="0 0 120 120" aria-hidden="true">
+        <svg class="seek-ring-face" viewBox="0 0 120 120" aria-hidden="true">
           <circle class="seek-ring-track" cx="60" cy="60" r="${RING_RADIUS}"></circle>
           <circle class="seek-ring-arc" cx="60" cy="60" r="${RING_RADIUS}"
                   style="stroke-dasharray:${RING_CIRC};stroke-dashoffset:${RING_CIRC}"></circle>
+        </svg>
+        <svg class="seek-ring-spinner" viewBox="0 0 120 120" aria-hidden="true">
+          <circle class="seek-ring-spin-arc" cx="60" cy="60" r="${RING_RADIUS}"
+                  style="stroke-dasharray:${RING_SPIN_LEN.toFixed(2)} ${(RING_CIRC - RING_SPIN_LEN).toFixed(2)}"></circle>
         </svg>
         <span class="seek-ring-label"></span>
       </div>

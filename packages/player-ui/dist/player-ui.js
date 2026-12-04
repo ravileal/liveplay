@@ -14979,6 +14979,7 @@ var VOL_ICON = '<path d="M4 9.5h3.2L12 5.8v12.4L7.2 14.5H4z"/><path d="M15.5 9.2
 var VOL_MUTE_ICON = '<path d="M4 9.5h3.2L12 5.8v12.4L7.2 14.5H4z"/><path d="M15 8.5l7 7M22 8.5l-7 7"/>';
 var RING_RADIUS = 54;
 var RING_CIRC = 2 * Math.PI * RING_RADIUS;
+var RING_SPIN_LEN = RING_CIRC * 0.17;
 function playerMarkup(options = {}) {
   const tv = options.tv === true;
   const withClose = !tv && options.withClose !== false;
@@ -15010,10 +15011,14 @@ function playerMarkup(options = {}) {
         <svg viewBox="0 0 24 24" aria-hidden="true">${ICONS.play}</svg>
       </button>
       <div id="seek-ring" class="seek-ring" hidden aria-hidden="true">
-        <svg viewBox="0 0 120 120" aria-hidden="true">
+        <svg class="seek-ring-face" viewBox="0 0 120 120" aria-hidden="true">
           <circle class="seek-ring-track" cx="60" cy="60" r="${RING_RADIUS}"></circle>
           <circle class="seek-ring-arc" cx="60" cy="60" r="${RING_RADIUS}"
                   style="stroke-dasharray:${RING_CIRC};stroke-dashoffset:${RING_CIRC}"></circle>
+        </svg>
+        <svg class="seek-ring-spinner" viewBox="0 0 120 120" aria-hidden="true">
+          <circle class="seek-ring-spin-arc" cx="60" cy="60" r="${RING_RADIUS}"
+                  style="stroke-dasharray:${RING_SPIN_LEN.toFixed(2)} ${(RING_CIRC - RING_SPIN_LEN).toFixed(2)}"></circle>
         </svg>
         <span class="seek-ring-label"></span>
       </div>
@@ -15458,6 +15463,7 @@ function createChrome(ctx) {
   function setLoading(loading, label) {
     const on = !!loading;
     nodes.ring.hidden = !on;
+    nodes.ring.classList.toggle("is-spinning", on);
     nodes.center.classList.toggle("seek-ring-on", on);
     if (!on) return;
     const hasNumber = label === void 0 ? true : !!label;
@@ -16338,7 +16344,7 @@ function createEngine(ctx) {
     if (ctx.nodes.waiting.textContent !== text) ctx.nodes.waiting.textContent = text;
     ctx.nodes.waiting.hidden = false;
     ctx.nodes.root.classList.add("is-waiting");
-    ctx.ui.setLoading(true, labelFromTorrent());
+    refreshLoading();
   }
   function hideWaiting() {
     if (!state.waiting && ctx.nodes.waiting.hidden) return;

@@ -218,7 +218,12 @@ export function createEngine(ctx) {
     if (ctx.nodes.waiting.textContent !== text) ctx.nodes.waiting.textContent = text;
     ctx.nodes.waiting.hidden = false;
     ctx.nodes.root.classList.add('is-waiting');
-    ctx.ui.setLoading(true, labelFromTorrent());
+    /* Through refreshLoading, never straight to setLoading: that function owns
+       `state.loading`, and a direct call left it thinking the ring was still
+       off — so the ring that showWaiting turned on had nothing to turn it off
+       when the picture moved again, and the overlay sat over the film for the
+       rest of the session (measured: 28 s of playback with the ring up). */
+    refreshLoading();
   }
 
   function hideWaiting() {
