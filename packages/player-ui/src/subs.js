@@ -853,12 +853,26 @@ export function createSubs(ctx) {
       : '/hls/' + enc(target.hash) + '/' + target.index;
   }
 
-  /* The segmented, already translated rendition: every URI in it points at a
-     `*.pt.vtt` fragment the engine writes (and caches) on demand. Reading it is
-     what lets the caption layer show Portuguese minutes before the whole-file
-     document exists. */
-  function segmentPlaylistPath() {
-    return hlsDir() + '/index_vtt_pt.m3u8';
+  /* The segmented rendition the engine writes for the track it picked. The
+     translation publishes its own (`index_vtt_pt.m3u8`, fragments
+     `*.pt.vtt`); the embedded track the remuxer chose has the plain one
+     (`index_vtt.m3u8`, fragments `vttNNNNN.vtt`). Reading it is what lets the
+     caption layer follow a download for a file that already carries pt-BR:
+     the whole-file document of a partial file cannot be written (ffmpeg reads
+     into the part that is not there yet) and answers 503 for minutes. */
+  function segmentPlaylistPath(kind) {
+    return hlsDir() + (kind === 'translated' ? '/index_vtt_pt.m3u8' : '/index_vtt.m3u8');
+  }
+
+  /* Which rendition belongs to the chosen track: the translation, the
+     engine's own embedded pick (`default`, set by `/subtitles`), or none.
+     Only the track the segmenter actually covers has fragments to read. */
+  function segmentedKind() {
+    const chosen = byId(state.choice);
+    if (!chosen) return '';
+    if (chosen.translated) return 'translated';
+    if (chosen.default === true) return 'embedded';
+    return '';
   }
 
   function segmentPath(uri) {
@@ -956,12 +970,15 @@ export function createSubs(ctx) {
      another track), so fragments that land minutes into the pass are still
      picked up. */
   function readSegments() {
-    if (!isTranslatedId(state.choice)) return;
+    const kind = segmentedKind();
+    if (!kind) return;
     if (state.doc && String(state.doc.id) === String(state.choice)) return;
     if (state.segBusy || state.segClosed) return;
     // The whole-file wait is the bridge's horizon: past its deadline nothing is
-    // being written for this mount any more, and the original stays.
-    if (state.docWaitAt && !documentRetryOpen(state.docWaitAt, Date.now())) return;
+    // being written for this mount any more, and the original stays. It is the
+    // *translated* deadline only — an embedded rendition keeps growing while
+    // the file downloads, so it has no deadline of its own.
+    if (kind === 'translated' && state.docWaitAt && !documentRetryOpen(state.docWaitAt, Date.now())) return;
     const at = Number(video.currentTime) || 0;
     const now = Date.now();
     if (now - state.segAt < state.segDelay) return;
@@ -970,7 +987,7 @@ export function createSubs(ctx) {
     if (state.seg && state.seg.until - at > SEGMENT_HEADROOM && at >= state.seg.from - 2) return;
     state.segAt = now;
     state.segBusy = true;
-    api.text(segmentPlaylistPath()).then((body) => {
+    api.text(segmentPlaylistPath(kind)).then((body) => {
       const rows = parseSubtitlePlaylist(body);
       if (!rows.length) { noteSegment(false); return null; } // no rendition yet
       const window = segmentsFor(rows, at, SEGMENT_WINDOW);

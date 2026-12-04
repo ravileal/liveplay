@@ -639,5 +639,118 @@ class RealExtractionTest(unittest.TestCase):
         self.assertIn("world", text)
 
 
+class _Completed:
+    """Stand-in for ``subprocess.CompletedProcess`` of one ffprobe run."""
+
+    def __init__(self, returncode=0, stdout="", stderr=""):
+        self.returncode = returncode
+        self.stdout = stdout
+        self.stderr = stderr
+
+
+def _partial_engine(tmpdir, length=1000, done=0):
+    """An engine whose one file reports ``done`` of ``length`` bytes on disk."""
+    engine = stream_mod.StreamEngine(None, tmpdir, os.path.join(tmpdir, "hls"),
+                                     "http://127.0.0.1:1")
+    engine._torrent = lambda hash_str: {"downloadDir": tmpdir}
+    engine._file_entry = lambda torrent, index: {
+        "index": 0, "name": "sample.mkv", "length": length, "bytesCompleted": done}
+    engine._path_from_entry = lambda entry, torrent, hash_str, index: os.path.join(
+        tmpdir, "sample.mkv")
+    return engine
+
+
+ENG_ONLY = json.dumps({
+    "streams": [{"index": 3, "codec_name": "subrip",
+                 "tags": {"language": "eng", "title": "English"}}],
+    "format": {"duration": "1420.0"},
+})
+
+
+class ProbeOnAPartialFileTest(unittest.TestCase):
+    """The bug: a torrent that is still downloading was answered as "no subtitle".
+
+    Measured on the disposable stack (a 276 MB MKV at 20 kB/s): the first probe,
+    taken before the first piece was on disk, answered ``{"tracks": []}`` and
+    stayed that way at 1% and at 3% — the same file already had a readable
+    header. Only a process restart listed the track again. The cache of a
+    verdict the bytes did not support was the defect, so these tests pin that
+    a probe which could not read the file is *not* cached and the next one
+    succeeds on the same process.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def test_a_failed_probe_is_not_cached_and_is_retried(self):
+        engine = _partial_engine(self.tmp, length=1000, done=0)
+        calls = []
+
+        def failed(cmd, **_kwargs):
+            calls.append(cmd)
+            return _Completed(returncode=1, stderr="EBML header parsing failed")
+
+        with mock.patch.object(stream_mod.subprocess, "run", side_effect=failed):
+            self.assertIsNone(engine._probe_subtitle_streams(*KEY))
+            self.assertIsNone(engine._probe_subtitle_streams(*KEY))
+
+        self.assertEqual(len(calls), 2, "a failed probe must be retried, not cached")
+        self.assertNotIn(KEY, engine._sub_probe)
+
+    def test_an_empty_probe_of_an_incomplete_file_is_not_a_verdict(self):
+        engine = _partial_engine(self.tmp, length=1000, done=10)
+        calls = []
+
+        def empty(cmd, **_kwargs):
+            calls.append(cmd)
+            return _Completed(stdout=json.dumps({"streams": [], "format": {}}))
+
+        with mock.patch.object(stream_mod.subprocess, "run", side_effect=empty):
+            self.assertIsNone(engine._probe_subtitle_streams(*KEY))
+            self.assertIsNone(engine._probe_subtitle_streams(*KEY))
+
+        self.assertEqual(len(calls), 2, "an empty list read from a partial file is 'not yet'")
+        self.assertNotIn(KEY, engine._sub_probe)
+
+    def test_a_complete_file_with_no_subtitle_is_cached_as_a_fact(self):
+        engine = _partial_engine(self.tmp, length=1000, done=1000)
+        calls = []
+
+        def empty(cmd, **_kwargs):
+            calls.append(cmd)
+            return _Completed(stdout=json.dumps({"streams": [], "format": {}}))
+
+        with mock.patch.object(stream_mod.subprocess, "run", side_effect=empty):
+            self.assertEqual(engine._probe_subtitle_streams(*KEY), ([], 0.0))
+            self.assertEqual(engine._probe_subtitle_streams(*KEY), ([], 0.0))
+
+        self.assertEqual(len(calls), 1, "a finished file's layout does not change")
+
+    def test_the_track_appears_in_the_same_process_once_the_head_lands(self):
+        engine = _partial_engine(self.tmp, length=1000, done=0)
+        answers = [_Completed(returncode=1, stderr="EBML header parsing failed"),
+                   _Completed(stdout=ENG_ONLY)]
+
+        def probe(cmd, **_kwargs):
+            return answers.pop(0)
+
+        with mock.patch.object(stream_mod.subprocess, "run", side_effect=probe):
+            # 0 bytes: the pair is "not ready", never "no subtitle".
+            with self.assertRaises(stream_mod.SubtitleNotReady):
+                engine.subtitle_info(*KEY)
+
+            # The header arrived: the same process lists the track, no restart.
+            engine._file_entry(None, 0)["bytesCompleted"] = 512
+            tracks = engine.subtitle_tracks(*KEY)
+            info = engine.subtitle_info(*KEY)
+
+        self.assertEqual([t["id"] for t in tracks], ["0"])
+        self.assertEqual(tracks[0]["lang"], "eng")
+        self.assertFalse(info["ptbr"])
+        self.assertEqual(info["source"], "embedded")
+        self.assertEqual(info["tracks"][0]["index"], 3)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

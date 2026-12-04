@@ -1520,3 +1520,74 @@ test('waiting overlay: text follows the torrent, never invents a percentage', ()
   assert.equal(waitingLabel({ status: 0 }), 'Download parado');
   assert.equal(WAIT_MS, 4000);
 });
+
+
+/* A file that already carries pt-BR, still downloading. Measured on a
+   disposable stack: `/subtitles` listed the por track and the player selected
+   it, `/subtitles.vtt?id=1` answered 503 for the whole download (the whole-file
+   extraction reads into the part that is not there yet) and the screen stayed
+   empty while the video played. The engine's own segmented rendition of that
+   same track — `index_vtt.m3u8` plus `vttNNNNN.vtt` — already carried the cue
+   at that moment, so the caption layer reads it there, exactly like the
+   translated rendition it already falls back to. */
+const EMBEDDED_PLAYLIST = '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:6\n' +
+  '#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:EVENT\n' +
+  '#EXTINF:6.000000,\nvtt00000.vtt\n';
+
+function embeddedServer() {
+  const state = { playlistAsks: 0, fragmentAsks: 0, docAsks: 0 };
+  const impl = (url) => {
+    const path = String(url).replace(/^https?:\/\/[^/]+/, '');
+    if (path.indexOf('/index_vtt.m3u8') >= 0) {
+      state.playlistAsks++;
+      return textAnswer(EMBEDDED_PLAYLIST);
+    }
+    if (/vtt\d+\.vtt(\?|$)/.test(path)) {
+      state.fragmentAsks++;
+      return textAnswer('WEBVTT\n\n00:00:00.000 --> 00:00:04.000\nOlá da faixa embutida\n');
+    }
+    if (path.indexOf('/subtitles.vtt') >= 0) {
+      state.docAsks++;
+      // The document of a partial file: the extraction cannot read the end yet.
+      return errorAnswer(503, { error: 'subtitle not ready' });
+    }
+    if (path.indexOf('/subtitles') >= 0) {
+      return jsonAnswer({ tracks: [
+        { id: '0', label: 'Inglês', lang: 'eng', title: 'English', default: false },
+        { id: '1', label: 'Português', lang: 'por', title: 'Português', default: true },
+      ] });
+    }
+    if (path.indexOf('/markers/') >= 0) return jsonAnswer({ duration: 600 });
+    if (path.indexOf('/api/torrents') >= 0) return jsonAnswer({ torrents: [] });
+    return errorAnswer(404, { error: 'not found' });
+  };
+  impl.state = state;
+  return impl;
+}
+
+test('an embedded pt-BR track paints from the segmented rendition while downloading', async () => {
+  const impl = embeddedServer();
+  const env = setup({ fetch: impl });
+  try {
+    await settle();
+    await settle();
+    const video = env.wrap.querySelector('video');
+    video.currentTime = 2;
+    video.dispatchEvent({ type: 'timeupdate' });
+    await settle();
+    await settle();
+
+    const layer = env.wrap.querySelector('.pl-captions');
+    assert.equal(layer.textContent, 'Olá da faixa embutida',
+      'the embedded track is on screen without waiting for the whole document');
+    assert.equal(layer.style.display, 'block');
+    assert.ok(impl.state.fragmentAsks >= 1, 'the rendition fragment was read');
+    assert.ok(impl.state.docAsks >= 1, 'the whole document was asked for and refused');
+
+    // The file's own Portuguese track is not a translation: nothing to announce.
+    const noteEl = env.wrap.querySelector('.pl-captions-note');
+    assert.ok(!noteEl || noteEl.style.display === 'none', 'no "traduzindo" line for a native track');
+  } finally {
+    env.player.destroy();
+  }
+});

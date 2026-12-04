@@ -1367,11 +1367,25 @@ class StreamEngine:
         """Return ``(candidates, duration)`` for the file's text subtitle streams.
 
         Probes the local partial file once per (hash, index) and caches only a
-        successful probe (``None`` means the probe failed and is retried). A
-        successful probe with no text streams is cached as an empty list: the
-        stream layout of a Matroska header does not change, and re-running
-        ffprobe on every menu request would hammer the disk for nothing.
-        Any failure returns ``None``: a probe must never break playback.
+        verdict the bytes actually support. ``None`` means "not knowable yet"
+        and is retried; the callers already answer it as such (503 on
+        ``subtitle-info``, an empty menu that the client retries on
+        ``subtitles``).
+
+        Two defeats used to make the whole episode look subtitle-less until the
+        process restarted, both measured on a torrent still downloading:
+
+        * ``ffprobe`` exits non-zero while the Matroska header is not on disk
+          yet; its stdout is then empty, which was parsed as ``{"streams": []}``
+          and cached as a successful "no subtitles" probe;
+        * a partial file whose header happens to parse can still answer an
+          empty stream list.
+
+        So a failed probe is never cached, and an empty list read out of an
+        incomplete file is treated as "not yet" instead of a fact. A complete
+        file's empty list *is* a fact and is cached: the stream layout of a
+        finished file does not change, and re-running ffprobe on every menu
+        request would hammer the disk for nothing.
         """
         key = (str(hash_str).lower(), int(file_index))
         cached = self._sub_probe.get(key)
@@ -1381,6 +1395,7 @@ class StreamEngine:
             torrent = self._torrent(hash_str)
             entry = self._file_entry(torrent, file_index)
             path = self._path_from_entry(entry, torrent, hash_str, file_index)
+            complete = self._file_is_complete(entry)
             probe = subprocess.run(
                 [
                     "ffprobe",
@@ -1394,6 +1409,13 @@ class StreamEngine:
                 text=True,
                 timeout=HLS_PROBE_TIMEOUT,
             )
+            if probe.returncode != 0:
+                # An unreadable file (the header is not on disk yet) is not a
+                # verdict about its tracks: retry instead of caching "none".
+                log.debug("hls subtitle probe failed for %s/%s: ffprobe exit %s: %s",
+                          hash_str, file_index, probe.returncode,
+                          (probe.stderr or "").strip()[:200])
+                return None
             probe_json = json.loads(probe.stdout or "{}")
             streams = probe_json.get("streams") or []
             try:
@@ -1425,8 +1447,24 @@ class StreamEngine:
                 "title": str(tags.get("title") or ""),
             })
         result = (candidates, duration)
+        if not candidates and not complete:
+            # The bytes on disk are not the whole file yet, so "no text stream"
+            # may simply be "the header has not arrived": not a fact to cache.
+            log.debug("hls subtitle probe of %s/%s found no stream on a partial file; will retry",
+                      hash_str, file_index)
+            return None
         self._sub_probe[key] = result
         return result
+
+    @staticmethod
+    def _file_is_complete(entry: dict) -> bool:
+        """``True`` when every byte of this file is on disk (TorrentFile shape)."""
+        try:
+            length = int(entry.get("length") or 0)
+            done = int(entry.get("bytesCompleted") or 0)
+        except (TypeError, ValueError, AttributeError):
+            return False
+        return length > 0 and done >= length
 
     def _sub_plan(self, hash_str: str, file_index: int) -> dict | None:
         """Return the embedded text subtitle track to convert, or ``None``.
