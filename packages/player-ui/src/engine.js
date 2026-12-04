@@ -327,11 +327,21 @@ export function createEngine(ctx) {
       // Subtitles: "the download is over" is the fact that closes the window
       // of automatic translation (a finished file has nothing left to
       // translate). A torrent missing from the snapshot is not "complete".
+      // `rate` is the movement the subtitle list waits on: percentDone only
+      // moves when a piece completes, so a slow head can sit at 0 % for
+      // minutes while bytes are clearly arriving. It only counts while the
+      // torrent is actually downloading: Transmission keeps reporting the last
+      // rate on a stopped torrent (measured: 4096 B/s forever after a pause),
+      // and that leftover is not progress.
       if (ctx.subs && ctx.subs.setProgress) {
+        const rate = Number(found && found.rateDownload);
+        const downloading = Number(found && found.status) === 4; // STATUS_DOWNLOADING
         ctx.subs.setProgress({
           known: !!found && Number.isFinite(pct),
           complete: Number.isFinite(pct) ? pct >= 0.999 : false,
           percentDone: Number.isFinite(pct) ? pct : 0,
+          rate: Number.isFinite(rate) && rate > 0 ? rate : 0,
+          downloading,
         });
       }
       if (state.waiting) showWaiting();

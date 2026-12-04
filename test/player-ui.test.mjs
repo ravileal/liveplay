@@ -1591,3 +1591,134 @@ test('an embedded pt-BR track paints from the segmented rendition while download
     env.player.destroy();
   }
 });
+
+/* T80 — the subtitle list wait is a progress budget, not a clock.
+
+   Measured limit of 0.6.3: `LIST_RETRY_MAX` 40 asks 2.5 s apart is exactly
+   100 s, and a torrent whose head took longer lost the menu for the rest of
+   the mount — no message, no retry, not even the completion of the download
+   brought it back. These tests drive the player on a fake clock (node:test
+   mock timers, `Date` included) so the 150 s scenario runs in milliseconds;
+   they fail on the 0.6.3 bundle and pass on the progress budget. */
+
+function headServer(options = {}) {
+  const state = {
+    listAsks: 0,
+    listAt: [],
+    docAsks: 0,
+    pct: options.pct === undefined ? 0 : options.pct,
+    headAt: options.headAt === undefined ? 150000 : options.headAt,
+    rate: options.rate === undefined ? 8192 : options.rate,
+    downloading: options.downloading === undefined ? true : options.downloading,
+  };
+  const impl = (url) => {
+    const path = String(url).replace(/^https?:\/\/[^/]+/, '');
+    if (path.indexOf('/subtitles.vtt') >= 0) {
+      state.docAsks++;
+      return textAnswer('WEBVTT\n\n00:00:00.000 --> 00:00:05.000\nchegou\n');
+    }
+    if (/\/subtitles(\?|$)/.test(path)) {
+      state.listAsks++;
+      state.listAt.push(Date.now());
+      if (Date.now() < state.headAt) return jsonAnswer({ tracks: [] });
+      return jsonAnswer({ tracks: [{ id: '0', label: 'Inglês', lang: 'eng' }] });
+    }
+    if (path.indexOf('/api/torrents') >= 0) {
+      if (state.downloading && state.rate > 0) state.pct += 0.0005;
+      // A stopped torrent keeps its last rate on the wire (measured on a real
+      // Transmission): status 0 and rateDownload 4096 forever.
+      return jsonAnswer({ torrents: [{
+        hash: TORRENT.hash, index: 0,
+        percentDone: state.pct, rateDownload: state.rate,
+        status: state.downloading ? 4 : 0,
+      }] });
+    }
+    if (path.indexOf('/markers/') >= 0) return jsonAnswer({ duration: 600 });
+    return errorAnswer(404, { error: 'not found' });
+  };
+  impl.state = state;
+  return impl;
+}
+
+/* Fake-clock driver. The step is smaller than the retry cadence on purpose:
+   node's mock timers fire an overdue timer at the END of the tick that
+   contains its due time, so a 2 s tick would stretch every 2.5 s retry to 4 s
+   and the run would stop looking like the real one. */
+async function tickFor(t, ms, step = 500) {
+  for (let left = ms; left > 0; left -= step) {
+    t.mock.timers.tick(Math.min(step, left));
+    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
+test('a head slower than the old 100 s budget still fills the menu', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 0 });
+  const impl = headServer({ headAt: 150000 });
+  const env = setup({ fetch: impl });
+  try {
+    await new Promise((resolve) => setImmediate(resolve));
+    await tickFor(t, 150000 + 6000);
+
+    assert.ok(impl.state.listAsks > 40,
+      'the list was asked more than the old 40 times: ' + impl.state.listAsks + ' asks');
+    assert.ok(impl.state.listAt.some((at) => at > 100000),
+      'and past the old 100 s wall clock, which is where 0.6.3 stopped');
+    const items = env.wrap.querySelectorAll('#subs-menu .pl-menu-item');
+    assert.equal(items.length, 2, 'Desligada + the track that arrived late');
+    assert.equal(items[1].textContent, 'Inglês');
+    assert.equal(env.wrap.querySelector('#pl-subs').hidden, false, 'the menu button is back');
+
+    // And the document of that track paints at the playhead.
+    const video = env.wrap.querySelector('video');
+    video.currentTime = 1;
+    video.dispatchEvent({ type: 'timeupdate' });
+    assert.equal(env.wrap.querySelector('.pl-captions').textContent, 'chegou',
+      'the caption layer follows the track that arrived after 100 s');
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('a download that stops moving gives up with a message, and comes back when it moves', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 0 });
+  // The measured pause: status 0, and the last rate still on the wire.
+  const impl = headServer({ rate: 4096, downloading: false, headAt: 150000 });
+  const env = setup({ fetch: impl });
+  const hint = () => env.wrap.querySelector('#player-hint');
+  try {
+    await new Promise((resolve) => setImmediate(resolve));
+    await tickFor(t, 100000);
+    assert.equal(/Download parado/.test(hint().textContent), false,
+      'nothing to report during the first 100 s');
+
+    await tickFor(t, 40000);
+    assert.match(hint().textContent, /Download parado/,
+      'the stall has a message, not a silent empty menu');
+    // The engine rewrites the hint on every manifest/segment event, so the
+    // reason also lives on our own line above the captions.
+    const note = () => env.wrap.querySelector('.pl-captions-note');
+    assert.ok(note(), 'the stall line is on our own element');
+    assert.match(note().textContent, /Download parado/);
+    assert.equal(env.wrap.querySelector('#subs-menu').children.length, 0, 'no invented track row');
+    const asksAtGiveUp = impl.state.listAsks;
+
+    // Nothing moves: the asks stop instead of hammering the probe forever.
+    await tickFor(t, 60000);
+    assert.equal(impl.state.listAsks, asksAtGiveUp, 'a stalled download is not asked again');
+
+    // The download moves again: the wait re-opens by itself, the head is read
+    // now, and the menu arrives without the viewer reopening the player.
+    impl.state.downloading = true;
+    impl.state.rate = 8192;
+    impl.state.headAt = 140000;
+    await tickFor(t, 6000);
+    assert.ok(impl.state.listAsks > asksAtGiveUp,
+      'progress re-opened the wait: ' + impl.state.listAsks + ' asks');
+    assert.equal(env.wrap.querySelector('#pl-subs').hidden, false, 'the menu is back');
+    assert.equal(/Download parado/.test(hint().textContent), false, 'and the message is gone');
+    assert.equal(note().style.display, 'none', 'including the line above the captions');
+  } finally {
+    env.player.destroy();
+  }
+});

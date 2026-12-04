@@ -23,6 +23,11 @@ import {
   segmentCadence,
   documentRetryOpen,
   documentRetryRemaining,
+  LIST_RETRY_MS,
+  createListWait,
+  noteListProgress,
+  listWaitOpen,
+  listCadence,
 } from './subbudget.js';
 
 const SUBS_TICK_MS = 250;
@@ -42,10 +47,6 @@ const DOC_RETRY_TRIES = 12;
    of a try count: a count covered the pass by a slim margin and could run out
    between two reads while the document was about to land. */
 const DOC_RETRY_MAX_TRANSLATED_MS = 8000;
-/* The track list is empty while the probe has not read the head of the file:
-   ask again while the download is still running, then let it go. */
-const LIST_RETRY_MS = 2500;
-const LIST_RETRY_MAX = 40;
 /* Automatic translation requests per mount, across every window (download,
    completion, list retries). A server that keeps answering "not yet" gets a few
    chances and then the original track stays. */
@@ -64,6 +65,7 @@ const SEGMENT_WINDOW = 4;
 const SEGMENT_HEADROOM = 6;
 const NOTICE_UNAVAILABLE = 'Tradução automática indisponível — usando a legenda original';
 const NOTICE_NO_DOCUMENT = 'Legenda ainda não disponível — tente outra faixa';
+const NOTICE_HEAD_STALLED = 'Download parado — a legenda aparece quando ele voltar';
 const NOTICE_TRANSLATING = 'Traduzindo… mostrando a legenda original';
 const CAPTION_FONT = 'clamp(17px, 2.4vh, 34px)';
 const CAPTION_FONT_BIG = 'clamp(24px, 3.4vh, 52px)';
@@ -93,7 +95,12 @@ export function createSubs(ctx) {
     retryTimer: null,
     retryDelay: 0,
     listTimer: null,
-    listTries: 0,
+    // The list wait as data (subbudget.js): while the download moves, the
+    // wait stays open; a download that has not moved for `LIST_STALL_MS`
+    // closes it. `listGaveUp` remembers that it was closed, so progress
+    // returning can re-open it instead of leaving the menu gone for good.
+    listWait: createListWait(),
+    listGaveUp: false,
     asked: false,
     asks: 0,
     // A 409 (no text track / no translator) is final for this mount: nothing
@@ -374,7 +381,8 @@ export function createSubs(ctx) {
      Portuguese track, during the download and after it. It only decides when a
      refused or "not yet" answer gets a second chance: the moment the file
      finishes, the probe reads a whole file and the translator that was off may
-     be back. */
+     be back. It is also what the list wait reads: the download moving is the
+     reason to keep asking. */
   function setProgress(progress) {
     const was = state.progress;
     const p = progress || {};
@@ -382,15 +390,39 @@ export function createSubs(ctx) {
       known: p.known === true,
       complete: p.complete === true,
       percentDone: Number(p.percentDone) || 0,
+      rate: Number(p.rate) || 0,
+      // The rate only counts while the torrent is actually downloading; a
+      // paused one keeps its last number on the wire (engine.js).
+      downloading: p.downloading !== false,
     };
+    const moved = noteListProgress(state.listWait, state.progress, Date.now());
+    // A stalled download that starts moving again is the reason to wait
+    // coming back: the menu returns by itself, with no reopen by the viewer.
+    if (moved && state.listGaveUp) {
+      state.listGaveUp = false;
+      if (state.notice === NOTICE_HEAD_STALLED) {
+        setNotice('');
+        setLiveNotice('');
+      }
+      if (!state.tracks.length && !state.listTimer) load();
+    }
     if (state.progress.complete && !was.complete) onDownloadComplete();
   }
 
-  /* The download is over. Re-open the window only when a previous answer can
-     actually change: an unanswered or in-flight ask will happen on its own (the
-     list path asks without looking at the download), and an accepted one has
-     already published the rendition. */
+  /* The download is over. A list that never filled gets one last read: with
+     every byte on disk the probe has a real answer, so "not yet" ends here
+     whatever the wait decided. When the list is already there, re-open the
+     translation window only if a previous answer can actually change: an
+     unanswered or in-flight ask will happen on its own (the list path asks
+     without looking at the download), and an accepted one has already
+     published the rendition. */
   function onDownloadComplete() {
+    if (!state.tracks.length) {
+      state.listGaveUp = false;
+      if (state.notice === NOTICE_HEAD_STALLED) setNotice('');
+      load();
+      return;
+    }
     if (nativePortuguese(state.tracks) || translatedTrack(state.tracks)) return;
     if (state.askOutcome !== 'transient' && state.askOutcome !== 'refused') return;
     if (state.asks >= ASK_MAX) return;
@@ -472,21 +504,46 @@ export function createSubs(ctx) {
     state.listTimer = null;
   }
 
+  /* The list is empty because the probe has not read the head of the file yet.
+     The wait is closed by staleness, never by a count (subbudget.js): while the
+     download moves it stays open — minutes if that is what the head takes —
+     and a download that has not moved for `LIST_STALL_MS` ends it, with a
+     message instead of a menu that silently never appears. */
   function scheduleListRetry(gen) {
     if (state.listTimer) return;
     const p = state.progress;
-    if (p.known && p.complete) return;              // nothing left to wait for
-    if (state.listTries >= LIST_RETRY_MAX) return;  // bounded: a file with no subtitles
+    // A finished download whose probe still reads no tracks is a verdict, not
+    // a wait: the file is whole on disk and its stream layout will not change.
+    if (p.known && p.complete) return;
+    if (!listWaitOpen(state.listWait, Date.now())) { giveUpList(); return; }
+    const delay = state.listWait.delay || LIST_RETRY_MS;
+    state.listWait.delay = listCadence(delay, false);
     state.listTimer = setTimeout(() => {
       state.listTimer = null;
       if (gen !== state.gen) return;
-      state.listTries++;
       load();
-    }, LIST_RETRY_MS);
+    }, delay);
     // A retry must never be the reason a Node process refuses to exit (the
     // tests and any headless host): in a browser there is no `unref`, so the
     // timer behaves as usual.
     if (state.listTimer && typeof state.listTimer.unref === 'function') state.listTimer.unref();
+  }
+
+  /* The download stopped moving before the probe could read the head: the menu
+     cannot appear, and a spinner-less empty menu would look like "this file has
+     no subtitles". The viewer is told why, and the message is not the end — a
+     download that moves again re-opens the wait and clears it. */
+  function giveUpList() {
+    clearListRetry();
+    state.listGaveUp = true;
+    state.listWait.delay = LIST_RETRY_MS;
+    if (!state.tracks.length) {
+      nodes.subs.hidden = true;
+      setNotice(NOTICE_HEAD_STALLED);
+      // The player's hint is rewritten by the engine on every manifest and
+      // segment event, so the reason lives on our own line too.
+      setLiveNotice(NOTICE_HEAD_STALLED);
+    }
   }
 
   /* The list, the (single) automatic translation request and the choice.
@@ -525,7 +582,13 @@ export function createSubs(ctx) {
       scheduleListRetry(gen);
       return;
     }
-    state.listTries = 0;
+    // Tracks arrived: the stall message (if any) stops being true.
+    state.listGaveUp = false;
+    state.listWait.delay = LIST_RETRY_MS;
+    if (state.notice === NOTICE_HEAD_STALLED) {
+      setNotice('');
+      setLiveNotice('');
+    }
 
     const native = nativePortuguese(state.tracks);
     if (native) {
@@ -1259,8 +1322,10 @@ export function createSubs(ctx) {
       }
     }
     // The notice follows the state, never the cue: a silent stretch still says
-    // "traduzindo…" while the translation is not the thing on screen.
-    setLiveNotice(translationPending() && !shown.translated ? NOTICE_TRANSLATING : '');
+    // "traduzindo…" while the translation is not the thing on screen. The
+    // stall line wins: it is why there is no track to translate.
+    setLiveNotice(state.notice === NOTICE_HEAD_STALLED ? NOTICE_HEAD_STALLED
+      : (translationPending() && !shown.translated ? NOTICE_TRANSLATING : ''));
     readSegments();
   }
 

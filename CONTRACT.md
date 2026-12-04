@@ -439,6 +439,22 @@ decide com a mesma regra do engine:
   tentativas (`DOC_RETRY_TRIES`, ~30 s), a linha sai do estado pendente — sem check, sem legenda inventada — e
   o jogador diz *"Legenda ainda não disponível — tente outra faixa"*.
 
+- **Lista de faixas vazia é espera, e a espera é por progresso, não por relógio** (T80). Enquanto o probe não
+  leu o cabeçalho do arquivo, `/subtitles` responde 200 com `tracks: []`, e o player repergunta. O orçamento
+  antigo era uma contagem: 40 tentativas a cada 2,5 s, ou seja, **100 s exatos** — e um torrent cuja cabeça
+  demorou mais que isso perdia o menu pelo resto do mount (sem mensagem, sem nova tentativa, e nem a
+  conclusão do download trazia o menu de volta). Hoje (`subbudget.js`, `LIST_*`):
+  - a espera fica aberta **enquanto o download se move**: `percentDone` cresceu, ou há bytes chegando
+    (`rateDownload > 0`). O rate existe porque `percentDone` só anda por peça concluída: com peças de 1 MiB a
+    8 KB/s o contador fica em 0,0 % por mais de dois minutos com a cabeça já sendo recebida (medido);
+  - ela fecha quando o download **não se move** por `LIST_STALL_MS` (120 s). Aí o menu não é inventado: o
+    `#player-hint` diz *"Download parado — a legenda aparece quando ele voltar"*;
+  - progresso voltando reabre a espera sozinho e limpa a mensagem — desistir não é veredito sobre o arquivo;
+  - cadência: 2,5 s enquanto há movimento, até 10 s quando parado (o probe é um `ffprobe` por pedido);
+  - download **completo** com lista vazia é veredito (o probe leu o arquivo inteiro): o menu fica oculto em
+    silêncio, uma última leitura é feita na transição para completo, e nada mais é pedido;
+  - arquivo local (sem download para observar) não tem "parado": a espera não fecha por relógio.
+
 - **Troca de faixa** — a linha escolhida é marcada na hora (estado otimista) e ganha `is-pending` com três
   pontos na própria linha; a confirmação é o documento daquela faixa **chegar**, nunca um timeout fixo. Uma
   troca cancela o pedido anterior (`AbortController`) e só a última seleção vale: o documento atrasado de

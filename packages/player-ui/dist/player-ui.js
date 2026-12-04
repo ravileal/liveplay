@@ -16375,10 +16375,14 @@ function createEngine(ctx) {
       const pct2 = Number(found && found.percentDone);
       state.downloadPct = Number.isFinite(pct2) ? pct2 * 100 : 0;
       if (ctx.subs && ctx.subs.setProgress) {
+        const rate = Number(found && found.rateDownload);
+        const downloading = Number(found && found.status) === 4;
         ctx.subs.setProgress({
           known: !!found && Number.isFinite(pct2),
           complete: Number.isFinite(pct2) ? pct2 >= 0.999 : false,
-          percentDone: Number.isFinite(pct2) ? pct2 : 0
+          percentDone: Number.isFinite(pct2) ? pct2 : 0,
+          rate: Number.isFinite(rate) && rate > 0 ? rate : 0,
+          downloading
         });
       }
       if (state.waiting) showWaiting();
@@ -16845,6 +16849,53 @@ function documentRetryRemaining(startedAt, now) {
   if (!Number.isFinite(at)) return DOC_RETRY_DEADLINE_MS;
   return Math.max(0, DOC_RETRY_DEADLINE_MS - (at - start));
 }
+var LIST_RETRY_MS = 2500;
+var LIST_RETRY_MAX_MS = 1e4;
+var LIST_STALL_MS = 12e4;
+var LIST_PROGRESS_EPSILON = 1e-4;
+function createListWait() {
+  return { pct: null, movedAt: 0, signal: false, delay: LIST_RETRY_MS };
+}
+function noteListProgress(wait, progress, now) {
+  const p = progress || {};
+  if (p.known !== true) return false;
+  const at = Number(now);
+  const pct2 = Number(p.percentDone);
+  const rate = p.downloading === false ? 0 : Number(p.rate);
+  if (!wait.signal) {
+    wait.signal = true;
+    wait.movedAt = Number.isFinite(at) ? at : 0;
+    if (Number.isFinite(pct2)) wait.pct = pct2;
+    return rate > 0;
+  }
+  let moved = false;
+  if (Number.isFinite(pct2)) {
+    if (wait.pct === null) {
+      wait.pct = pct2;
+      moved = true;
+    } else if (pct2 < wait.pct || pct2 - wait.pct >= LIST_PROGRESS_EPSILON) {
+      wait.pct = pct2;
+      moved = true;
+    }
+  }
+  if (rate > 0) moved = true;
+  if (moved) {
+    wait.movedAt = at;
+    wait.delay = LIST_RETRY_MS;
+  }
+  return moved;
+}
+function listWaitOpen(wait, now) {
+  if (!wait.signal) return true;
+  const at = Number(now);
+  if (!Number.isFinite(at)) return true;
+  return at - wait.movedAt < LIST_STALL_MS;
+}
+function listCadence(delay, gained) {
+  if (gained) return LIST_RETRY_MS;
+  const base = Number(delay) > 0 ? Number(delay) : LIST_RETRY_MS;
+  return Math.min(LIST_RETRY_MAX_MS, Math.round(base * 1.6));
+}
 
 // src/subs.js
 var SUBS_TICK_MS = 250;
@@ -16852,8 +16903,6 @@ var DOC_RETRY_MS = 400;
 var DOC_RETRY_MAX_MS = 4e3;
 var DOC_RETRY_TRIES = 12;
 var DOC_RETRY_MAX_TRANSLATED_MS = 8e3;
-var LIST_RETRY_MS = 2500;
-var LIST_RETRY_MAX = 40;
 var ASK_MAX = 6;
 var FALLBACK_RETRY_MS = 700;
 var FALLBACK_RETRY_MAX_MS = 4e3;
@@ -16862,6 +16911,7 @@ var SEGMENT_WINDOW = 4;
 var SEGMENT_HEADROOM = 6;
 var NOTICE_UNAVAILABLE = "Tradu\xE7\xE3o autom\xE1tica indispon\xEDvel \u2014 usando a legenda original";
 var NOTICE_NO_DOCUMENT = "Legenda ainda n\xE3o dispon\xEDvel \u2014 tente outra faixa";
+var NOTICE_HEAD_STALLED = "Download parado \u2014 a legenda aparece quando ele voltar";
 var NOTICE_TRANSLATING = "Traduzindo\u2026 mostrando a legenda original";
 var CAPTION_FONT = "clamp(17px, 2.4vh, 34px)";
 var CAPTION_FONT_BIG = "clamp(24px, 3.4vh, 52px)";
@@ -16888,7 +16938,12 @@ function createSubs(ctx) {
     retryTimer: null,
     retryDelay: 0,
     listTimer: null,
-    listTries: 0,
+    // The list wait as data (subbudget.js): while the download moves, the
+    // wait stays open; a download that has not moved for `LIST_STALL_MS`
+    // closes it. `listGaveUp` remembers that it was closed, so progress
+    // returning can re-open it instead of leaving the menu gone for good.
+    listWait: createListWait(),
+    listGaveUp: false,
     asked: false,
     asks: 0,
     // A 409 (no text track / no translator) is final for this mount: nothing
@@ -17106,11 +17161,30 @@ function createSubs(ctx) {
     state.progress = {
       known: p.known === true,
       complete: p.complete === true,
-      percentDone: Number(p.percentDone) || 0
+      percentDone: Number(p.percentDone) || 0,
+      rate: Number(p.rate) || 0,
+      // The rate only counts while the torrent is actually downloading; a
+      // paused one keeps its last number on the wire (engine.js).
+      downloading: p.downloading !== false
     };
+    const moved = noteListProgress(state.listWait, state.progress, Date.now());
+    if (moved && state.listGaveUp) {
+      state.listGaveUp = false;
+      if (state.notice === NOTICE_HEAD_STALLED) {
+        setNotice("");
+        setLiveNotice("");
+      }
+      if (!state.tracks.length && !state.listTimer) load();
+    }
     if (state.progress.complete && !was.complete) onDownloadComplete();
   }
   function onDownloadComplete() {
+    if (!state.tracks.length) {
+      state.listGaveUp = false;
+      if (state.notice === NOTICE_HEAD_STALLED) setNotice("");
+      load();
+      return;
+    }
     if (nativePortuguese(state.tracks) || translatedTrack(state.tracks)) return;
     if (state.askOutcome !== "transient" && state.askOutcome !== "refused") return;
     if (state.asks >= ASK_MAX) return;
@@ -17168,14 +17242,28 @@ function createSubs(ctx) {
     if (state.listTimer) return;
     const p = state.progress;
     if (p.known && p.complete) return;
-    if (state.listTries >= LIST_RETRY_MAX) return;
+    if (!listWaitOpen(state.listWait, Date.now())) {
+      giveUpList();
+      return;
+    }
+    const delay = state.listWait.delay || LIST_RETRY_MS;
+    state.listWait.delay = listCadence(delay, false);
     state.listTimer = setTimeout(() => {
       state.listTimer = null;
       if (gen !== state.gen) return;
-      state.listTries++;
       load();
-    }, LIST_RETRY_MS);
+    }, delay);
     if (state.listTimer && typeof state.listTimer.unref === "function") state.listTimer.unref();
+  }
+  function giveUpList() {
+    clearListRetry();
+    state.listGaveUp = true;
+    state.listWait.delay = LIST_RETRY_MS;
+    if (!state.tracks.length) {
+      nodes.subs.hidden = true;
+      setNotice(NOTICE_HEAD_STALLED);
+      setLiveNotice(NOTICE_HEAD_STALLED);
+    }
   }
   function load() {
     const gen = ++state.gen;
@@ -17205,7 +17293,12 @@ function createSubs(ctx) {
       scheduleListRetry(gen);
       return;
     }
-    state.listTries = 0;
+    state.listGaveUp = false;
+    state.listWait.delay = LIST_RETRY_MS;
+    if (state.notice === NOTICE_HEAD_STALLED) {
+      setNotice("");
+      setLiveNotice("");
+    }
     const native = nativePortuguese(state.tracks);
     if (native) {
       state.translation = "off";
@@ -17798,7 +17891,7 @@ function createSubs(ctx) {
         layer.style.display = "block";
       }
     }
-    setLiveNotice(translationPending() && !shown.translated ? NOTICE_TRANSLATING : "");
+    setLiveNotice(state.notice === NOTICE_HEAD_STALLED ? NOTICE_HEAD_STALLED : translationPending() && !shown.translated ? NOTICE_TRANSLATING : "");
     readSegments();
   }
   function destroy() {
