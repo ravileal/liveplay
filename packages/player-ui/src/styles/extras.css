@@ -10,14 +10,22 @@
 .lp-root .pl-seek { position: relative; }
 
 /* ------------------------------------------------------- download ring */
+/* One number for the circle's size: the ring paints it and the "aguardando
+   dados" pill hangs below it (player.css reads `--pl-ring-size`), so the two
+   cannot drift apart when the breakpoint changes. */
+.lp-root .pl {
+  --pl-ring-size: 150px;
+  /* Air between the ring's bottom edge and the pill's top edge. */
+  --pl-ring-gap: 8px;
+}
 .lp-root .seek-ring {
   position: absolute;
   left: 0;
   right: 0;
   top: 0;
   bottom: 0;
-  width: 150px;
-  height: 150px;
+  width: var(--pl-ring-size);
+  height: var(--pl-ring-size);
   margin: auto;
   display: flex;
   align-items: center;
@@ -581,7 +589,7 @@
 
 /* ------------------------------------------------------------ small screens */
 @media (max-width: 760px) {
-.lp-root .seek-ring { width: 108px; height: 108px; }
+.lp-root .pl { --pl-ring-size: 108px; }
 .lp-root .seek-ring-label { font-size: 15px; }
 .lp-root .seek-ring.is-buffering .seek-ring-label { font-size: 17px; }
 .lp-root .seek-preview { width: 148px; height: 84px; }

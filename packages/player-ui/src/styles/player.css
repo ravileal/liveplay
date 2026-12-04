@@ -346,7 +346,20 @@
 }
 .lp-root .pl-waiting[hidden] { display: none; }
 
-/* Os dois dividem o centro do quadro: um em cima do outro só parecia bug. */
+/* Waiting with the ring on screen: the pill belongs BELOW the circle. Both are
+   centred on the same point, so left where they were the pill painted across
+   the ring's own number (z-index 5 over 2) and the overlay read as "the text
+   sits on top of the loading". With `.is-waiting` on the root the ring is
+   always up (chrome.setLoading runs with the same state), so the pill hangs one
+   `--pl-ring-gap` below the ring's bottom edge — the top edge moves, not the
+   centring, so the gap does not depend on how long the label is. */
+.lp-root .pl.is-waiting .pl-waiting {
+  top: calc(50% + var(--pl-ring-size) * 0.5 + var(--pl-ring-gap));
+  transform: translate(-50%, 0);
+}
+
+/* O glyph de play sai de cena enquanto o aviso está na tela: sem o ringue ele
+   divide o centro com o texto, e um em cima do outro só parecia bug. */
 .lp-root .pl.is-waiting .pl-big-play { opacity: 0; pointer-events: none; }
 
 /* ---------------------------------------------------------------- bottom bar */

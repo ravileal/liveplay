@@ -298,6 +298,10 @@
 .lp-root .pl-waiting[hidden] {
   display: none;
 }
+.lp-root .pl.is-waiting .pl-waiting {
+  top: calc(50% + var(--pl-ring-size) * 0.5 + var(--pl-ring-gap));
+  transform: translate(-50%, 0);
+}
 .lp-root .pl.is-waiting .pl-big-play {
   opacity: 0;
   pointer-events: none;
@@ -1339,14 +1343,18 @@
 .lp-root .pl-seek {
   position: relative;
 }
+.lp-root .pl {
+  --pl-ring-size: 150px;
+  --pl-ring-gap: 8px;
+}
 .lp-root .seek-ring {
   position: absolute;
   left: 0;
   right: 0;
   top: 0;
   bottom: 0;
-  width: 150px;
-  height: 150px;
+  width: var(--pl-ring-size);
+  height: var(--pl-ring-size);
   margin: auto;
   display: flex;
   align-items: center;
@@ -1884,9 +1892,8 @@
   }
 }
 @media (max-width: 760px) {
-  .lp-root .seek-ring {
-    width: 108px;
-    height: 108px;
+  .lp-root .pl {
+    --pl-ring-size: 108px;
   }
   .lp-root .seek-ring-label {
     font-size: 15px;
