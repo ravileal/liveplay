@@ -78,6 +78,9 @@ export function createEngine(ctx) {
     lastSaveAt: 0,
     destroyed: false,
     seekPending: false,
+    // The seek in flight is a promise the viewer asked for (opening pill),
+    // not an incidental seek: it must not be dropped silently.
+    seekHold: false,
   };
 
   /* Keeps insisting on a seek the growing playlist has not covered yet. */
@@ -273,13 +276,31 @@ export function createEngine(ctx) {
     } catch (e) { return 0; }
   }
 
+  /* Can the source still produce more? A frozen frontier means two different
+     things depending on this: a torrent waiting 25 s for the pieces of the next
+     fragment (normal, the jump must keep waiting) or a download the viewer
+     stopped (nothing will ever come, say so instead of waiting forever).
+     A missing snapshot is not proof of death, and a local remux has no torrent
+     to ask about. */
+  function sourceAlive() {
+    if (isLocal) return true;
+    const t = state.torrent;
+    if (!t) return true;
+    const status = Number(t.status);
+    if (!Number.isFinite(status)) return true;
+    return status !== 0;    // Transmission: 0 = stopped
+  }
+
   function tickSeekGuard() {
-    const verdict = guard.tick(Number(video.currentTime) || 0, producedFrontier(), Date.now());
+    const verdict = guard.tick(Number(video.currentTime) || 0, producedFrontier(), Date.now(), { alive: sourceAlive() });
     if (verdict === 'retry') {
       state.seekPending = true;
       const target = guard.target();
       try { video.currentTime = target; } catch (e) { /* seek before metadata */ }
       refreshLoading();
+      // The pills repaint from here: a committed jump keeps its own waiting
+      // state on screen until this lands.
+      ctx.ui.paintProgress();
       return;
     }
     if (verdict === 'wait') {
@@ -289,13 +310,19 @@ export function createEngine(ctx) {
       // the ring says a seek is still in flight.
       state.seekPending = true;
       refreshLoading();
+      ctx.ui.paintProgress();
       return;
     }
     if (verdict === 'landed' || verdict === 'expired') {
-      // Expired is silent on purpose: the user only sees that the playhead
-      // stopped, never an error about a seek the server had not produced yet.
+      // A committed jump that cannot be completed is not silent: the pill goes
+      // back to its normal label and the hint says why the playhead stayed.
+      if (verdict === 'expired' && state.seekHold) {
+        ctx.ui.setHint('a abertura ainda não baixou. toque na pill para esperar de novo.');
+      }
       state.seekPending = false;
+      state.seekHold = false;
       refreshLoading();
+      ctx.ui.paintProgress();
     }
   }
 
@@ -420,19 +447,44 @@ export function createEngine(ctx) {
     ctx.ui.reveal();
   }
 
-  function seekTo(seconds) {
+  /* `opts.hold` marks a committed jump (the opening pill): the target is a
+     promise, so it is bounded by the probe's real length and not by what the
+     playlist has produced so far. Clamping the TARGET to the produced prefix
+     would make the seek land exactly on the frontier and look successful —
+     the silent half of the "it only jumps as far as the download got" report. */
+  function seekTo(seconds, seekOpts) {
+    const hold = !!(seekOpts && seekOpts.hold);
     const total = clockTotal();
-    // A growing playlist is not a limit: a seek past the produced prefix is a
-    // place the guard waits for, not a request to clamp to what exists.
-    const limit = total.seconds > 0 && !total.live ? total.seconds : Number.MAX_SAFE_INTEGER;
+    const producedIsALimit = !hold && total.seconds > 0 && !total.live;
+    const limit = hold
+      ? (state.duration > 0 ? state.duration : Number.MAX_SAFE_INTEGER)
+      : (producedIsALimit ? total.seconds : Number.MAX_SAFE_INTEGER);
     const next = Math.min(limit, Math.max(0, Number(seconds) || 0));
     // The playlist may still be growing: remember where the user wants to be,
     // so the periodic tick can insist on it while hls.js clamps to the
     // frontier of what has already been produced. `now` and the position we
     // are leaving are the guard's clock and its direction.
-    guard.arm(next, Date.now(), Number(video.currentTime) || 0);
+    guard.arm(next, Date.now(), Number(video.currentTime) || 0, { hold });
+    state.seekHold = hold;
     try { video.currentTime = next; } catch (e) { /* seek before metadata */ }
     resetWaitingClock();
+    ctx.ui.paintProgress();
+  }
+
+  /* What the pills need to know about a seek in flight: the guard's target,
+     whether it is a committed jump, and whether it is still pending. */
+  function seekState() {
+    const goal = guard.target();
+    return { pending: goal !== null && state.seekPending, target: goal, hold: goal !== null && state.seekHold };
+  }
+
+  /* Drop the seek in flight (a second press on a waiting pill): the playhead
+     stays where it is and nothing is remembered. */
+  function cancelSeek() {
+    guard.cancel();
+    state.seekPending = false;
+    state.seekHold = false;
+    refreshLoading();
     ctx.ui.paintProgress();
   }
 
@@ -672,6 +724,7 @@ export function createEngine(ctx) {
     state.gen++;
     guard.cancel();
     state.seekPending = false;
+    state.seekHold = false;
     savePosition();
     reportSnapshot();
     clearTimers();
@@ -688,7 +741,7 @@ export function createEngine(ctx) {
 
   return {
     state, thumbs, streamPath, markersPath, posKey, pctKey,
-    start, destroy, toggle, seekTo, seekBy, retry, tryPlay, refreshLoading,
+    start, destroy, toggle, seekTo, seekBy, seekState, cancelSeek, retry, tryPlay, refreshLoading,
     downloadPct: () => state.downloadPct,
     setAutoplay: (value) => { state.autoplay = value !== false; },
   };

@@ -105,6 +105,45 @@ test('a frontier that stopped growing expires after stallMs and drops the target
   assert.equal(guard.tick(4, 4, 1000 + 60000), 'idle');
 });
 
+/* A committed jump (the opening pill) is a promise, and the freeze it has to
+   survive is the NORMAL state of a downloading file: the remuxer waits up to
+   25 s for the pieces of the next fragment, so the produced frontier stands
+   still for longer than the stall clock. Dropping the target there is the
+   "the button only jumps as far as the download got" report: the playhead
+   parks on the frontier and nobody ever reopens the request. */
+test('a held target outlives a production freeze that is longer than the stall clock', () => {
+  const guard = createSeekGuard({ retryMs: 1200, stallMs: 20000 });
+  guard.arm(162, 0, 80, { hold: true });
+  assert.equal(guard.tick(120, 120, 0), 'wait');
+  assert.equal(guard.held(), true);
+  // 40 s and then two minutes of frozen production, torrent still alive.
+  assert.equal(guard.tick(120, 120, 40000), 'wait');
+  assert.equal(guard.tick(120, 120, 120000), 'wait');
+  assert.equal(guard.target(), 162, 'the requested end of the opening survives');
+  assert.equal(guard.held(), true);
+  // The bytes arrive: the jump is re-applied and lands by itself.
+  assert.equal(guard.tick(120, 163, 121000), 'retry');
+  assert.equal(guard.tick(162.1, 163, 121400), 'landed');
+  assert.equal(guard.target(), null);
+});
+
+test('a held target is dropped only when the source can no longer produce', () => {
+  const guard = createSeekGuard({ stallMs: 20000 });
+  guard.arm(162, 0, 80, { hold: true });
+  assert.equal(guard.tick(120, 120, 0), 'wait');
+  // Stopped torrent: waiting forever would be a lie, so the hold expires.
+  assert.equal(guard.tick(120, 120, 20001, { alive: false }), 'expired');
+  assert.equal(guard.target(), null);
+  assert.equal(guard.held(), false);
+});
+
+test('a plain seek keeps the stall deadline the hold was carved out for', () => {
+  const guard = createSeekGuard({ stallMs: 20000 });
+  guard.arm(900, 0, 4);
+  assert.equal(guard.tick(4, 4, 0), 'wait');
+  assert.equal(guard.tick(4, 4, 20001), 'expired', 'a drag is not a promise');
+});
+
 test('a frontier that keeps growing keeps the target alive past any wall-clock deadline', () => {
   const guard = createSeekGuard({ retryMs: 1200, stallMs: 20000 });
   // The 0.3.8 repro: 60 % of an episode (881 s) clicked while production was

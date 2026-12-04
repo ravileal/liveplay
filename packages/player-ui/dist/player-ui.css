@@ -1862,6 +1862,34 @@
 .lp-root .pl-pill[hidden] {
   display: none;
 }
+.lp-root .pl-pill.is-waiting {
+  cursor: progress;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.86);
+}
+.lp-root .pl-pill.is-waiting::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin-left: 9px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: lp-pill-wait 1.1s ease-in-out infinite;
+}
+@keyframes lp-pill-wait {
+  0%, 100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lp-root .pl-pill.is-waiting::after {
+    animation: none;
+    opacity: 0.8;
+  }
+}
 .lp-root .pl-pill:hover,
 .lp-root .pl-pill:focus,
 .lp-root .pl-pill:focus-visible {

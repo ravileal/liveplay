@@ -53,6 +53,11 @@ node deeplink_v1.js              # deep link ?hash=&index=&autoplay=1: abre no a
 node local_v1.js                 # arquivo da biblioteca (?local=<ref>) e o Fechar escondido no iframe
 node report_v1.js                # &report= (POST a cada 15 s, pause, pagehide) e &translate=1 + OK alternando
 
+# Pular abertura com o arquivo ainda baixando (fixture próprio, não precisa do app):
+bash skip_fixture_media.sh       # 1422 s de HLS fMP4 em $TMPDIR/liveplay-skip-fixture (~1 min)
+node skip_intro_target.js        # 10 apertos com a produção parada + 10 com a produção
+                                 # chegando depois + arquivo completo; imprime o JSON medido
+
 `lib_mount.js`, `lib_chrome.js` e `local_v1.js` rodam contra o **sandbox** (o token sai de
 `infra/sandbox/.env`, em `PLAYER_TOKEN`) e precisam de um player com `LIBRARY_ROOT` apontando para uma biblioteca
 que tenha o arquivo (`LOCAL_PATH`, padrão: o episódio de Tokyo Revengers do sandbox)

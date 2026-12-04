@@ -20,9 +20,18 @@
  *
  * The deadline is not wall-clock time but the frontier itself: as long as the
  * produced frontier keeps growing, the target is still reachable and the guard
- * keeps waiting. Only a frontier that stopped growing for `stallMs` counts as
- * a real stall, and then the guard gives up (silently) instead of waiting
- * forever on a download that stopped.
+ * keeps waiting. A frontier that stopped growing for `stallMs` counts as a
+ * real stall, and the guard gives up instead of waiting forever on a download
+ * that stopped.
+ *
+ * There is one exception, and it is the opening pill: a `hold` target is a
+ * promise the viewer just asked for, so a frozen frontier does not expire it
+ * while the source can still produce. A torrent's remux stands still for up to
+ * 25 s waiting for the pieces of the next fragment — measured — so the plain
+ * stall clock dropped a perfectly reachable jump and parked the playhead on
+ * the frontier, which is exactly the "it only jumps as far as the download
+ * got" report. A hold target is dropped only when the source itself is gone
+ * (`alive: false`).
  */
 
 const TOLERANCE_S = 0.5;
@@ -42,6 +51,7 @@ export function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, s
 
   let goal = null;
   let forward = true;
+  let pinned = false;
   let lastGrow = 0;
   let lastEdge = 0;
   let nextRetry = 0;
@@ -50,6 +60,7 @@ export function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, s
   function clear() {
     goal = null;
     forward = true;
+    pinned = false;
     lastGrow = 0;
     lastEdge = 0;
     nextRetry = 0;
@@ -68,14 +79,16 @@ export function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, s
        slot and the stall clock all start over from `now`. `from` is where the
        playhead was when the user asked; it fixes the direction, because a
        forward seek can be won by playing into the target and a backward one
-       cannot. */
-    arm(target, now, from) {
+       cannot. `opts.hold` marks a target the viewer committed to (the opening
+       pill): it survives a frozen frontier while the source is alive. */
+    arm(target, now, from, opts) {
       const to = Number(target);
       const at = Number(now);
       if (!Number.isFinite(to) || !Number.isFinite(at)) { clear(); return; }
       const start = Number(from);
       goal = to;
       forward = !Number.isFinite(start) || to >= start;
+      pinned = !!(opts && opts.hold);
       lastGrow = at;
       lastEdge = 0;
       nextRetry = at;
@@ -90,14 +103,23 @@ export function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, s
       return goal;
     },
 
-    /* tick(position, frontier, now) -> 'idle' | 'wait' | 'retry' | 'landed' | 'expired'.
+    /* True while the remembered target is a committed jump (opening pill). */
+    held() {
+      return pinned && goal !== null;
+    },
+
+    /* tick(position, frontier, now, opts) -> 'idle' | 'wait' | 'retry' | 'landed' | 'expired'.
        `frontier` is what production has announced so far (0 when nothing is
        seekable). Every tick that grows it by more than GROWTH_S restarts the
        stall clock.
 
        'wait' is the answer of a guard whose target the playlist cannot cover
-       yet: the caller keeps the target and leaves the media element alone. */
-    tick(position, frontier, now) {
+       yet: the caller keeps the target and leaves the media element alone.
+
+       `opts.alive === false` is the source saying it cannot produce any more
+       (a stopped torrent): then even a hold target expires on the stall
+       clock, and the caller is expected to say so instead of waiting forever. */
+    tick(position, frontier, now, opts) {
       if (goal === null) return 'idle';
       const at = Number(now);
       if (!Number.isFinite(at)) return 'idle';
@@ -113,8 +135,13 @@ export function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, s
         lastGrow = at;
       }
       if (at - lastGrow > stall) {
-        clear();
-        return 'expired';
+        const alive = !(opts && opts.alive === false);
+        // A committed jump waits for the bytes; only a source that cannot
+        // produce any more is allowed to drop it.
+        if (!(pinned && alive)) {
+          clear();
+          return 'expired';
+        }
       }
       // The playlist does not cover the target yet: a seek now would clamp
       // right back to the frontier and reset the buffer.

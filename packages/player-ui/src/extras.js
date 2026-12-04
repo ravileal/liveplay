@@ -29,6 +29,7 @@ const STRIP_THUMB_GAP_MS = 90;
 const STRIP_THUMB_W = 320;      // the width the approved drawer asked for
 
 const SKIP_TEXT = 'Pular abertura';
+const WAIT_TEXT = 'Aguardando abertura…';
 const NEXT_TEXT = 'Próximo episódio';
 
 export function createExtras(ctx) {
@@ -43,6 +44,9 @@ export function createExtras(ctx) {
     markers: sanitizeMarkers(null),
     chapters: [],
     shown: { intro: false, next: false },
+    // A press on the opening pill whose bytes have not arrived yet: the jump is
+    // committed and the pill stays on screen, saying so, until it lands.
+    introWait: false,
     torrent: null,
     peeking: false,
     // Sessions drawer (the panel) and its foot (the sliver behind the HUD).
@@ -109,7 +113,7 @@ export function createExtras(ctx) {
 
   /* ---------------------------------------------------------------- pills */
 
-  function setPill(pill, key, show) {
+  function setPill(pill, key, show, text) {
     if (!pill) return;
     const was = state.shown[key];
     if (!show && doc.activeElement === pill) {
@@ -122,10 +126,13 @@ export function createExtras(ctx) {
     if (show && !was) claim(pill);
     if (show) {
       // The label is fixed text: the OSD never counts down on its own, the
-      // host decides what "next" means.
-      const text = key === 'next' ? NEXT_TEXT : SKIP_TEXT;
-      if (pill.textContent !== text) pill.textContent = text;
-      pill.setAttribute('aria-label', text);
+      // host decides what "next" means. A pill waiting for the bytes of the
+      // opening says so instead of pretending the press did nothing.
+      const base = key === 'next' ? NEXT_TEXT : SKIP_TEXT;
+      const label = text || base;
+      if (pill.textContent !== label) pill.textContent = label;
+      pill.setAttribute('aria-label', label);
+      pill.classList.toggle('is-waiting', label !== base);
     }
   }
 
@@ -134,8 +141,19 @@ export function createExtras(ctx) {
     const t = Number(position == null ? at() : position) || 0;
     const markers = state.markers;
 
-    const introOn = !!markers.intro && spanHas(markers.intro, t) && !video.ended;
-    setPill(nodes.skipIntro, 'intro', introOn);
+    // The opening jump is a commitment, not a request: while the engine is
+    // still holding that target the pill stays on screen and says it is
+    // waiting, instead of hiding (or going back to "Pular abertura") as if
+    // the playhead had already moved.
+    const seek = typeof ctx.eng.seekState === 'function'
+      ? ctx.eng.seekState()
+      : { pending: false, target: null, hold: false };
+    if (state.introWait && (!seek.hold || !markers.intro)) state.introWait = false;
+    const introTarget = markers.intro ? markers.intro.end : 0;
+    const waitingIntro = state.introWait && t < introTarget - 1;
+
+    const introOn = !!markers.intro && (waitingIntro || spanHas(markers.intro, t)) && !video.ended;
+    setPill(nodes.skipIntro, 'intro', introOn, waitingIntro ? WAIT_TEXT : SKIP_TEXT);
 
     // No `onNext`, no pill: this UI never navigates by itself.
     const end = !!(video && video.ended);
@@ -149,12 +167,23 @@ export function createExtras(ctx) {
   function skipIntro() {
     const intro = state.markers.intro;
     if (!intro) return false;
+    // A second press while the jump is still waiting is the way out: the
+    // commitment is dropped and the playhead stays where it is, with the pill
+    // back to its normal label (there is nothing to pretend).
+    if (state.introWait && typeof ctx.eng.cancelSeek === 'function') {
+      ctx.eng.cancelSeek();
+      state.introWait = false;
+      tick();
+      return true;
+    }
     const total = duration();
     let to = intro.end;
     if (total > 0) to = Math.min(to, Math.max(0, total - 0.25));
-    ctx.eng.seekTo(to);
-    state.shown.intro = false;
-    if (nodes.skipIntro) nodes.skipIntro.hidden = true;
+    // `hold`: the end of the opening is where the viewer asked to be. The
+    // engine keeps that target while production catches up and lands on it;
+    // the pill owns the visible waiting state until then.
+    ctx.eng.seekTo(to, { hold: true });
+    state.introWait = true;
     tick();
     return true;
   }

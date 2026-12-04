@@ -16072,6 +16072,7 @@ function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, stallMs 
   const stall = ms(stallMs, STALL_MS);
   let goal = null;
   let forward = true;
+  let pinned = false;
   let lastGrow = 0;
   let lastEdge = 0;
   let nextRetry = 0;
@@ -16079,6 +16080,7 @@ function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, stallMs 
   function clear() {
     goal = null;
     forward = true;
+    pinned = false;
     lastGrow = 0;
     lastEdge = 0;
     nextRetry = 0;
@@ -16093,8 +16095,9 @@ function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, stallMs 
        slot and the stall clock all start over from `now`. `from` is where the
        playhead was when the user asked; it fixes the direction, because a
        forward seek can be won by playing into the target and a backward one
-       cannot. */
-    arm(target, now, from) {
+       cannot. `opts.hold` marks a target the viewer committed to (the opening
+       pill): it survives a frozen frontier while the source is alive. */
+    arm(target, now, from, opts) {
       const to = Number(target);
       const at = Number(now);
       if (!Number.isFinite(to) || !Number.isFinite(at)) {
@@ -16104,6 +16107,7 @@ function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, stallMs 
       const start = Number(from);
       goal = to;
       forward = !Number.isFinite(start) || to >= start;
+      pinned = !!(opts && opts.hold);
       lastGrow = at;
       lastEdge = 0;
       nextRetry = at;
@@ -16115,14 +16119,22 @@ function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, stallMs 
     target() {
       return goal;
     },
-    /* tick(position, frontier, now) -> 'idle' | 'wait' | 'retry' | 'landed' | 'expired'.
+    /* True while the remembered target is a committed jump (opening pill). */
+    held() {
+      return pinned && goal !== null;
+    },
+    /* tick(position, frontier, now, opts) -> 'idle' | 'wait' | 'retry' | 'landed' | 'expired'.
            `frontier` is what production has announced so far (0 when nothing is
            seekable). Every tick that grows it by more than GROWTH_S restarts the
            stall clock.
     
            'wait' is the answer of a guard whose target the playlist cannot cover
-           yet: the caller keeps the target and leaves the media element alone. */
-    tick(position, frontier, now) {
+           yet: the caller keeps the target and leaves the media element alone.
+    
+           `opts.alive === false` is the source saying it cannot produce any more
+           (a stopped torrent): then even a hold target expires on the stall
+           clock, and the caller is expected to say so instead of waiting forever. */
+    tick(position, frontier, now, opts) {
       if (goal === null) return "idle";
       const at = Number(now);
       if (!Number.isFinite(at)) return "idle";
@@ -16138,8 +16150,11 @@ function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, stallMs 
         lastGrow = at;
       }
       if (at - lastGrow > stall) {
-        clear();
-        return "expired";
+        const alive = !(opts && opts.alive === false);
+        if (!(pinned && alive)) {
+          clear();
+          return "expired";
+        }
       }
       if (known <= 0 || known < goal - near) return "wait";
       if (at < nextRetry) return "idle";
@@ -16217,7 +16232,10 @@ function createEngine(ctx) {
     reportAt: 0,
     lastSaveAt: 0,
     destroyed: false,
-    seekPending: false
+    seekPending: false,
+    // The seek in flight is a promise the viewer asked for (opening pill),
+    // not an incidental seek: it must not be dropped silently.
+    seekHold: false
   };
   const guard = createSeekGuard();
   const bound = [];
@@ -16370,8 +16388,16 @@ function createEngine(ctx) {
       return 0;
     }
   }
+  function sourceAlive() {
+    if (isLocal) return true;
+    const t = state.torrent;
+    if (!t) return true;
+    const status2 = Number(t.status);
+    if (!Number.isFinite(status2)) return true;
+    return status2 !== 0;
+  }
   function tickSeekGuard() {
-    const verdict = guard.tick(Number(video.currentTime) || 0, producedFrontier(), Date.now());
+    const verdict = guard.tick(Number(video.currentTime) || 0, producedFrontier(), Date.now(), { alive: sourceAlive() });
     if (verdict === "retry") {
       state.seekPending = true;
       const target2 = guard.target();
@@ -16380,16 +16406,23 @@ function createEngine(ctx) {
       } catch (e) {
       }
       refreshLoading();
+      ctx.ui.paintProgress();
       return;
     }
     if (verdict === "wait") {
       state.seekPending = true;
       refreshLoading();
+      ctx.ui.paintProgress();
       return;
     }
     if (verdict === "landed" || verdict === "expired") {
+      if (verdict === "expired" && state.seekHold) {
+        ctx.ui.setHint("a abertura ainda n\xE3o baixou. toque na pill para esperar de novo.");
+      }
       state.seekPending = false;
+      state.seekHold = false;
       refreshLoading();
+      ctx.ui.paintProgress();
     }
   }
   function torrentState() {
@@ -16493,16 +16526,30 @@ function createEngine(ctx) {
     }
     ctx.ui.reveal();
   }
-  function seekTo(seconds) {
+  function seekTo(seconds, seekOpts) {
+    const hold = !!(seekOpts && seekOpts.hold);
     const total = clockTotal();
-    const limit = total.seconds > 0 && !total.live ? total.seconds : Number.MAX_SAFE_INTEGER;
+    const producedIsALimit = !hold && total.seconds > 0 && !total.live;
+    const limit = hold ? state.duration > 0 ? state.duration : Number.MAX_SAFE_INTEGER : producedIsALimit ? total.seconds : Number.MAX_SAFE_INTEGER;
     const next = Math.min(limit, Math.max(0, Number(seconds) || 0));
-    guard.arm(next, Date.now(), Number(video.currentTime) || 0);
+    guard.arm(next, Date.now(), Number(video.currentTime) || 0, { hold });
+    state.seekHold = hold;
     try {
       video.currentTime = next;
     } catch (e) {
     }
     resetWaitingClock();
+    ctx.ui.paintProgress();
+  }
+  function seekState() {
+    const goal = guard.target();
+    return { pending: goal !== null && state.seekPending, target: goal, hold: goal !== null && state.seekHold };
+  }
+  function cancelSeek() {
+    guard.cancel();
+    state.seekPending = false;
+    state.seekHold = false;
+    refreshLoading();
     ctx.ui.paintProgress();
   }
   function seekBy(delta, side) {
@@ -16720,6 +16767,7 @@ function createEngine(ctx) {
     state.gen++;
     guard.cancel();
     state.seekPending = false;
+    state.seekHold = false;
     savePosition();
     reportSnapshot();
     clearTimers();
@@ -16748,6 +16796,8 @@ function createEngine(ctx) {
     toggle,
     seekTo,
     seekBy,
+    seekState,
+    cancelSeek,
     retry,
     tryPlay,
     refreshLoading,
@@ -17998,6 +18048,7 @@ var STRIP_THUMB_BATCH = 2;
 var STRIP_THUMB_GAP_MS = 90;
 var STRIP_THUMB_W = 320;
 var SKIP_TEXT = "Pular abertura";
+var WAIT_TEXT = "Aguardando abertura\u2026";
 var NEXT_TEXT = "Pr\xF3ximo epis\xF3dio";
 function createExtras(ctx) {
   const nodes = ctx.nodes;
@@ -18010,6 +18061,9 @@ function createExtras(ctx) {
     markers: sanitizeMarkers(null),
     chapters: [],
     shown: { intro: false, next: false },
+    // A press on the opening pill whose bytes have not arrived yet: the jump is
+    // committed and the pill stays on screen, saying so, until it lands.
+    introWait: false,
     torrent: null,
     peeking: false,
     // Sessions drawer (the panel) and its foot (the sliver behind the HUD).
@@ -18063,7 +18117,7 @@ function createExtras(ctx) {
     }
     return true;
   }
-  function setPill(pill, key, show) {
+  function setPill(pill, key, show, text) {
     if (!pill) return;
     const was = state.shown[key];
     if (!show && doc.activeElement === pill) {
@@ -18076,17 +18130,23 @@ function createExtras(ctx) {
     state.shown[key] = !!show;
     if (show && !was) claim(pill);
     if (show) {
-      const text = key === "next" ? NEXT_TEXT : SKIP_TEXT;
-      if (pill.textContent !== text) pill.textContent = text;
-      pill.setAttribute("aria-label", text);
+      const base = key === "next" ? NEXT_TEXT : SKIP_TEXT;
+      const label = text || base;
+      if (pill.textContent !== label) pill.textContent = label;
+      pill.setAttribute("aria-label", label);
+      pill.classList.toggle("is-waiting", label !== base);
     }
   }
   function tick(position) {
     if (state.destroyed) return;
     const t = Number(position == null ? at() : position) || 0;
     const markers = state.markers;
-    const introOn = !!markers.intro && spanHas(markers.intro, t) && !video.ended;
-    setPill(nodes.skipIntro, "intro", introOn);
+    const seek = typeof ctx.eng.seekState === "function" ? ctx.eng.seekState() : { pending: false, target: null, hold: false };
+    if (state.introWait && (!seek.hold || !markers.intro)) state.introWait = false;
+    const introTarget = markers.intro ? markers.intro.end : 0;
+    const waitingIntro = state.introWait && t < introTarget - 1;
+    const introOn = !!markers.intro && (waitingIntro || spanHas(markers.intro, t)) && !video.ended;
+    setPill(nodes.skipIntro, "intro", introOn, waitingIntro ? WAIT_TEXT : SKIP_TEXT);
     const end = !!(video && video.ended);
     const creditsOn = canNext() && !!markers.credits && (spanHas(markers.credits, t) || end && t >= markers.credits.start);
     setPill(nodes.nextEpisode, "next", creditsOn);
@@ -18095,12 +18155,17 @@ function createExtras(ctx) {
   function skipIntro() {
     const intro = state.markers.intro;
     if (!intro) return false;
+    if (state.introWait && typeof ctx.eng.cancelSeek === "function") {
+      ctx.eng.cancelSeek();
+      state.introWait = false;
+      tick();
+      return true;
+    }
     const total = duration();
     let to = intro.end;
     if (total > 0) to = Math.min(to, Math.max(0, total - 0.25));
-    ctx.eng.seekTo(to);
-    state.shown.intro = false;
-    if (nodes.skipIntro) nodes.skipIntro.hidden = true;
+    ctx.eng.seekTo(to, { hold: true });
+    state.introWait = true;
     tick();
     return true;
   }

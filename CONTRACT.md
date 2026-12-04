@@ -346,7 +346,10 @@ Regras que os testes de `test/player-chrome.test.mjs` pinam:
   reload do playlist que devolva menos não encolhe a barra embaixo do playhead;
 - **o probe manda** quando chega: `setDuration()` é monotônico e derruba a marca de "crescendo";
 - **seek além do prefixo produzido não é clampado** pela soma provisória: o alvo vai para a
-  `seekguard`, que insiste até a produção alcançar (comportamento que já existia);
+  `seekguard`, que insiste até a produção alcançar. O pulo de abertura é **compromisso** (`hold`): o
+  alvo sobrevive a uma frontier parada enquanto o torrent ainda pode produzir (o remux espera até 25 s
+  pelas peças), a pill fica na tela dizendo "Aguardando abertura…" até o playhead chegar em `intro.end`
+  e só então sai; um segundo toque cancela a espera em vez de repetir o pedido;
 - relatório `onReport({position, duration})` e a fração salva para retomada só saem quando o total é
   **final**: a soma provisória faria metade de um download parecer "episódio assistido" (>= 93 %) e
   apagaria a posição salva.
