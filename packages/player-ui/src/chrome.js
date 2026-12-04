@@ -336,16 +336,21 @@ export function createChrome(ctx) {
     nodes.ring.hidden = !on;
     nodes.center.classList.toggle('seek-ring-on', on);
     if (!on) return;
+    /* The ring is the only node that paints the percentage now — the pill
+       below it carries peers and speed (waiting.js). So it shows a number
+       whenever the torrent has one, a real 0 % included, and goes `is-unknown`
+       (arc only, no label) only when the snapshot has no torrent to read. */
+    const hasNumber = label === undefined ? true : !!label;
     if (label !== undefined && nodes.ringLabel) {
       nodes.ringLabel.textContent = String(label || '');
-      nodes.ring.classList.toggle('is-unknown', !label);
     }
+    nodes.ring.classList.toggle('is-unknown', !hasNumber);
     if (nodes.ringArc) {
       const pct = ctx.eng.downloadPct();
-      const known = Number.isFinite(pct) && pct > 0;
       const CIRC = 2 * Math.PI * 54;
-      nodes.ringArc.style.strokeDashoffset = String(CIRC - (known ? CIRC * (pct / 100) : CIRC * 0.18));
-      nodes.ring.classList.toggle('is-unknown', !known);
+      // A known 0 % is an empty arc, not the 18 % "no idea" sweep.
+      const arc = hasNumber && Number.isFinite(pct) && pct >= 0;
+      nodes.ringArc.style.strokeDashoffset = String(CIRC - (arc ? CIRC * (pct / 100) : CIRC * 0.18));
     }
   }
 

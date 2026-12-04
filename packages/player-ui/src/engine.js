@@ -5,7 +5,7 @@
  */
 
 import Hls from '../vendor/hls.min.cjs';
-import { waitingLabel, WAIT_MS } from './waiting.js';
+import { waitingLabel, WAIT_MS, pct } from './waiting.js';
 import { sanitizeMarkers } from './markers.js';
 import { createSeekGuard } from './seekguard.js';
 import { resolveTotal } from './clock.js';
@@ -302,15 +302,17 @@ export function createEngine(ctx) {
   function torrentState() {
     const t = state.torrent || {};
     return {
-      percentDone: typeof t.percentDone === 'number' ? t.percentDone : null,
       peers: t.peersConnected !== undefined ? t.peersConnected : t.peers,
+      rate: t.rateDownload,
       status: t.status,
     };
   }
 
+  /* The ring is the only node that paints the percentage, so it gets the same
+     pt-BR formatter the old pill used ("42,0%"), not a second, coarser one. */
   function labelFromTorrent() {
-    const pct = Number(state.torrent && state.torrent.percentDone);
-    return Number.isFinite(pct) && pct > 0 ? Math.floor(pct * 100) + '%' : '';
+    const percent = pct(state.torrent && state.torrent.percentDone);
+    return percent === null ? '' : percent + '%';
   }
 
   /* Torrent-side numbers for the overlay and the ring. One request every 2 s

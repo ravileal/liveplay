@@ -1512,11 +1512,13 @@ test('WebVTT: timestamps, tags and cue lookup', () => {
   assert.equal(cueAt(cues, 3.9).text, 'dois');
 });
 
-test('waiting overlay: text follows the torrent, never invents a percentage', () => {
+test('waiting overlay: the pill says peers and speed, never the percentage', () => {
   assert.equal(waitingLabel({}), 'Aguardando dados…');
-  assert.equal(waitingLabel({ percentDone: 0 }), 'Aguardando dados… 0,0%');
-  assert.equal(waitingLabel({ percentDone: 0.994, peers: 3 }), 'Aguardando dados… 99,4% · 3 peers');
-  assert.equal(waitingLabel({ percentDone: 0.5, peers: 1 }), 'Aguardando dados… 50,0% · 1 peer');
+  // The ring paints the number (chrome.setLoading); a second one here is the bug.
+  assert.equal(waitingLabel({ percentDone: 0.42, status: 4 }), 'Aguardando dados…');
+  assert.equal(waitingLabel({ percentDone: 0.994, peers: 3, rate: 1200000 }),
+    'Aguardando dados… 3 peers · 1,2 MB/s');
+  assert.equal(waitingLabel({ percentDone: 0.5, peers: 1 }), 'Aguardando dados… 1 peer');
   assert.equal(waitingLabel({ status: 0 }), 'Download parado');
   assert.equal(WAIT_MS, 4000);
 });

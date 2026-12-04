@@ -41,7 +41,7 @@ const VIEWPORTS = [
   { name: 'phone 390x844', width: 390, height: 844 },
 ];
 
-const TORRENT = { percentDone: 0.42, peersConnected: 7, status: 4, rateDownload: 524288 };
+const TORRENT = { percentDone: 0.42, peersConnected: 7, status: 4, rateDownload: 1200000 };
 
 const PAGE = `<!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="utf-8"><title>waiting layout</title>
@@ -128,9 +128,24 @@ const MEASURE = `(() => {
   center.classList.add('seek-ring-on');
   ring.hidden = false;
   ring.classList.remove('is-out', 'is-unknown');
-  label.textContent = '42%';
-  pill.textContent = window.__waitingLabel({ percentDone: 0.42, peers: 7, status: 4 });
+  label.textContent = '42,0%';
+  pill.textContent = window.__waitingLabel({ percentDone: 0.42, peers: 7, rate: 1200000, status: 4 });
   pill.hidden = false;
+
+  // Every visually rendered percentage token, counted after the state is on.
+  const pctTokens = [];
+  const re = /[0-9]+(?:[.,][0-9]+)? *%/g;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const el = n.parentElement;
+    if (!el) continue;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility !== 'visible' || Number(cs.opacity) === 0) continue;
+    const box0 = el.getBoundingClientRect();
+    if (!box0.width || !box0.height) continue;
+    const found = String(n.nodeValue).match(re) || [];
+    for (const t of found) pctTokens.push({ token: t, owner: el.className || el.id || el.tagName });
+  }
 
   const box = (el) => { const r = el.getBoundingClientRect();
     return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }; };
@@ -169,7 +184,7 @@ const MEASURE = `(() => {
     zCenter: z(center), overlap: { x: ovX, y: ovY }, cross,
     atCross, atRingCenter, atPillCenter,
     gap: pb.top - rb.bottom,
-    text: pill.textContent, ringLabel: label.textContent,
+    text: pill.textContent, ringLabel: label.textContent, tokens: pctTokens,
     pillHidden: pill.hidden, pillDisplay: getComputedStyle(pill).display,
     pillOpacity: Number(getComputedStyle(pill).opacity),
     stage: { top: stage.top, bottom: stage.bottom, left: stage.left, right: stage.right },
@@ -236,8 +251,13 @@ const MEASURE = `(() => {
         m.pill.left >= m.stage.left && m.pill.right <= m.stage.right &&
         m.pill.bottom <= m.bar.top,
         { pill: m.pill, stage: m.stage, bar: m.bar });
-      check(`${vp.name}: the text carries the percentage and the peers`,
-        /42,0%/.test(m.text) && /7 peers/.test(m.text), { text: m.text });
+      /* The number is the ring's alone now: the pill below it carries peers and
+         speed. Every visible percentage token in the player is counted, so a
+         second one cannot come back without failing here. */
+      check(`${vp.name}: the ring is the only percentage on screen`,
+        (m.tokens || []).length === 1 && m.ringLabel === '42,0%', { tokens: m.tokens, ringLabel: m.ringLabel });
+      check(`${vp.name}: the pill carries peers and speed, no percentage`,
+        /7 peers/.test(m.text) && /1,2 MB\/s/.test(m.text) && !/%/.test(m.text), { text: m.text });
       check(`${vp.name}: no page errors`, errors.length === 0, errors.slice(0, 3));
 
       await page.close();

@@ -24,9 +24,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 ));
 
-// packages/player-ui/vendor/hls.min.cjs
+// vendor/hls.min.cjs
 var require_hls_min = __commonJS({
-  "packages/player-ui/vendor/hls.min.cjs"(exports, module) {
+  "vendor/hls.min.cjs"(exports, module) {
     !function e(t) {
       var r, i;
       r = this, i = function() {
@@ -14894,7 +14894,7 @@ var require_hls_min = __commonJS({
   }
 });
 
-// packages/player-ui/src/api.js
+// src/api.js
 var PROTECTED = /^\/(?:api|hls|stream|markers|thumb)\//;
 function createApi(options = {}) {
   const base = String(options.baseUrl || "").replace(/\/+$/, "");
@@ -14957,7 +14957,7 @@ function createApi(options = {}) {
   return { baseUrl: base, token, url, request, json, text, post };
 }
 
-// packages/player-ui/src/template.js
+// src/template.js
 var ICONS = {
   expand: '<path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/>',
   compress: '<path d="M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5"/>',
@@ -15176,7 +15176,7 @@ function collectNodes(root) {
   };
 }
 
-// packages/player-ui/src/clock.js
+// src/clock.js
 function positive(value) {
   const n = Number(value);
   return Number.isFinite(n) && n > 0 ? n : 0;
@@ -15204,7 +15204,7 @@ function resolveTotal(video, probed, floor) {
   return { seconds: 0, live: false };
 }
 
-// packages/player-ui/src/chrome.js
+// src/chrome.js
 var IDLE_MS = 5e3;
 var TOAST_MS = 900;
 var PREVIEW_DELAY_MS = 150;
@@ -15460,16 +15460,16 @@ function createChrome(ctx) {
     nodes.ring.hidden = !on;
     nodes.center.classList.toggle("seek-ring-on", on);
     if (!on) return;
+    const hasNumber = label === void 0 ? true : !!label;
     if (label !== void 0 && nodes.ringLabel) {
       nodes.ringLabel.textContent = String(label || "");
-      nodes.ring.classList.toggle("is-unknown", !label);
     }
+    nodes.ring.classList.toggle("is-unknown", !hasNumber);
     if (nodes.ringArc) {
       const pct2 = ctx.eng.downloadPct();
-      const known = Number.isFinite(pct2) && pct2 > 0;
       const CIRC = 2 * Math.PI * 54;
-      nodes.ringArc.style.strokeDashoffset = String(CIRC - (known ? CIRC * (pct2 / 100) : CIRC * 0.18));
-      nodes.ring.classList.toggle("is-unknown", !known);
+      const arc = hasNumber && Number.isFinite(pct2) && pct2 >= 0;
+      nodes.ringArc.style.strokeDashoffset = String(CIRC - (arc ? CIRC * (pct2 / 100) : CIRC * 0.18));
     }
   }
   function volumeState() {
@@ -15952,10 +15952,10 @@ function createChrome(ctx) {
   };
 }
 
-// packages/player-ui/src/engine.js
+// src/engine.js
 var import_hls_min = __toESM(require_hls_min(), 1);
 
-// packages/player-ui/src/waiting.js
+// src/waiting.js
 var WAIT_MS = 4e3;
 var STATUS_STOPPED = 0;
 function pct(fraction) {
@@ -15966,21 +15966,34 @@ function pct(fraction) {
   if (!Number.isFinite(percent)) return null;
   return Math.min(100, Math.max(0, percent)).toFixed(1).replace(".", ",");
 }
+function rate(bytesPerSecond) {
+  const value = Number(bytesPerSecond);
+  if (!Number.isFinite(value) || value <= 0) return null;
+  if (value < 1e3) return Math.round(value) + " B/s";
+  const units = ["kB/s", "MB/s", "GB/s", "TB/s"];
+  let amount = value / 1e3;
+  let unit = 0;
+  while (amount >= 1e3 && unit < units.length - 1) {
+    amount /= 1e3;
+    unit += 1;
+  }
+  return amount.toFixed(1).replace(".", ",") + " " + units[unit];
+}
 function waitingLabel(torrent) {
   const t = torrent && typeof torrent === "object" ? torrent : {};
   if (Number(t.status) === STATUS_STOPPED) return "Download parado";
-  let text = "Aguardando dados\u2026";
-  const percent = pct(t.percentDone);
-  if (percent !== null) text += " " + percent + "%";
+  const parts = [];
   let peers = Number(t.peers);
   if (Number.isFinite(peers) && peers > 0) {
     peers = Math.floor(peers);
-    text += " \xB7 " + peers + (peers === 1 ? " peer" : " peers");
+    parts.push(peers + (peers === 1 ? " peer" : " peers"));
   }
-  return text;
+  const speed = rate(t.rate);
+  if (speed) parts.push(speed);
+  return parts.length ? "Aguardando dados\u2026 " + parts.join(" \xB7 ") : "Aguardando dados\u2026";
 }
 
-// packages/player-ui/src/markers.js
+// src/markers.js
 function span(raw) {
   if (!raw || typeof raw !== "object") return null;
   const start = Number(raw.start);
@@ -16044,7 +16057,7 @@ function chapterAt(list, t) {
   return index < 0 ? null : list[index];
 }
 
-// packages/player-ui/src/seekguard.js
+// src/seekguard.js
 var TOLERANCE_S = 0.5;
 var RETRY_MS = 1200;
 var STALL_MS = 2e4;
@@ -16137,7 +16150,7 @@ function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, stallMs 
   };
 }
 
-// packages/player-ui/src/engine.js
+// src/engine.js
 var RETRY_MS2 = 2e3;
 var MAX_RETRIES = 60;
 var POLL_MS = 2e3;
@@ -16382,14 +16395,14 @@ function createEngine(ctx) {
   function torrentState() {
     const t = state.torrent || {};
     return {
-      percentDone: typeof t.percentDone === "number" ? t.percentDone : null,
       peers: t.peersConnected !== void 0 ? t.peersConnected : t.peers,
+      rate: t.rateDownload,
       status: t.status
     };
   }
   function labelFromTorrent() {
-    const pct2 = Number(state.torrent && state.torrent.percentDone);
-    return Number.isFinite(pct2) && pct2 > 0 ? Math.floor(pct2 * 100) + "%" : "";
+    const percent = pct(state.torrent && state.torrent.percentDone);
+    return percent === null ? "" : percent + "%";
   }
   function pollTorrents() {
     if (isLocal || state.destroyed) return;
@@ -16411,13 +16424,13 @@ function createEngine(ctx) {
       const pct2 = Number(found && found.percentDone);
       state.downloadPct = Number.isFinite(pct2) ? pct2 * 100 : 0;
       if (ctx.subs && ctx.subs.setProgress) {
-        const rate = Number(found && found.rateDownload);
+        const rate2 = Number(found && found.rateDownload);
         const downloading = Number(found && found.status) === 4;
         ctx.subs.setProgress({
           known: !!found && Number.isFinite(pct2),
           complete: Number.isFinite(pct2) ? pct2 >= 0.999 : false,
           percentDone: Number.isFinite(pct2) ? pct2 : 0,
-          rate: Number.isFinite(rate) && rate > 0 ? rate : 0,
+          rate: Number.isFinite(rate2) && rate2 > 0 ? rate2 : 0,
           downloading
         });
       }
@@ -16745,7 +16758,7 @@ function createEngine(ctx) {
   };
 }
 
-// packages/player-ui/src/vtt.js
+// src/vtt.js
 var ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 function decodeEntities(text) {
   return String(text || "").replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (all, name) => {
@@ -16811,7 +16824,7 @@ function cueAt(cues, time) {
   return found;
 }
 
-// packages/player-ui/src/subplaylist.js
+// src/subplaylist.js
 function parseSubtitlePlaylist(source) {
   const lines = String(source || "").replace(/\r\n?/g, "\n").split("\n");
   const rows = [];
@@ -16861,7 +16874,7 @@ function mergeCues(lists) {
   return out;
 }
 
-// packages/player-ui/src/subbudget.js
+// src/subbudget.js
 var SEGMENT_READ_MS = 1500;
 var SEGMENT_READ_MAX_MS = 15e3;
 var DOC_RETRY_DEADLINE_MS = 60 * 60 * 1e3;
@@ -16897,12 +16910,12 @@ function noteListProgress(wait, progress, now) {
   if (p.known !== true) return false;
   const at = Number(now);
   const pct2 = Number(p.percentDone);
-  const rate = p.downloading === false ? 0 : Number(p.rate);
+  const rate2 = p.downloading === false ? 0 : Number(p.rate);
   if (!wait.signal) {
     wait.signal = true;
     wait.movedAt = Number.isFinite(at) ? at : 0;
     if (Number.isFinite(pct2)) wait.pct = pct2;
-    return rate > 0;
+    return rate2 > 0;
   }
   let moved = false;
   if (Number.isFinite(pct2)) {
@@ -16914,7 +16927,7 @@ function noteListProgress(wait, progress, now) {
       moved = true;
     }
   }
-  if (rate > 0) moved = true;
+  if (rate2 > 0) moved = true;
   if (moved) {
     wait.movedAt = at;
     wait.delay = LIST_RETRY_MS;
@@ -16933,7 +16946,7 @@ function listCadence(delay, gained) {
   return Math.min(LIST_RETRY_MAX_MS, Math.round(base * 1.6));
 }
 
-// packages/player-ui/src/subs.js
+// src/subs.js
 var SUBS_TICK_MS = 250;
 var DOC_RETRY_MS = 400;
 var DOC_RETRY_MAX_MS = 4e3;
@@ -17977,7 +17990,7 @@ function createSubs(ctx) {
   };
 }
 
-// packages/player-ui/src/extras.js
+// src/extras.js
 var STRIP_EXIT_MS = 210;
 var STRIP_STAGGER_MS = 34;
 var STRIP_STAGGER_MAX = 7;
@@ -18785,7 +18798,7 @@ function fmt(seconds) {
   return (h > 0 ? h + ":" + (m < 10 ? "0" + m : m) : String(m)) + ":" + (s < 10 ? "0" + s : s);
 }
 
-// packages/player-ui/src/settings.js
+// src/settings.js
 var KEY = "tp.subsStyle";
 var FONTS = [
   { v: "system", label: "Padr\xE3o", css: 'system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif' },
@@ -19269,7 +19282,7 @@ function createSettings(ctx) {
   };
 }
 
-// packages/player-ui/src/index.js
+// src/index.js
 var VERSION = "0.6.2";
 function normalizeTarget(target) {
   if (!target || typeof target !== "object") {

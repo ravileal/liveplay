@@ -636,12 +636,15 @@ at zero with no message at all — indistinguishable from a frozen player.
 - **UI** (`#pl-waiting` inside `.pl-stage`, `packages/player-ui/src/engine.js`): the overlay shows when the picture is not advancing —
   `paused == false`, not `ended`, and `video.currentTime` has not moved by more than 0.05 s for **4 s**
   (`WAIT_MS` in `packages/player-ui/src/waiting.js`). `waiting`/`stalled` only trigger an immediate reading; the 1 s clock decides.
-  It disappears on the first `playing`/progress, on a seek, on pause, on `ended` and on close. Text comes from
-  `waitingLabel({percentDone, peers, status})` in `packages/player-ui/src/waiting.js` (pure, no DOM): one decimal with a pt-BR comma
-  (`Aguardando dados… 0,0%`, `Aguardando dados… 99,4% · 3 peers`, `· 1 peer` in the singular) and
-  `Download parado` when the torrent status is 0. No `alert`, no extra polling: the numbers are read from the
-  `state.torrents` snapshot the page already gets every 1.5 s from `/api/torrents`; a torrent missing from that
-  snapshot yields the label without a percentage. #player-hint stays reserved for fatal playback errors.
+  It disappears on the first `playing`/progress, on a seek, on pause, on `ended` and on close. The percentage is
+  painted **once**, inside the loading ring (`chrome.setLoading(true, labelFromTorrent())`, one decimal with a
+  pt-BR comma: `42,0%`); the pill below the ring carries only what the ring cannot — peers and speed, from
+  `waitingLabel({peers, rate, status})` in `packages/player-ui/src/waiting.js` (pure, no DOM):
+  `Aguardando dados… 7 peers · 1,2 MB/s`, `· 1 peer` in the singular, `Download parado` when the torrent status
+  is 0. Repeating the number in both nodes was the bug (two formatters, 8 px apart). No `alert`, no extra
+  polling: the numbers are read from the `state.torrents` snapshot the page already gets every 1.5 s from
+  `/api/torrents`; a torrent missing from that snapshot leaves the ring `is-unknown` (arc, no number) and the
+  pill without a rate. #player-hint stays reserved for fatal playback errors.
 
 Tests, both offline: `node test/test_waiting.mjs` covers the label (now imported from the package) (0%, almost done with peers, stopped, absent
 state, clamping, the 4 s constant); `pytest test/test_waiting_503.py` drives `Handler._hls` with a stub engine and
