@@ -65,6 +65,12 @@ if (resolved.kind === 'module') {
     loader: { '.css': 'css' },
     legalComments: 'none',
     logLevel: 'warning',
+    // Same working dir as the binary path below. Without it esbuild labels every module relative
+    // to `process.cwd()` — so the gate (which runs this from the repo root) wrote
+    // `packages/player-ui/src/...` into the bundle while the committed dist says `src/...`. The
+    // two paths produced different bytes for identical sources, which made every gate run dirty
+    // the tree and every release abort on `git merge --squash`.
+    absWorkingDir: here,
   });
 } else {
   const result = spawnSync(resolved.bin, ARGS, { cwd: here, stdio: 'inherit' });
