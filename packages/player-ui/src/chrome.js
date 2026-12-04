@@ -89,6 +89,7 @@ export function createChrome(ctx) {
     menuOpen: false,
     dragging: false,
     dragMoved: false,
+    dragRatio: -1,
     previewTimer: null,
     previewHideTimer: null,
     toastTimer: null,
@@ -694,6 +695,7 @@ export function createChrome(ctx) {
     state.dragMoved = false;
     nodes.seek.setPointerCapture && nodes.seek.setPointerCapture(evt.pointerId);
     const ratio = ratioFromEvent(evt);
+    state.dragRatio = ratio;
     seekToRatio(ratio);
     showPreviewAt(ratio, true);
     activity();
@@ -705,6 +707,7 @@ export function createChrome(ctx) {
     if (ctx.extras) ctx.extras.peekAtRatio(ratio);
     if (state.dragging) {
       state.dragMoved = true;
+      state.dragRatio = ratio;
       seekToRatio(ratio);
       showPreviewAt(ratio, false);
       return;
@@ -713,9 +716,21 @@ export function createChrome(ctx) {
     showPreviewAt(ratio, false);
   }
 
-  function onSeekPointerUp() {
+  /* The release point is the target the viewer picked: a `pointermove` can be
+     a few pixels (seconds) behind the finger that let go, and a release
+     without any move at all never published a seek. Pointer cancel has no
+     meaningful position, so it only ends the drag. */
+  function onSeekPointerUp(evt) {
     if (!state.dragging) return;
     state.dragging = false;
+    const isRelease = !evt || evt.type === undefined || evt.type === 'pointerup';
+    if (isRelease && evt && typeof evt.clientX === 'number') {
+      const ratio = ratioFromEvent(evt);
+      if (Math.abs(ratio - state.dragRatio) > 0.0005) {
+        state.dragRatio = ratio;
+        seekToRatio(ratio);
+      }
+    }
     schedulePreviewHide();
     scheduleIdle();
   }

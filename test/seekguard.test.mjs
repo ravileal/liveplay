@@ -1,0 +1,210 @@
+/*
+ * Seek guard tests — pure module, no DOM, no browser: every tick gets an
+ * explicit frontier and `now`, so nothing here waits on a real timer.
+ *
+ * The two measured regressions of the skip-intro pill and of the seek-bar
+ * drag live here, because both were the same defect in the same module: a seek
+ * the produced playlist cannot cover yet.
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { createSeekGuard } from '../packages/player-ui/src/seekguard.js';
+
+test('a target the playlist already covers lands on the first tick', () => {
+  const guard = createSeekGuard();
+  guard.arm(120, 0, 40);
+  assert.equal(guard.tick(120.5, 200, 0), 'landed');
+  // Landed clears itself: nothing is left to insist on.
+  assert.equal(guard.target(), null);
+  assert.equal(guard.tick(120.5, 200, 10), 'idle');
+});
+
+test('tolerance decides what counts as reached', () => {
+  const guard = createSeekGuard({ tolerance: 0.5 });
+  guard.arm(900, 0, 4);
+  assert.equal(guard.tick(899.6, 900, 0), 'landed');
+
+  guard.arm(900, 0, 4);
+  assert.equal(guard.tick(899.4, 900, 0), 'retry');
+});
+
+/* The drag symptom, measured: the release point was 2.5 s past what the
+   playlist had produced, the media element clamped the seek to the frontier,
+   and the old 3 s tolerance called that a landing — the viewer stayed 2.5 s
+   short of where the finger/mouse let go. */
+test('a seek clamped to the frontier is not a landing, even 2.5 s short', () => {
+  const guard = createSeekGuard();
+  guard.arm(900, 0, 4);
+  assert.equal(guard.tick(897.5, 897.5, 0), 'wait');
+  assert.equal(guard.target(), 900, 'the requested target survives the clamp');
+  // Still short and production still behind: the guard holds, it does not
+  // re-seek and it does not declare victory.
+  assert.equal(guard.tick(897.5, 897.6, 1300), 'wait');
+  // Production reached the target now: re-apply it.
+  assert.equal(guard.tick(897.5, 900.2, 2600), 'retry');
+  assert.equal(guard.target(), 900);
+  // ...and the re-applied seek really lands.
+  assert.equal(guard.tick(900.05, 900.4, 3200), 'landed');
+  assert.equal(guard.target(), null);
+});
+
+/* The pill symptom, measured on a downloading file: with the end of the
+   opening 44 s ahead of production the old guard issued a seek every retryMs
+   (9 forced seeks in 15 s), each one flushing the buffer hls.js had just
+   built, so the film froze on the frontier until the stall deadline dropped
+   the target. */
+test('waiting for production issues no seek at all', () => {
+  const guard = createSeekGuard({ retryMs: 1200, stallMs: 20000 });
+  guard.arm(100, 0, 32);
+  let seeks = 0;
+  let waits = 0;
+  for (let t = 0; t <= 15000; t += 1000) {
+    const verdict = guard.tick(56.08, 56.08, t); // clamped, frontier frozen
+    if (verdict === 'retry') seeks += 1;
+    if (verdict === 'wait') waits += 1;
+  }
+  assert.equal(seeks, 0, 'a seek that cannot be covered must not be re-issued');
+  assert.ok(waits >= 15, 'every tick while parked is a wait, got ' + waits);
+  assert.equal(guard.target(), 100, 'and the request is still remembered');
+});
+
+test('the remembered target is applied the moment production covers it', () => {
+  const guard = createSeekGuard({ retryMs: 1200, stallMs: 20000 });
+  guard.arm(100, 0, 32);
+  // Production crawls: 56 -> 78 -> 96 -> 100, one step every 6 s.
+  assert.equal(guard.tick(56.08, 56.08, 0), 'wait');
+  assert.equal(guard.tick(56.08, 78, 6000), 'wait');
+  assert.equal(guard.tick(56.08, 96, 12000), 'wait');
+  assert.equal(guard.tick(56.08, 100.4, 18000), 'retry');
+  assert.equal(guard.tick(100.02, 100.6, 18200), 'landed');
+});
+
+test('a position stuck at the frontier retries once per retryMs once covered', () => {
+  const guard = createSeekGuard({ retryMs: 1200 });
+  guard.arm(900, 0, 4);
+  // The playlist covers 900 now, but the element has not moved yet.
+  assert.equal(guard.tick(4.1, 900, 0), 'retry');
+  // A second tick in the same instant must not hammer the media element.
+  assert.equal(guard.tick(4.1, 900, 0), 'idle');
+  assert.equal(guard.target(), 900);
+  assert.equal(guard.tick(4.1, 900, 1300), 'retry');
+});
+
+test('a frontier that stopped growing expires after stallMs and drops the target', () => {
+  const guard = createSeekGuard({ stallMs: 20000 });
+  guard.arm(3600, 1000, 4);
+  assert.equal(guard.tick(4, 4, 1000), 'wait');
+  assert.equal(guard.tick(4, 4, 1000 + 20000 - 1), 'wait');
+  assert.equal(guard.target(), 3600);
+  // Not "more than stallMs" yet: exactly at the edge the guard still waits.
+  assert.equal(guard.tick(4, 4, 1000 + 20000), 'wait');
+  assert.equal(guard.tick(4, 4, 1000 + 20000 + 1), 'expired');
+  // Expired clears the guard: no more seeks, no error of any kind.
+  assert.equal(guard.target(), null);
+  assert.equal(guard.tick(4, 4, 1000 + 60000), 'idle');
+});
+
+test('a frontier that keeps growing keeps the target alive past any wall-clock deadline', () => {
+  const guard = createSeekGuard({ retryMs: 1200, stallMs: 20000 });
+  // The 0.3.8 repro: 60 % of an episode (881 s) clicked while production was
+  // still at 4 s, and production kept crawling forward for the whole chase.
+  guard.arm(881, 0, 4);
+  let frontier = 4;
+  let now = 0;
+  let waits = 0;
+  while (now <= 46000) {
+    if (guard.tick(frontier, frontier, now) === 'wait') waits += 1;
+    now += 4000;
+    frontier += 50;
+  }
+  assert.equal(guard.target(), 881, 'well over the old 45 s grace, still armed');
+  assert.ok(waits > 5, 'parked instead of thrashing, got ' + waits);
+});
+
+test('growth under half a second does not count as production moving', () => {
+  const guard = createSeekGuard({ retryMs: 1200, stallMs: 20000 });
+  guard.arm(881, 0, 4);
+  assert.equal(guard.tick(4, 4, 0), 'wait');
+  // Creeping by 0.2 s never adds up to a growth step: the clock still runs.
+  assert.equal(guard.tick(4, 4.2, 10000), 'wait');
+  assert.equal(guard.tick(4, 4.4, 19000), 'wait');
+  assert.equal(guard.tick(4, 4.4, 20001), 'expired');
+});
+
+test('reaching the target in the middle of a chase lands and clears it', () => {
+  const guard = createSeekGuard();
+  guard.arm(881, 0, 4);
+  assert.equal(guard.tick(4, 4, 0), 'wait');
+  assert.equal(guard.tick(40, 40, 4000), 'wait');
+  assert.equal(guard.tick(879, 880, 8000), 'wait');
+  assert.equal(guard.tick(880.8, 881, 8400), 'landed');
+  assert.equal(guard.target(), null);
+  assert.equal(guard.tick(881, 881, 12000), 'idle');
+});
+
+test('a forward seek is won by playing into the target', () => {
+  const guard = createSeekGuard();
+  guard.arm(100, 0, 32);
+  // The film played through the opening while production was behind: the
+  // viewer is past the target, so the jump is moot and must not rewind.
+  assert.equal(guard.tick(101.2, 90, 2000), 'landed');
+  assert.equal(guard.target(), null);
+});
+
+test('a backward seek is not won by the playhead being past the target', () => {
+  const guard = createSeekGuard();
+  guard.arm(600, 0, 900);
+  // 700 is past 600 but the user asked to go back: the guard keeps insisting.
+  assert.equal(guard.tick(700, 2000, 0), 'retry');
+  assert.equal(guard.target(), 600);
+});
+
+test('a new arm during a chase resets target, retry slot and the stall clock', () => {
+  const guard = createSeekGuard({ retryMs: 1200, stallMs: 20000 });
+  guard.arm(900, 0, 4);
+  assert.equal(guard.tick(4, 4, 0), 'wait');
+
+  // Second seek 18 s in, production frozen: it wins over the first one.
+  guard.arm(600, 18000, 4);
+  assert.equal(guard.target(), 600);
+  // The retry slot started over, so an already covered target retries again.
+  assert.equal(guard.tick(4, 2000, 18000), 'retry');
+  assert.equal(guard.tick(4, 2000, 18500), 'idle');
+  assert.equal(guard.tick(4, 2000, 19200), 'retry');
+  // 20 s after the FIRST arm the frozen frontier would already have expired
+  // the old target; the new window runs from 18000 instead.
+  assert.equal(guard.tick(4, 2000, 20000), 'idle');
+  assert.equal(guard.target(), 600);
+  assert.equal(guard.tick(4, 2000, 38001), 'expired');
+});
+
+test('cancel drops the target and the guard goes back to idle', () => {
+  const guard = createSeekGuard();
+  guard.arm(900, 0, 4);
+  assert.equal(guard.tick(4, 4, 0), 'wait');
+
+  guard.cancel();
+  assert.equal(guard.target(), null);
+  assert.equal(guard.tick(4, 400, 999999), 'idle');
+});
+
+test('an arm without a usable target leaves the guard idle', () => {
+  const guard = createSeekGuard();
+  guard.arm(Number.NaN, 0, 0);
+  assert.equal(guard.target(), null);
+  assert.equal(guard.tick(4, 4, 0), 'idle');
+});
+
+test('without an arm every tick is idle', () => {
+  const guard = createSeekGuard();
+  assert.equal(guard.tick(10, 100, 0), 'idle');
+});
+
+test('a missing frontier is nothing produced yet, never a seek into nothing', () => {
+  const guard = createSeekGuard({ stallMs: 20000 });
+  guard.arm(900, 0, 4);
+  assert.equal(guard.tick(0, 0, 0), 'wait');
+  // Unknown/undefined frontier must not refresh the stall clock.
+  assert.equal(guard.tick(0, undefined, 20001), 'expired');
+});

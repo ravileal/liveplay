@@ -328,6 +328,43 @@ test('a pill that leaves the screen gives the focus back', async () => {
   }
 });
 
+test('a seek-bar drag lands on the release point, not on the last move', async () => {
+  // Measured on the disposable stack: dragging and letting go 40 px past the
+  // last `pointermove` left the playhead on the move instead of on the
+  // release — the element only ever published the moves, and a release with
+  // no move at all never published anything.
+  const env = setup({ routes: [['/markers/', MARKERS]] });
+  try {
+    await settle();
+    const seek = env.$('#pl-seek');       // the stub's box is 0..320, 40 high
+    assert.ok(seek, 'the slider exists');
+    const total = MARKERS.duration;       // the bar's total, from the probe
+    seek.dispatchEvent({ type: 'pointerdown', pointerType: 'mouse', button: 0, clientX: 32, clientY: 20, bubbles: true });
+    seek.dispatchEvent({ type: 'pointermove', pointerType: 'mouse', clientX: 160, clientY: 20, bubbles: true });
+    assert.ok(Math.abs(env.video.currentTime - total * 0.5) < 0.01, 'mid-drag it follows the pointer');
+    seek.dispatchEvent({ type: 'pointerup', pointerType: 'mouse', clientX: 320, clientY: 20, bubbles: true });
+    assert.ok(Math.abs(env.video.currentTime - total) < 0.01,
+      'the release point is the target, got ' + env.video.currentTime);
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('pointer cancel ends the drag without seeking to a bogus position', async () => {
+  const env = setup({ routes: [['/markers/', MARKERS]] });
+  try {
+    await settle();
+    const seek = env.$('#pl-seek');
+    seek.dispatchEvent({ type: 'pointerdown', pointerType: 'touch', button: 0, clientX: 160, clientY: 20, bubbles: true });
+    const at = env.video.currentTime;
+    // A cancel carries no meaningful coordinate: it must not move the playhead.
+    seek.dispatchEvent({ type: 'pointercancel', pointerType: 'touch', bubbles: true });
+    assert.equal(env.video.currentTime, at, 'the playhead stays where the drag left it');
+  } finally {
+    env.player.destroy();
+  }
+});
+
 test('the arrows walk pill -> OSD and are consumed instead of reaching the host', async () => {
   const env = setup({ routes: [['/markers/', MARKERS]] });
   try {

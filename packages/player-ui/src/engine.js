@@ -282,6 +282,15 @@ export function createEngine(ctx) {
       refreshLoading();
       return;
     }
+    if (verdict === 'wait') {
+      // The target is ahead of production: the guard keeps it and re-applies
+      // it when the playlist covers it. Seeking now would clamp back to the
+      // frontier and reset the buffer, so the element is left alone and only
+      // the ring says a seek is still in flight.
+      state.seekPending = true;
+      refreshLoading();
+      return;
+    }
     if (verdict === 'landed' || verdict === 'expired') {
       // Expired is silent on purpose: the user only sees that the playhead
       // stopped, never an error about a seek the server had not produced yet.
@@ -417,8 +426,9 @@ export function createEngine(ctx) {
     const next = Math.min(limit, Math.max(0, Number(seconds) || 0));
     // The playlist may still be growing: remember where the user wants to be,
     // so the periodic tick can insist on it while hls.js clamps to the
-    // frontier of what has already been produced.
-    guard.arm(next, Date.now());
+    // frontier of what has already been produced. `now` and the position we
+    // are leaving are the guard's clock and its direction.
+    guard.arm(next, Date.now(), Number(video.currentTime) || 0);
     try { video.currentTime = next; } catch (e) { /* seek before metadata */ }
     resetWaitingClock();
     ctx.ui.paintProgress();

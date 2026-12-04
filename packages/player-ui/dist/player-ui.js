@@ -24,9 +24,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 ));
 
-// vendor/hls.min.cjs
+// packages/player-ui/vendor/hls.min.cjs
 var require_hls_min = __commonJS({
-  "vendor/hls.min.cjs"(exports, module) {
+  "packages/player-ui/vendor/hls.min.cjs"(exports, module) {
     !function e(t) {
       var r, i;
       r = this, i = function() {
@@ -14894,7 +14894,7 @@ var require_hls_min = __commonJS({
   }
 });
 
-// src/api.js
+// packages/player-ui/src/api.js
 var PROTECTED = /^\/(?:api|hls|stream|markers|thumb)\//;
 function createApi(options = {}) {
   const base = String(options.baseUrl || "").replace(/\/+$/, "");
@@ -14957,7 +14957,7 @@ function createApi(options = {}) {
   return { baseUrl: base, token, url, request, json, text, post };
 }
 
-// src/template.js
+// packages/player-ui/src/template.js
 var ICONS = {
   expand: '<path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/>',
   compress: '<path d="M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5"/>',
@@ -15176,7 +15176,7 @@ function collectNodes(root) {
   };
 }
 
-// src/clock.js
+// packages/player-ui/src/clock.js
 function positive(value) {
   const n = Number(value);
   return Number.isFinite(n) && n > 0 ? n : 0;
@@ -15204,7 +15204,7 @@ function resolveTotal(video, probed, floor) {
   return { seconds: 0, live: false };
 }
 
-// src/chrome.js
+// packages/player-ui/src/chrome.js
 var IDLE_MS = 5e3;
 var TOAST_MS = 900;
 var PREVIEW_DELAY_MS = 150;
@@ -15264,6 +15264,7 @@ function createChrome(ctx) {
     menuOpen: false,
     dragging: false,
     dragMoved: false,
+    dragRatio: -1,
     previewTimer: null,
     previewHideTimer: null,
     toastTimer: null,
@@ -15784,6 +15785,7 @@ function createChrome(ctx) {
     state.dragMoved = false;
     nodes.seek.setPointerCapture && nodes.seek.setPointerCapture(evt.pointerId);
     const ratio = ratioFromEvent(evt);
+    state.dragRatio = ratio;
     seekToRatio(ratio);
     showPreviewAt(ratio, true);
     activity();
@@ -15793,6 +15795,7 @@ function createChrome(ctx) {
     if (ctx.extras) ctx.extras.peekAtRatio(ratio);
     if (state.dragging) {
       state.dragMoved = true;
+      state.dragRatio = ratio;
       seekToRatio(ratio);
       showPreviewAt(ratio, false);
       return;
@@ -15800,9 +15803,17 @@ function createChrome(ctx) {
     if (evt.pointerType === "touch") return;
     showPreviewAt(ratio, false);
   }
-  function onSeekPointerUp() {
+  function onSeekPointerUp(evt) {
     if (!state.dragging) return;
     state.dragging = false;
+    const isRelease = !evt || evt.type === void 0 || evt.type === "pointerup";
+    if (isRelease && evt && typeof evt.clientX === "number") {
+      const ratio = ratioFromEvent(evt);
+      if (Math.abs(ratio - state.dragRatio) > 5e-4) {
+        state.dragRatio = ratio;
+        seekToRatio(ratio);
+      }
+    }
     schedulePreviewHide();
     scheduleIdle();
   }
@@ -15941,10 +15952,10 @@ function createChrome(ctx) {
   };
 }
 
-// src/engine.js
+// packages/player-ui/src/engine.js
 var import_hls_min = __toESM(require_hls_min(), 1);
 
-// src/waiting.js
+// packages/player-ui/src/waiting.js
 var WAIT_MS = 4e3;
 var STATUS_STOPPED = 0;
 function pct(fraction) {
@@ -15969,7 +15980,7 @@ function waitingLabel(torrent) {
   return text;
 }
 
-// src/markers.js
+// packages/player-ui/src/markers.js
 function span(raw) {
   if (!raw || typeof raw !== "object") return null;
   const start = Number(raw.start);
@@ -16033,8 +16044,8 @@ function chapterAt(list, t) {
   return index < 0 ? null : list[index];
 }
 
-// src/seekguard.js
-var TOLERANCE_S = 3;
+// packages/player-ui/src/seekguard.js
+var TOLERANCE_S = 0.5;
 var RETRY_MS = 1200;
 var STALL_MS = 2e4;
 var GROWTH_S = 0.5;
@@ -16047,29 +16058,43 @@ function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, stallMs 
   const every = ms(retryMs, RETRY_MS);
   const stall = ms(stallMs, STALL_MS);
   let goal = null;
+  let forward = true;
   let lastGrow = 0;
-  let seenFrontier = 0;
+  let lastEdge = 0;
   let nextRetry = 0;
+  let tries = 0;
   function clear() {
     goal = null;
+    forward = true;
     lastGrow = 0;
-    seenFrontier = 0;
+    lastEdge = 0;
     nextRetry = 0;
+    tries = 0;
+  }
+  function reached(pos) {
+    if (Math.abs(pos - goal) <= near) return true;
+    return forward && pos > goal + near;
   }
   return {
     /* A new seek always wins over the one in flight: the target, the retry
-       slot and the stall clock all start over from `now`. */
-    arm(target, now) {
+       slot and the stall clock all start over from `now`. `from` is where the
+       playhead was when the user asked; it fixes the direction, because a
+       forward seek can be won by playing into the target and a backward one
+       cannot. */
+    arm(target, now, from) {
       const to = Number(target);
       const at = Number(now);
       if (!Number.isFinite(to) || !Number.isFinite(at)) {
         clear();
         return;
       }
+      const start = Number(from);
       goal = to;
+      forward = !Number.isFinite(start) || to >= start;
       lastGrow = at;
-      seenFrontier = 0;
+      lastEdge = 0;
       nextRetry = at;
+      tries = 0;
     },
     cancel() {
       clear();
@@ -16077,36 +16102,42 @@ function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, stallMs 
     target() {
       return goal;
     },
-    /* tick(position, frontier, now) -> 'idle' | 'retry' | 'landed' | 'expired'.
-       `frontier` is what production has announced so far (0 when nothing is
-       seekable). Every tick that grows it by more than GROWTH_S restarts the
-       stall clock. */
+    /* tick(position, frontier, now) -> 'idle' | 'wait' | 'retry' | 'landed' | 'expired'.
+           `frontier` is what production has announced so far (0 when nothing is
+           seekable). Every tick that grows it by more than GROWTH_S restarts the
+           stall clock.
+    
+           'wait' is the answer of a guard whose target the playlist cannot cover
+           yet: the caller keeps the target and leaves the media element alone. */
     tick(position, frontier, now) {
       if (goal === null) return "idle";
       const at = Number(now);
       if (!Number.isFinite(at)) return "idle";
       const pos = Number(position);
-      if (Number.isFinite(pos) && Math.abs(pos - goal) <= near) {
+      if (Number.isFinite(pos) && reached(pos)) {
         clear();
         return "landed";
       }
       const edge = Number(frontier);
-      if (Number.isFinite(edge) && edge > 0 && edge - seenFrontier > GROWTH_S) {
-        seenFrontier = edge;
+      const known = Number.isFinite(edge) && edge > 0 ? edge : 0;
+      if (known - lastEdge > GROWTH_S) {
+        lastEdge = known;
         lastGrow = at;
       }
       if (at - lastGrow > stall) {
         clear();
         return "expired";
       }
+      if (known <= 0 || known < goal - near) return "wait";
       if (at < nextRetry) return "idle";
-      nextRetry = at + every;
+      tries += 1;
+      nextRetry = at + every * Math.min(tries, 5);
       return "retry";
     }
   };
 }
 
-// src/engine.js
+// packages/player-ui/src/engine.js
 var RETRY_MS2 = 2e3;
 var MAX_RETRIES = 60;
 var POLL_MS = 2e3;
@@ -16338,6 +16369,11 @@ function createEngine(ctx) {
       refreshLoading();
       return;
     }
+    if (verdict === "wait") {
+      state.seekPending = true;
+      refreshLoading();
+      return;
+    }
     if (verdict === "landed" || verdict === "expired") {
       state.seekPending = false;
       refreshLoading();
@@ -16448,7 +16484,7 @@ function createEngine(ctx) {
     const total = clockTotal();
     const limit = total.seconds > 0 && !total.live ? total.seconds : Number.MAX_SAFE_INTEGER;
     const next = Math.min(limit, Math.max(0, Number(seconds) || 0));
-    guard.arm(next, Date.now());
+    guard.arm(next, Date.now(), Number(video.currentTime) || 0);
     try {
       video.currentTime = next;
     } catch (e) {
@@ -16709,7 +16745,7 @@ function createEngine(ctx) {
   };
 }
 
-// src/vtt.js
+// packages/player-ui/src/vtt.js
 var ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 function decodeEntities(text) {
   return String(text || "").replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (all, name) => {
@@ -16775,7 +16811,7 @@ function cueAt(cues, time) {
   return found;
 }
 
-// src/subplaylist.js
+// packages/player-ui/src/subplaylist.js
 function parseSubtitlePlaylist(source) {
   const lines = String(source || "").replace(/\r\n?/g, "\n").split("\n");
   const rows = [];
@@ -16825,7 +16861,7 @@ function mergeCues(lists) {
   return out;
 }
 
-// src/subbudget.js
+// packages/player-ui/src/subbudget.js
 var SEGMENT_READ_MS = 1500;
 var SEGMENT_READ_MAX_MS = 15e3;
 var DOC_RETRY_DEADLINE_MS = 60 * 60 * 1e3;
@@ -16897,7 +16933,7 @@ function listCadence(delay, gained) {
   return Math.min(LIST_RETRY_MAX_MS, Math.round(base * 1.6));
 }
 
-// src/subs.js
+// packages/player-ui/src/subs.js
 var SUBS_TICK_MS = 250;
 var DOC_RETRY_MS = 400;
 var DOC_RETRY_MAX_MS = 4e3;
@@ -17941,7 +17977,7 @@ function createSubs(ctx) {
   };
 }
 
-// src/extras.js
+// packages/player-ui/src/extras.js
 var STRIP_EXIT_MS = 210;
 var STRIP_STAGGER_MS = 34;
 var STRIP_STAGGER_MAX = 7;
@@ -18749,7 +18785,7 @@ function fmt(seconds) {
   return (h > 0 ? h + ":" + (m < 10 ? "0" + m : m) : String(m)) + ":" + (s < 10 ? "0" + s : s);
 }
 
-// src/settings.js
+// packages/player-ui/src/settings.js
 var KEY = "tp.subsStyle";
 var FONTS = [
   { v: "system", label: "Padr\xE3o", css: 'system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif' },
@@ -19233,7 +19269,7 @@ function createSettings(ctx) {
   };
 }
 
-// src/index.js
+// packages/player-ui/src/index.js
 var VERSION = "0.6.2";
 function normalizeTarget(target) {
   if (!target || typeof target !== "object") {
