@@ -3,27 +3,14 @@
 # Build context is the REPOSITORY ROOT (see docker-compose.yml) so that both
 # app/ and web/ can be copied into the image.
 #
-# The image carries the PLAYER only: python + ffmpeg + web/. Real-time pt-BR
+# The image carries the PLAYER only: python + web/. Real-time pt-BR
 # translation lives in the stack as a service, so this container calls it over
 # HTTP (`TRANSLATOR_MODE=http`, `POST {TRANSLATOR_URL}/cues`) and ships no
 # model. Build with `--build-arg WITH_LOCAL_TRANSLATION=1` when the PoC must
 # run standalone, with the Argos model inside the image.
 #
-# Static ffmpeg/ffprobe (~80 MB) replace the apt ffmpeg package (~457 MB),
-# following the media-stack translator pattern: a disposable fetch stage that
-# downloads the tarball and a COPY of the binaries into the runtime image.
-FROM debian:bookworm-slim AS fetch
-RUN apt-get update && apt-get install -y --no-install-recommends \
-      curl xz-utils ca-certificates \
-  && rm -rf /var/lib/apt/lists/*
-
-ARG FFMPEG_URL=https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz
-RUN mkdir -p /out/bin && curl -sSL --retry 3 -o /tmp/ff.tar.xz "$FFMPEG_URL" \
-  && tar -xJf /tmp/ff.tar.xz -C /tmp \
-  && cp "$(find /tmp -maxdepth 2 -type f -name ffmpeg  | head -1)" /out/bin/ffmpeg \
-  && cp "$(find /tmp -maxdepth 2 -type f -name ffprobe | head -1)" /out/bin/ffprobe \
-  && chmod +x /out/bin/ffmpeg /out/bin/ffprobe && rm -rf /tmp/ff.tar.xz
-
+# ffmpeg/ffprobe come from the stack's shared read-only volume, pointed at by
+# FFMPEG_BIN / FFPROBE_BIN. Standalone runs keep using the binaries on PATH.
 FROM python:3.12-slim
 
 ARG WITH_LOCAL_TRANSLATION=0
@@ -33,14 +20,11 @@ ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1
 
-# ffmpeg is required to remux the partially downloaded file into fMP4/HLS.
-# It (and ffprobe) now arrive as static binaries from the fetch stage; only
-# ca-certificates remains in apt for HTTPS calls to the translator service.
+# ca-certificates remains in apt for HTTPS calls to the translator service;
+# ffmpeg/ffprobe are supplied at runtime (env override or PATH), not baked in.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/*
-
-COPY --from=fetch /out/bin/ffmpeg /out/bin/ffprobe /usr/local/bin/
 
 # Non-root runtime user, uid/gid 1000 — matches PUID/PGID of the transmission
 # container so both can write ./data/downloads.
@@ -52,8 +36,8 @@ RUN groupadd -g 1000 app \
 WORKDIR /app
 
 # Local translation is opt-in. With the default (0) nothing is installed and
-# nothing is downloaded: the player is python + ffmpeg + web/, and translation
-# comes from the stack's translator service.
+# nothing is downloaded: the player is python + web/, and translation comes
+# from the stack's translator service.
 # With 1 the historical bundle is restored: the Argos en->pt-BR model runs on
 # CTranslate2 with sentencepiece only (no torch, no spacy, no stanza), and the
 # model is fetched once at build time because argos-net.com answers 403 to a

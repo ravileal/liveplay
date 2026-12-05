@@ -5,7 +5,8 @@ are*: it asks Transmission which pieces are already on disk, blocks readers unti
 the requested range is downloaded, and keeps exactly one ffmpeg per (torrent,
 file) remuxing the blocking HTTP stream into a fragmented-MP4 HLS playlist.
 
-Standard library only. ``ffmpeg`` must be on PATH.
+Standard library only. ``FFMPEG_BIN``/``FFPROBE_BIN`` override the binaries,
+otherwise ``ffmpeg``/``ffprobe`` must be on PATH.
 """
 
 from __future__ import annotations
@@ -37,6 +38,22 @@ if TYPE_CHECKING:  # pragma: no cover - typing only, never executed
         from app.transmission import Transmission  # type: ignore[no-redef]
 
 log = logging.getLogger(__name__)
+
+# --- external binaries -----------------------------------------------------
+# The stack mounts one shared, read-only copy of the binaries and points these
+# variables at it. Unset (or empty) keeps the historical PATH lookup for
+# standalone/dev runs.
+
+
+def ffmpeg_bin() -> str:
+    """ffmpeg executable: FFMPEG_BIN override, else ``ffmpeg`` on PATH."""
+    return os.environ.get("FFMPEG_BIN") or "ffmpeg"
+
+
+def ffprobe_bin() -> str:
+    """ffprobe executable: FFPROBE_BIN override, else ``ffprobe`` on PATH."""
+    return os.environ.get("FFPROBE_BIN") or "ffprobe"
+
 
 # --- reader tuning ---------------------------------------------------------
 CHUNK_SIZE = 256 * 1024          # stream_chunks() chunk size
@@ -1334,7 +1351,7 @@ class StreamEngine:
             path = self._path_from_entry(entry, torrent, hash_str, file_index)
             probe = subprocess.run(
                 [
-                    "ffprobe",
+                    ffprobe_bin(),
                     "-v", "error",
                     "-select_streams", "v:0",
                     "-show_entries", "stream=codec_name,pix_fmt",
@@ -1398,7 +1415,7 @@ class StreamEngine:
             complete = self._file_is_complete(entry)
             probe = subprocess.run(
                 [
-                    "ffprobe",
+                    ffprobe_bin(),
                     "-v", "error",
                     "-select_streams", "s",
                     "-show_entries", "stream=index,codec_name:stream_tags=language,title:format=duration",
@@ -2031,7 +2048,7 @@ class StreamEngine:
         except OSError:
             pass
         cmd = [
-            "ffmpeg",
+            ffmpeg_bin(),
             "-hide_banner",
             "-loglevel", "error",
             "-nostdin",
@@ -2265,7 +2282,7 @@ class StreamEngine:
         # WebVTT cues on the media timeline, so each fragment carries its own
         # real timecodes while the playlist only supplies the fragment grid.
         cmd = [
-            "ffmpeg",
+            ffmpeg_bin(),
             "-hide_banner",
             "-loglevel", "warning",
             "-nostdin",
@@ -2388,7 +2405,7 @@ class StreamEngine:
         # subtitle rendition next to an A/V stream, and this remuxer exits as
         # soon as the file is covered. ``ensure_subtitles`` owns index_vtt.m3u8.
         cmd = [
-            "ffmpeg",
+            ffmpeg_bin(),
             "-hide_banner",
             "-loglevel", "warning",
             "-nostdin",
@@ -2895,7 +2912,7 @@ class StreamEngine:
         try:
             probe = subprocess.run(
                 [
-                    "ffprobe",
+                    ffprobe_bin(),
                     "-v", "error",
                     "-show_chapters",
                     "-show_entries", "format=duration",
@@ -3094,7 +3111,7 @@ class StreamEngine:
                 pass
 
             cmd = [
-                "ffmpeg",
+                ffmpeg_bin(),
                 "-hide_banner",
                 "-loglevel", "error",
                 "-nostdin",
