@@ -94,6 +94,22 @@ const nodeCount = (text) => count(text, /(?:^|\n)(?:#|ℹ)\s*pass (\d+)/);
 // anything asserts on it.
 run('player-ui build', 'node', ['packages/player-ui/build.mjs']);
 
+// 0b. the package version has to track VERSION. `npm pack` names the tarball after
+// packages/player-ui/package.json, so a stale field publishes an npm package that claims to be
+// 0.6.4 forever — and the consumer that vendors that tarball cannot tell two builds apart.
+const rootVersion = fs.readFileSync(path.join(repoRoot, 'VERSION'), 'utf8').trim();
+const uiPkgPath = path.join(repoRoot, 'packages/player-ui/package.json');
+const uiVersion = JSON.parse(fs.readFileSync(uiPkgPath, 'utf8')).version;
+if (uiVersion !== rootVersion) {
+  process.stderr.write(
+    `GATE: FAIL version\n  packages/player-ui/package.json says ${uiVersion} but VERSION says ${rootVersion}.\n` +
+      '  A packed tarball would carry the wrong identity; run `node scripts/bump.mjs ' +
+      `${rootVersion}\` before tagging.\n`,
+  );
+  process.exit(1);
+}
+
+
 // 1. the python side
 const pytestOutput = has('pytest')
   ? run('pytest', 'pytest', ['test/', '-q'])
