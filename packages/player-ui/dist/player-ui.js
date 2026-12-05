@@ -16181,6 +16181,7 @@ var RESUME_MIN = 20;
 var RESUME_END = 0.93;
 var REPORT_EVERY_MS = 15e3;
 var RING_MIN_S = 0.5;
+var SLOW_SEEK_MS = 250;
 var MARKERS_TRIES = 4;
 var MARKERS_RETRY_MS = 1500;
 function targetKey(target) {
@@ -16239,6 +16240,8 @@ function createEngine(ctx) {
     lastSaveAt: 0,
     destroyed: false,
     seekPending: false,
+    seekSlow: false,
+    seekTimer: null,
     /* The element said it has nothing to paint: `waiting`/`stalled` set it,
        `playing`/`canplay`/`seeked` clear it. readyState alone is not enough
        (a starved HLS stream often sits at 2, HAVE_CURRENT_DATA). */
@@ -16366,9 +16369,9 @@ function createEngine(ctx) {
   function tickWaiting() {
     if (state.destroyed || !state.gen) return;
     tickSeekGuard();
+    refreshLoading();
     if (isLocal) {
       hideWaiting();
-      refreshLoading();
       return;
     }
     if (video.paused || video.ended) {
@@ -16495,7 +16498,7 @@ function createEngine(ctx) {
       loading = true;
       label = labelFromTorrent();
     } else if (!video.paused && !video.ended) {
-      const stalled = state.mediaGap || video.readyState < 2;
+      const stalled = state.mediaGap || state.seekSlow || video.readyState < 2;
       if (stalled) {
         loading = true;
         label = labelFromTorrent();
@@ -16551,6 +16554,7 @@ function createEngine(ctx) {
     } catch (e) {
     }
     resetWaitingClock();
+    refreshLoading();
     ctx.ui.paintProgress();
   }
   function seekState() {
@@ -16592,6 +16596,8 @@ function createEngine(ctx) {
     state.pollTimer = null;
     if (state.markersTimer) clearTimeout(state.markersTimer);
     state.markersTimer = null;
+    if (state.seekTimer) clearTimeout(state.seekTimer);
+    state.seekTimer = null;
   }
   function loadMarkers(token, attempt) {
     const tries = Number(attempt) || 0;
@@ -16745,6 +16751,14 @@ function createEngine(ctx) {
       state.mediaGap = false;
       refreshLoading();
     };
+    const seekOver = () => {
+      if (state.seekTimer) {
+        clearTimeout(state.seekTimer);
+        state.seekTimer = null;
+      }
+      state.seekSlow = false;
+      gapOver();
+    };
     listen(video, "playing", () => {
       state.mediaGap = false;
       resetWaitingClock();
@@ -16752,8 +16766,17 @@ function createEngine(ctx) {
     });
     listen(video, "seeking", () => {
       resetWaitingClock();
+      if (state.seekTimer) clearTimeout(state.seekTimer);
+      state.seekSlow = false;
+      state.seekTimer = setTimeout(() => {
+        state.seekTimer = null;
+        if (state.destroyed || !video.seeking) return;
+        state.seekSlow = true;
+        refreshLoading();
+      }, SLOW_SEEK_MS);
+      refreshLoading();
     });
-    listen(video, "seeked", gapOver);
+    listen(video, "seeked", seekOver);
     listen(video, "canplay", gapOver);
     listen(video, "loadedmetadata", () => {
       const live = Number(video.duration);

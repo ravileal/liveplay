@@ -38,6 +38,14 @@ PLAYER_UPSTREAM=http://172.21.0.7:8080 PLAYER_TOKEN=<token> \
                                  # girando durante a espera (delta > 0) e some quando volta a tocar.
                                  # PLAYER_TORRENT_HASH=<40 hex> finge um torrent com percentual para
                                  # provar o número dentro do anel (o HLS continua real).
+
+# a página do produto: http://anime.localhost/series/20, "▶ Assistir", mesmo throttle, seek 900 s
+RING_PROD_BASE=http://anime.localhost node ring_prod.js
+                                 # mede DUAS coisas: a página publicada (e diz se o bundle dela já traz
+                                 # este player) e ESTE build montado na mesma página, mesmo backend,
+                                 # mesmo stream — anel pintado e girando (delta > 0), 0 px com o quadro
+                                 # congelado ao voltar a tocar. Falha enquanto a página servir um player
+                                 # antigo: o tracker embute vendor/liveplay-player-*.tgz no build.
 node home_v1.js                  # vitrine: grade, miniatura, play, modo lista
 node home_add.js                 # colar magnet -> cartão na grade (API mockada)
 node tv_v1.js                    # controle remoto: foco na barra, HUD em 5 s, legenda na TV

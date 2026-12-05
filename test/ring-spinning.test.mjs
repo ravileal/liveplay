@@ -282,6 +282,73 @@ test('the element saying it is waiting beats a readyState that looks fine', () =
   }
 });
 
+/* A seek is the other way in, and it does not announce itself as `waiting`:
+   measured on the production HLS route, `video.currentTime = 900` emitted
+   `seeking` and stayed there for 14 s with a frozen picture. The trigger has to
+   be on the entry of that state. */
+function seekable(env) {
+  const video = env.wrap.querySelector('video');
+  const seek = { on: true };
+  Object.defineProperty(video, 'seeking', { configurable: true, get: () => seek.on, set: () => {} });
+  return { video, seek, ring: env.wrap.querySelector('#seek-ring') };
+}
+
+test('a seek with no data lights the ring on the seeking event alone', () => {
+  const env = setup({ target: LOCAL });
+  try {
+    const { video, ring } = seekable(env);
+    video.paused = false;
+    video.readyState = 1;      // no frame at the target yet
+    video.dispatchEvent({ type: 'seeking' });
+
+    assert.equal(ring.hidden, false, 'no `waiting` event needed: the seek itself is the wait');
+    assert.equal(ring.classList.contains('is-spinning'), true);
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('a seek still in flight after the grace period lights the ring even when readyState looks fine', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const env = setup({ target: LOCAL });
+  try {
+    const { video, seek, ring } = seekable(env);
+    video.paused = false;
+    video.readyState = 2;      // HAVE_CURRENT_DATA: the property says nothing is wrong
+    video.dispatchEvent({ type: 'seeking' });
+    assert.equal(ring.hidden, true, 'no flash for a seek that may land in a frame');
+
+    t.mock.timers.tick(300);
+    assert.equal(ring.hidden, false, 'still seeking after the grace: the picture is frozen, show it');
+    assert.equal(ring.classList.contains('is-spinning'), true);
+
+    seek.on = false;
+    video.readyState = 4;
+    video.dispatchEvent({ type: 'seeked' });
+    assert.equal(ring.hidden, true, 'the seek landed, the ring leaves');
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('an instant seek never flashes the ring', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const env = setup({ target: LOCAL });
+  try {
+    const { video, seek, ring } = seekable(env);
+    video.paused = false;
+    video.readyState = 4;
+    video.dispatchEvent({ type: 'seeking' });
+    seek.on = false;
+    video.dispatchEvent({ type: 'seeked' });
+
+    t.mock.timers.tick(1000);
+    assert.equal(ring.hidden, true, 'a seek that lands inside the grace leaves nothing behind');
+  } finally {
+    env.player.destroy();
+  }
+});
+
 test('the stylesheet carries the turn, and reduced motion gets a pulse instead', () => {
   const extras = readFileSync(new URL('../packages/player-ui/src/styles/extras.css', import.meta.url), 'utf8');
   const player = readFileSync(new URL('../packages/player-ui/src/styles/player.css', import.meta.url), 'utf8');

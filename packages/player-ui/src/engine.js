@@ -19,6 +19,12 @@ const RESUME_MIN = 20;
 const RESUME_END = 0.93;
 const REPORT_EVERY_MS = 15000;
 const RING_MIN_S = 0.5;
+/* A seek sits in `seeking` until the target has data. Short seeks land in a
+   frame or two and must not flash the ring; one that is still in flight after
+   this long is a wait the user can see, and gets the ring even if the element
+   never fires `waiting` for it (measured on the production HLS route: the seek
+   to 900 s emitted `seeking` and nothing else for 14 s). */
+const SLOW_SEEK_MS = 250;
 // The first play of a library file can hit the probe while it is still running
 // (the route answers 404 until ffprobe finishes): ask again a few times.
 const MARKERS_TRIES = 4;
@@ -78,6 +84,8 @@ export function createEngine(ctx) {
     lastSaveAt: 0,
     destroyed: false,
     seekPending: false,
+    seekSlow: false,
+    seekTimer: null,
     /* The element said it has nothing to paint: `waiting`/`stalled` set it,
        `playing`/`canplay`/`seeked` clear it. readyState alone is not enough
        (a starved HLS stream often sits at 2, HAVE_CURRENT_DATA). */
@@ -248,9 +256,14 @@ export function createEngine(ctx) {
   function tickWaiting() {
     if (state.destroyed || !state.gen) return;
     tickSeekGuard();
+    /* Recompute the ring every tick, whatever the events did or did not say:
+       the element is the source of truth, and a stream that goes quiet without
+       emitting anything (the shape of a held seek) must not leave a frozen
+       picture with no animation on top of it. */
+    refreshLoading();
     // A library file waits for nothing: "aguardando dados" is torrent
     // vocabulary and would be a lie there.
-    if (isLocal) { hideWaiting(); refreshLoading(); return; }
+    if (isLocal) { hideWaiting(); return; }
     if (video.paused || video.ended) {
       state.waitPos = Number(video.currentTime) || 0;
       state.waitAt = Date.now();
@@ -427,7 +440,7 @@ export function createEngine(ctx) {
          a buffering episode — the property alone missed it, and nothing
          re-evaluated the ring during the wait, so the screen sat frozen with
          no animation at all. */
-      const stalled = state.mediaGap || video.readyState < 2;
+      const stalled = state.mediaGap || state.seekSlow || video.readyState < 2;
       if (stalled) { loading = true; label = labelFromTorrent(); }
     } else if (video.paused) {
       // Paused with no data ahead AND something still to download.
@@ -489,6 +502,10 @@ export function createEngine(ctx) {
     state.seekHold = hold;
     try { video.currentTime = next; } catch (e) { /* seek before metadata */ }
     resetWaitingClock();
+    /* A seek the user asked for re-evaluates the ring on the spot: if the
+       element is already starved, the wait starts here and not on the next
+       event; the `seeking` listener arms the slow-seek grace either way. */
+    refreshLoading();
     ctx.ui.paintProgress();
   }
 
@@ -536,6 +553,8 @@ export function createEngine(ctx) {
     state.pollTimer = null;
     if (state.markersTimer) clearTimeout(state.markersTimer);
     state.markersTimer = null;
+    if (state.seekTimer) clearTimeout(state.seekTimer);
+    state.seekTimer = null;
   }
 
   /* The probe answers the duration AND the timeline (chapters, intro, credits):
@@ -716,11 +735,32 @@ export function createEngine(ctx) {
     const mediaGap = () => { state.mediaGap = true; tickWaiting(); refreshLoading(); };
     listen(video, 'waiting', mediaGap);
     listen(video, 'stalled', mediaGap);
-    /* Data is back (or the seek landed): the ring goes with the same event. */
+    /* Data is back: the ring goes with the same event. */
     const gapOver = () => { state.mediaGap = false; refreshLoading(); };
+    const seekOver = () => {
+      if (state.seekTimer) { clearTimeout(state.seekTimer); state.seekTimer = null; }
+      state.seekSlow = false;
+      gapOver();
+    };
     listen(video, 'playing', () => { state.mediaGap = false; resetWaitingClock(); refreshLoading(); });
-    listen(video, 'seeking', () => { resetWaitingClock(); });
-    listen(video, 'seeked', gapOver);
+    /* A seek is the other way into a wait, and it does not always announce
+       itself as `waiting`: the element goes to `seeking` and sits there while
+       the target has no data (measured: 14 s of `seeking` with a frozen
+       picture and not one `waiting`). Enter on the event, with a short grace
+       so an instant seek does not flash the ring. */
+    listen(video, 'seeking', () => {
+      resetWaitingClock();
+      if (state.seekTimer) clearTimeout(state.seekTimer);
+      state.seekSlow = false;
+      state.seekTimer = setTimeout(() => {
+        state.seekTimer = null;
+        if (state.destroyed || !video.seeking) return;
+        state.seekSlow = true;
+        refreshLoading();
+      }, SLOW_SEEK_MS);
+      refreshLoading();
+    });
+    listen(video, 'seeked', seekOver);
     listen(video, 'canplay', gapOver);
     listen(video, 'loadedmetadata', () => {
       const live = Number(video.duration);
