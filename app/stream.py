@@ -2230,6 +2230,7 @@ class StreamEngine:
             if entry is not None:
                 entry.last_access = now
                 if entry.proc is not None and entry.proc.poll() is None:
+                    self._kill_other_sessions_locked(key)
                     return entry.list_path
                 if entry.proc is not None and entry.proc.poll() is not None \
                         and entry.proc.returncode == 0:
@@ -2238,12 +2239,19 @@ class StreamEngine:
                     # the duration check must not restart it and wipe the cues.
                     self._mark_subtitles_done(os.path.dirname(entry.list_path))
                 if now < entry.next_try:
+                    self._kill_other_sessions_locked(key)
                     return entry.list_path
             if self._subtitles_complete(hash_str, file_index,
                                         float(sub.get("duration") or 0)):
+                # No-spawn return, same rule as the video remuxer: asking for
+                # this episode's subtitles drops the previous session too.
+                self._kill_other_sessions_locked(key)
                 return list_path
             restarts = (entry.restarts + 1) if entry is not None else 1
             backoff = HLS_RESTART_BACKOFF[max(0, min(restarts - 1, len(HLS_RESTART_BACKOFF) - 1))]
+            # Same one-live-session rule as the video remuxer: this episode's
+            # segmenter supersedes every other session's ffmpeg.
+            self._kill_other_sessions_locked(key)
             fresh = self._spawn_subtitles_locked(hash_str, file_index, out_dir, sub, restarts)
             fresh.next_try = now + backoff
             self._vtt[key] = fresh
@@ -2567,6 +2575,9 @@ class StreamEngine:
                 entry.last_access = time.monotonic()
                 if entry.proc is not None and entry.proc.poll() is None \
                         and not self._stuck_locked(key, entry, hash_str, file_index):
+                    # This session is the live one: any other still registered
+                    # (its segmenter spawned after this remuxer, say) goes now.
+                    self._kill_other_sessions_locked(key)
                     return entry.playlist
 
         # Metadata may not have arrived yet: never spawn against a guess.
@@ -2579,8 +2590,12 @@ class StreamEngine:
                 entry = self._hls.get(key)
                 if entry is not None:
                     entry.last_access = time.monotonic()
+                    self._kill_other_sessions_locked(key)
                     return entry.playlist
-            return playlist
+                # No entry and no metadata yet: still an opening of this
+                # episode, so the previous session drops here too.
+                self._kill_other_sessions_locked(key)
+                return playlist
 
         # Completeness from this snapshot, so no extra RPC is needed.
         file_len = meta["length"]
@@ -2602,17 +2617,22 @@ class StreamEngine:
                 entry.last_access = now
                 if entry.proc is not None and entry.proc.poll() is None \
                         and not self._stuck_locked(key, entry, hash_str, file_index):
+                    self._kill_other_sessions_locked(key)
                     return entry.playlist
                 # Exited cleanly and left usable output behind: nothing left to do
                 # (a playlist that stops short of the file does not count).
                 if entry.proc is not None and entry.proc.returncode == 0 \
                         and self._reusable_playlist(hash_str, file_index,
                                                     entry.playlist, complete, expected):
+                    self._kill_other_sessions_locked(key)
                     return entry.playlist
             # Complete file with a finished playlist that covers the whole file:
-            # reuse it. A truncated one is discarded below and remuxed.
+            # reuse it. A truncated one is discarded below and remuxed. Even on
+            # this no-spawn path the one-live-session rule holds: reopening a
+            # converted episode still drops the previous episode's ffmpeg.
             if complete and self._reusable_playlist(hash_str, file_index, target,
                                                     complete, expected):
+                self._kill_other_sessions_locked(key)
                 return target
             restarts = (entry.restarts + 1) if entry is not None else 1
             spawn_dir = entry.out_dir if entry is not None else out_dir
@@ -2628,6 +2648,7 @@ class StreamEngine:
                 self._discard_output_locked(hash_str, file_index, spawn_dir)
             # Retry backoff between spawns.
             if entry is not None and now < entry.next_try:
+                self._kill_other_sessions_locked(key)
                 return target
             # A usable playlist means a previous run did produce output, so
             # this is not a failure loop: start the backoff over.
@@ -2640,6 +2661,9 @@ class StreamEngine:
                     "ffmpeg for %s/%s exited (rc=%s), restart %s",
                     hash_str, file_index, returncode, restarts,
                 )
+            # One live session at a time: a new episode's transcode drops the
+            # previous episode's instead of piling up until the idle timeout.
+            self._kill_other_sessions_locked(key)
             fresh = self._spawn_locked(hash_str, file_index, spawn_dir, restarts,
                                        complete=complete)
             fresh.next_try = now + backoff
@@ -3161,6 +3185,67 @@ class StreamEngine:
             entry = self._hls.pop(key, None)
             if entry is not None:
                 self._kill_locked(entry)
+
+    def _stop_subtitle_locked(self, key: tuple[str, int]) -> bool:
+        """Kill and forget one key's subtitle segmenter; True if one was registered."""
+        segmenter = self._vtt.pop(key, None)
+        if segmenter is None:
+            return False
+        try:
+            if segmenter.proc is not None and segmenter.proc.poll() is not None \
+                    and segmenter.proc.returncode == 0 \
+                    and os.path.exists(segmenter.list_path):
+                self._mark_subtitles_done(os.path.dirname(segmenter.list_path))
+        except Exception as exc:  # noqa: BLE001 - bookkeeping only
+            log.debug("subtitle done marker %s/%s: %s", *key, exc)
+        self._kill_locked(segmenter)
+        return True
+
+    def stop_session(self, hash_str: str, file_index: int) -> bool:
+        """Kill one playback session's ffmpeg processes, keeping its output.
+
+        This is the "the player closed" signal (item 4): the remuxer and the
+        subtitle segmenter of this (torrent, file) die now instead of at the
+        600 s idle timeout, but the session directory and the cached answers
+        stay — reopening the same episode reuses what was already produced.
+        Purging is `forget_local`'s job, not this one's. Idempotent: True
+        when a process was registered for the key, False when there was
+        nothing to stop.
+        """
+        key = (str(hash_str).lower(), int(file_index))
+        stopped = False
+        with self._lock:
+            entry = self._hls.pop(key, None)
+            if entry is not None:
+                self._kill_locked(entry)
+                stopped = True
+            if self._stop_subtitle_locked(key):
+                stopped = True
+            self._warm_done.discard(key)
+        if stopped:
+            log.info("hls session stopped: %s/%s", *key)
+        return stopped
+
+    def _kill_other_sessions_locked(self, keep: tuple[str, int]) -> int:
+        """Kill every live session except *keep* (one viewer, one transcode).
+
+        Called with `_lock` held when a session (re)starts: opening a new
+        episode drops the previous one's ffmpeg instead of leaving it
+        orphaned until the idle timeout — N open episodes, N processes was
+        the old behaviour. Returns how many sessions were dropped.
+        """
+        dropped = 0
+        for key in [k for k in self._hls if k != keep]:
+            entry = self._hls.pop(key, None)
+            if entry is not None:
+                self._kill_locked(entry)
+                dropped += 1
+                log.info("hls session superseded by %s/%s, killing %s/%s",
+                         keep[0], keep[1], key[0], key[1])
+            self._warm_done.discard(key)
+        for key in [k for k in self._vtt if k != keep]:
+            self._stop_subtitle_locked(key)
+        return dropped
 
     def forget_local(self, path: str) -> bool:
         """Stop and purge every trace of one library file: True when one existed.

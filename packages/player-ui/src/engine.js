@@ -131,6 +131,23 @@ export function createEngine(ctx) {
       : '/markers/' + enc(target.hash) + '/' + target.index;
   }
 
+  /* The stop of this playback session on the server (item 4): closing the
+     player kills its ffmpeg now instead of at the 600 s idle timeout. A
+     plain video pause does NOT stop: the player is still open, and killing
+     the remuxer would restart the remux from segment zero on resume. */
+  function sessionStopPath() {
+    return isLocal
+      ? '/api/local/hls?ref=' + enc(target.ref)
+      : '/api/torrents/' + enc(target.hash) + '/' + target.index + '/hls';
+  }
+
+  function stopSession() {
+    try {
+      const answer = api.request(sessionStopPath(), { method: 'DELETE', keepalive: true });
+      if (answer && typeof answer.catch === 'function') answer.catch(() => {});
+    } catch (e) { /* a stop that never lands is the idle timeout's problem */ }
+  }
+
   const thumbs = {
     url(seconds, width) {
       const t = Math.max(0, Math.round(Number(seconds) || 0));
@@ -796,6 +813,7 @@ export function createEngine(ctx) {
     state.seekHold = false;
     savePosition();
     reportSnapshot();
+    stopSession();
     clearTimers();
     destroyHls();
     unlistenAll();
