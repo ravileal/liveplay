@@ -1724,3 +1724,47 @@ test('a download that stops moving gives up with a message, and comes back when 
     env.player.destroy();
   }
 });
+
+/* --------------------------------------------------------- session lifecycle */
+
+function stopCalls(fetchImpl) {
+  return fetchImpl.calls.filter((c) => c.init && c.init.method === 'DELETE');
+}
+
+test('closing the player stops its torrent session on the server', async () => {
+  const env = setup();
+  await settle();
+  const before = stopCalls(env.fetch).length;
+  env.player.destroy();
+  await settle();
+  const stops = stopCalls(env.fetch).slice(before);
+  assert.equal(stops.length, 1, 'destroy must emit exactly one session stop');
+  assert.match(stops[0].url, /\/api\/torrents\/abc123def456\/0\/hls(\?|$)/);
+  assert.equal(stops[0].init.keepalive, true, 'the stop must survive the page teardown');
+});
+
+test('closing the player stops its local session on the server', async () => {
+  const env = setup({ mount: { target: LOCAL } });
+  await settle();
+  const before = stopCalls(env.fetch).length;
+  env.player.destroy();
+  await settle();
+  const stops = stopCalls(env.fetch).slice(before);
+  assert.equal(stops.length, 1, 'destroy must emit exactly one session stop');
+  assert.match(stops[0].url, /\/api\/local\/hls\?ref=bG9jYWwvbW92aWUubXA0/);
+});
+
+test('pausing the video with the player open does not stop the session', async () => {
+  const env = setup();
+  try {
+    await settle();
+    const video = env.wrap.querySelector('video');
+    const before = stopCalls(env.fetch).length;
+    video.dispatchEvent({ type: 'pause' });
+    await settle();
+    assert.equal(stopCalls(env.fetch).length, before,
+      'a plain pause keeps the transcode: killing it would restart the remux from zero on resume');
+  } finally {
+    env.player.destroy();
+  }
+});

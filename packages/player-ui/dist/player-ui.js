@@ -16276,6 +16276,17 @@ function createEngine(ctx) {
   function markersPath() {
     return isLocal ? "/markers/local/" + enc(target.ref) : "/markers/" + enc(target.hash) + "/" + target.index;
   }
+  function sessionStopPath() {
+    return isLocal ? "/api/local/hls?ref=" + enc(target.ref) : "/api/torrents/" + enc(target.hash) + "/" + target.index + "/hls";
+  }
+  function stopSession() {
+    try {
+      const answer = api.request(sessionStopPath(), { method: "DELETE", keepalive: true });
+      if (answer && typeof answer.catch === "function") answer.catch(() => {
+      });
+    } catch (e) {
+    }
+  }
   const thumbs = {
     url(seconds, width) {
       const t = Math.max(0, Math.round(Number(seconds) || 0));
@@ -16815,6 +16826,7 @@ function createEngine(ctx) {
     state.seekHold = false;
     savePosition();
     reportSnapshot();
+    stopSession();
     clearTimers();
     destroyHls();
     unlistenAll();
