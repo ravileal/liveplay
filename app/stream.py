@@ -19,6 +19,7 @@ import math
 import os
 import re
 import shutil
+import signal
 import subprocess
 import threading
 import time
@@ -70,6 +71,22 @@ REAPER_INTERVAL = 5.0
 # de ser tratado como truncado (o último segmento sempre sai um pouco menor).
 HLS_TRUNCATED_SLACK = 12.0
 HLS_RESTART_BACKOFF = (3.0, 6.0, 12.0, 24.0, 30.0)
+
+# --- transcode throttle ------------------------------------------------------
+# With a complete file the remuxer runs without -re pacing (see _spawn_locked),
+# so it transcodes to the end of the episode at full CPU even when the viewer
+# already holds minutes of buffer. The throttle freezes it with SIGSTOP (CPU
+# ~0) once the produced segments are HLS_THROTTLE_AHEAD ahead of the last
+# segment the client asked for, and resumes it with SIGCONT when the client
+# asks for a segment that was not produced yet or once the lead falls to
+# HLS_THROTTLE_RESUME (hysteresis, so the pair does not flap). Segments are
+# 4 s, so the defaults pause ~120 s ahead and resume ~40 s ahead.
+# HLS_THROTTLE=0 restores the old run-to-completion behaviour.
+HLS_THROTTLE = os.environ.get("HLS_THROTTLE", "1").strip().lower() \
+    not in ("0", "false", "no", "off", "")
+HLS_THROTTLE_AHEAD = int(os.environ.get("HLS_THROTTLE_AHEAD", "30"))
+HLS_THROTTLE_RESUME = int(os.environ.get("HLS_THROTTLE_RESUME", "10"))
+_SEGMENT_NAME_RE = re.compile(r"^seg(\d+)\.m4s$")
 
 # --- video policy ----------------------------------------------------------
 # auto: stream copy when the browser can decode the source, else transcode to
@@ -398,7 +415,7 @@ class _HlsProc:
     """Bookkeeping for one ffmpeg remuxer."""
 
     __slots__ = ("proc", "out_dir", "playlist", "last_access", "restarts", "started", "next_try",
-                 "started_bytes")
+                 "started_bytes", "requested_segment", "throttled")
 
     def __init__(self, proc: subprocess.Popen, out_dir: str, playlist: str, restarts: int = 0,
                  started_bytes: int = 0):
@@ -410,6 +427,10 @@ class _HlsProc:
         self.started = self.last_access
         self.next_try = 0.0
         self.started_bytes = started_bytes
+        # Highest segNNNNN.m4s index the client has asked for (-1: none yet)
+        # and whether the throttle has this remuxer frozen with SIGSTOP.
+        self.requested_segment = -1
+        self.throttled = False
 
 
 class _SubProc:
@@ -1227,12 +1248,87 @@ class StreamEngine:
                         log.debug("subtitle done marker %s/%s: %s", *key, exc)
                     self._kill_locked(entry)
                     self._vtt.pop(key, None)
+                # Buffer produced ahead of the client keeps costing CPU
+                # between requests (incl. a warm-up nobody asked for yet):
+                # freeze/resume the survivors on this same tick.
+                self._throttle_tick_locked()
+
+    @staticmethod
+    def _ready_segment_count(out_dir: str) -> int:
+        """How many ``segNNNNN.m4s`` fragments are produced and non-empty.
+
+        ffmpeg writes fragments strictly in order, so the count is also the
+        index of the next fragment it will produce.
+        """
+        try:
+            names = os.listdir(out_dir)
+        except OSError:
+            return 0
+        return sum(1 for name in names
+                   if _SEGMENT_NAME_RE.match(name)
+                   and _file_ready(os.path.join(out_dir, name)))
+
+    def _update_throttle_locked(self, key: tuple[str, int], entry: "_HlsProc") -> None:
+        """The single owner of the pause/resume decision for one remuxer.
+
+        Called with ``_lock`` held from the reaper tick (production running
+        ahead with no new request) and from ``hls_path`` (a segment request
+        is new demand). Freezes the process once the produced buffer is
+        ``HLS_THROTTLE_AHEAD`` segments beyond the highest segment the client
+        asked for; resumes it when that segment was not produced yet (the
+        client is waiting on the encode) or once the lead falls to
+        ``HLS_THROTTLE_RESUME``. Never raises: a throttle failure must not
+        break playback, it only loses the CPU saving.
+        """
+        proc = entry.proc
+        if proc is None:
+            return
+        try:
+            alive = proc.poll() is None
+        except Exception as exc:  # noqa: BLE001 - bookkeeping only
+            log.debug("hls throttle poll for %s/%s: %s", *key, exc)
+            return
+        if not alive or not HLS_THROTTLE:
+            return
+        send_signal = getattr(proc, "send_signal", None)
+        if send_signal is None:
+            return
+        produced = self._ready_segment_count(entry.out_dir)
+        ahead = produced - (entry.requested_segment + 1)
+        try:
+            if not entry.throttled and ahead > 0 and ahead >= HLS_THROTTLE_AHEAD:
+                send_signal(signal.SIGSTOP)
+                entry.throttled = True
+                log.info("hls throttle: pausing ffmpeg pid %s for %s/%s (%d segments ahead)",
+                         getattr(proc, "pid", "?"), *key, ahead)
+            elif entry.throttled and (entry.requested_segment >= produced
+                                      or ahead <= HLS_THROTTLE_RESUME):
+                send_signal(signal.SIGCONT)
+                entry.throttled = False
+                log.info("hls throttle: resuming ffmpeg pid %s for %s/%s (%d segments ahead)",
+                         getattr(proc, "pid", "?"), *key, ahead)
+        except OSError as exc:  # already gone (or not signalable here)
+            log.debug("hls throttle signal for %s/%s: %s", *key, exc)
+
+    def _throttle_tick_locked(self) -> None:
+        """Evaluate the throttle for every live remuxer (reaper tick)."""
+        for key, entry in list(self._hls.items()):
+            self._update_throttle_locked(key, entry)
 
     def _kill_locked(self, entry: "_HlsProc | _SubProc") -> None:
         proc = entry.proc
         if proc is None or proc.poll() is not None:
             return
         try:
+            if isinstance(entry, _HlsProc) and entry.throttled:
+                # A process frozen with SIGSTOP cannot act on SIGTERM until
+                # it is continued; without this the kill would burn the
+                # whole term grace and escalate to SIGKILL.
+                entry.throttled = False
+                try:
+                    proc.send_signal(signal.SIGCONT)
+                except (OSError, AttributeError) as exc:
+                    log.debug("kill ffmpeg: %s", exc)
             proc.terminate()
             try:
                 proc.wait(timeout=HLS_TERM_GRACE)
@@ -2717,6 +2813,15 @@ class StreamEngine:
             if entry is not None:
                 entry.last_access = time.monotonic()
                 out_dir = entry.out_dir
+                # A fragment request is the client's demand signal for the
+                # throttle: record the highest segment asked for and let the
+                # single owner resume a frozen remuxer right away when that
+                # segment is not produced yet (or the lead got small).
+                match = _SEGMENT_NAME_RE.match(clean)
+                if match:
+                    entry.requested_segment = max(entry.requested_segment,
+                                                  int(match.group(1)))
+                self._update_throttle_locked(key, entry)
             else:
                 out_dir = self._hls_out_dir(hash_str, file_index)
         return os.path.join(out_dir, clean)
