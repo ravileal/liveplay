@@ -216,6 +216,23 @@ class SessionLifecycleTest(unittest.TestCase):
         with self.engine._lock:
             self.assertNotIn((self.key_a, 0), self.engine._hls)
 
+    def test_missing_metadata_return_also_kills_the_previous_session(self):
+        # Final reviewer catch: asking for EP B before its metadata arrived
+        # is still opening B — the previous session must drop.
+        video_a, _subs_a = self._running(self.key_a)
+
+        class _NoMetadata:
+            def torrent(self, hash_str):
+                raise KeyError(hash_str)
+
+        with mock.patch.object(self.engine, "rpc", _NoMetadata()):
+            self.engine.ensure_hls(OTHER_HASH, 0)
+
+        self.assertIsNotNone(video_a.poll(),
+                             "the metadata-missing return must drop the previous session")
+        with self.engine._lock:
+            self.assertNotIn((self.key_a, 0), self.engine._hls)
+
     def test_stopping_a_session_kills_it_in_seconds_and_keeps_its_output(self):
         video, subs = self._running(TORRENT_HASH)
         out_dir = os.path.join(self.hls_dir, "%s_0" % TORRENT_HASH)

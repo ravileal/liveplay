@@ -2592,7 +2592,10 @@ class StreamEngine:
                     entry.last_access = time.monotonic()
                     self._kill_other_sessions_locked(key)
                     return entry.playlist
-            return playlist
+                # No entry and no metadata yet: still an opening of this
+                # episode, so the previous session drops here too.
+                self._kill_other_sessions_locked(key)
+                return playlist
 
         # Completeness from this snapshot, so no extra RPC is needed.
         file_len = meta["length"]
