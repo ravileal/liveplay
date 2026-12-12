@@ -195,6 +195,27 @@ class SessionLifecycleTest(unittest.TestCase):
         with self.engine._lock:
             self.assertNotIn((self.key_a, 0), self.engine._hls)
 
+    def test_backoff_return_also_kills_the_previous_session(self):
+        # Re-review catch: the restart-backoff return must obey the same rule.
+        video_a, _subs_a = self._running(self.key_a)
+        dead = _REAL_POPEN(["/bin/true"])
+        dead.wait(timeout=5)
+        self._procs.append(dead)
+        out_dir_b = os.path.join(self.hls_dir, "%s_0" % self.key_b)
+        with self.engine._lock:
+            entry_b = stream_mod._HlsProc(dead, out_dir_b,
+                                          os.path.join(out_dir_b, "index.m3u8"))
+            entry_b.next_try = time.monotonic() + 60.0
+            self.engine._hls[(self.key_b, 0)] = entry_b
+            self.engine._durations[(self.key_b, 0)] = 60.0
+
+        self.engine.ensure_hls(self.key_b, 0)
+
+        self.assertIsNotNone(video_a.poll(),
+                             "even the backoff return must drop the previous session")
+        with self.engine._lock:
+            self.assertNotIn((self.key_a, 0), self.engine._hls)
+
     def test_stopping_a_session_kills_it_in_seconds_and_keeps_its_output(self):
         video, subs = self._running(TORRENT_HASH)
         out_dir = os.path.join(self.hls_dir, "%s_0" % TORRENT_HASH)

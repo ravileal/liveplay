@@ -2645,6 +2645,7 @@ class StreamEngine:
                 self._discard_output_locked(hash_str, file_index, spawn_dir)
             # Retry backoff between spawns.
             if entry is not None and now < entry.next_try:
+                self._kill_other_sessions_locked(key)
                 return target
             # A usable playlist means a previous run did produce output, so
             # this is not a failure loop: start the backoff over.

@@ -10,9 +10,9 @@
 
 Estados: sem sessão → EP A vivo → EP B vivo (troca) → sessão parada (fechar) → sessão desconhecida (stop idempotente). Em cada transição, antes/durante/depois com asserção positiva (quem vive) e negativa (quem morreu / o que não foi tocado).
 
-- [done] 1. Teste RED do servidor: `test/test_session_lifecycle.py` — abrir B mata A (exatamente 1 vivo), stop de A mata A em segundos sem purgar o cache, stop desconhecido é 204 sem tocar nos outros, token ruim é 401 e nada morre. Prova: 6 failed no código atual (404 + EP anterior vivo).
-- [done] 2. Servidor: `stop_session` no engine + regra de sessão única no spawn (`ensure_hls`/segmentador de legenda derrubam as sessões alheias) + rotas DELETE de stop (torrent e local, sem purga). Prova: 6 passed.
+- [done] 1. Teste RED do servidor: `test/test_session_lifecycle.py` — abrir B mata A (exatamente 1 vivo), stop de A mata A em segundos sem purgar o cache, stop desconhecido é 204 sem tocar nos outros, token ruim é 401 e nada morre. Prova: RED medido em 3 lotes (6 failed base; +1 reuso; +1 backoff), todos pelas razões esperadas.
+- [done] 2. Servidor: `stop_session` no engine + regra de sessão única em todos os retornos de sessão (`ensure_hls`/segmentador de legenda derrubam as sessões alheias, inclusive reuso e backoff) + rotas DELETE de stop (torrent e local, sem purga). Prova: 8 passed.
 - [done] 3. Front: `destroy()` do player emite o stop da sua sessão (fire-and-forget com keepalive); RED/GREEN em `test/player-ui.test.mjs` (destroy chama, pause com player aberto não chama — interpretação em aberto com o manager; sem resposta do manager até aqui, vale a proposta registrada no canal).
-- [pending] 4. Documentar no `CONTRACT.md` (superfície HTTP nova é adição compatível: sem bump de CONTRACT, VERSION só no release) e rodar o gate.
-- [pending] 5. Reviewer separado em uma passada sobre o diff; correções e re-review.
+- [done] 4. Documentar no `CONTRACT.md` (superfície HTTP nova é adição compatível: sem bump de CONTRACT, VERSION só no release) e rodar o gate. Prova: `GATE: PASS 443 tests (pytest 253, node 190)`.
+- [in progress] 5. Reviewer separado: 1ª passada FAIL só no reuso (corrigido); 2ª passada FAIL só no retorno de backoff (corrigido, 1 linha + teste); passada final em curso.
 - [pending] 6. Commits convencionais por milestone com paths explícitos; sem merge/push/pin sem GO do operador.
