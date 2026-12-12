@@ -126,6 +126,10 @@ LOCAL_TRANSLATE_PATH = "/api/local/translate"
 # `DELETE /api/local/session?ref=…`: stop the transcode of a library file and
 # drop its HLS cache. The tracker sends it right after deleting an episode.
 LOCAL_SESSION_PATH = "/api/local/session"
+# `DELETE /api/local/hls?ref=…`: stop a library file's ffmpeg processes only —
+# the player sends it when its session closes (item 4). No purge: the output
+# stays for a fast reopen of the same episode.
+LOCAL_HLS_STOP_PATH = "/api/local/hls"
 
 HASH_RE = r"[0-9a-zA-Z]{32,64}"
 VIDEO_TYPES = {
@@ -544,6 +548,11 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == LOCAL_SESSION_PATH:
                 return self._local_session_delete()
+            if path == LOCAL_HLS_STOP_PATH:
+                return self._local_hls_stop()
+            m = re.fullmatch(r"/api/torrents/(%s)/(\d+)/hls" % HASH_RE, path)
+            if m:
+                return self._stop_hls_session(m.group(1), int(m.group(2)))
             m = re.fullmatch(r"/api/torrents/(%s)" % HASH_RE, path)
             if not m:
                 return self._json(404, {"error": "not found"})
@@ -1216,6 +1225,39 @@ class Handler(BaseHTTPRequestHandler):
             sys.stderr.write("could not forget local session %s: %s: %s\n"
                              % (target, type(exc).__name__, exc))
             sys.stderr.flush()
+        return self._no_content()
+
+    def _stop_hls_session(self, hash_str: str, index: int):
+        """`DELETE /api/torrents/{hash}/{index}/hls`: stop one session's ffmpeg.
+
+        The player sends this when its session closes (item 4), so the
+        transcode dies in seconds instead of waiting out the 600 s idle
+        timeout. Only the processes stop: the session output stays on disk
+        for a fast reopen. Idempotent 204 — "already stopped" is the answer
+        the caller wants, and the usual token gate applies.
+        """
+        assert ENGINE is not None
+        ENGINE.stop_session(hash_str, index)
+        return self._no_content()
+
+    def _local_hls_stop(self):
+        """`DELETE /api/local/hls?ref=…`: stop a library file's ffmpeg processes.
+
+        The non-purging sibling of `DELETE /api/local/session`: same ref
+        rules (400 only for a missing/undecodable ref, 204 even when nothing
+        was running), but the registration and the HLS output stay put.
+        """
+        assert ENGINE is not None
+        ref = (parse_qs(urlsplit(self.path).query).get("ref") or [""])[0].strip()
+        if not ref:
+            return self._json(400, {"error": "ref required"})
+        try:
+            target = decode_local_ref(ref)
+        except LocalPathError:
+            return self._json(400, {"error": "invalid ref"})
+        for key in {ENGINE.local_hash(target),
+                    ENGINE.local_hash(os.path.realpath(target))}:
+            ENGINE.stop_session(key, 0)
         return self._no_content()
 
     def _local_translate(self, raw: bytes):

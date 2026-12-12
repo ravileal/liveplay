@@ -163,6 +163,7 @@ class StreamEngine:
     def ensure_hls(self, hash_str: str, file_index: int) -> str       # idempotent, starts ffmpeg, returns playlist path
     def hls_file(self, hash_str: str, file_index: int, name: str) -> str  # absolute path of playlist/segment; 404 if missing
     def stop_hls(self, hash_str: str, file_index: int) -> None
+    def stop_session(self, hash_str: str, file_index: int) -> bool   # kills the session's ffmpeg (remuxer + segmenter), keeps its output; idempotent
 ```
 Rules:
 - Piece availability from `torrent-get` `pieces` (base64). piece = `(file.offset + offset) // pieceSize`; byte `b` of
@@ -187,7 +188,12 @@ Rules:
   release — while a transcode always plays. HEVC must be transcoded because Chrome on Linux has no
   HEVC decoder: a remux would
   load the playlist but leave the player black. One process per (hash, index), guarded by a lock;
-  auto-killed after 600 s without a request. A dead remuxer is retried with capped backoff (3 s → 30 s)
+  auto-killed after 600 s without a request. The lifecycle is tied to the playback session
+  (item 4): only one session's ffmpeg stays alive — opening another episode kills the previous
+  one's remuxer and subtitle segmenter — and closing the player sends the session stop
+  (`DELETE …/hls`, above), which kills them in seconds. A plain video pause with the player
+  still open does not stop anything: the remuxer only restarts from segment zero, so a resume
+  after a coffee would wait for a whole re-remux. A dead remuxer is retried with capped backoff (3 s → 30 s)
   while the file is incomplete — never disabled. Audio is always transcoded because MSE rejects
   MP3/AC3 inside fMP4 (`isTypeSupported('video/mp4;codecs="avc1.640028,mp3"')` is false in Chrome).
   Env: `HLS_VIDEO_TRANSCODE` (`auto`|`off`|`force`, default `auto`), `HLS_PROBE_TIMEOUT` (seconds,
@@ -221,6 +227,8 @@ Rules:
 | GET | `/api/local/subtitle-info?ref=…` | `{"tracks","ptbr","source"}` probe of that library file |
 | POST | `/api/local/translate` | body `{"ref":"…"}` (or `{"path":"…"}`, encoded here) → switches live pt-BR on for that file; same 409/503 answers as the torrent pair route |
 | DELETE | `/api/local/session?ref=…` | no body; stops the library file's session — the remuxer and the subtitle segmenter are killed, `{hash}_0` and `{hash}_0_thumbs` are dropped from `HLS_DIR`, and the cached metadata of that file is forgotten. **Idempotent 204**, also for a ref that never played and for a file already deleted from disk (that is the normal order: the tracker unlinks the episode, then calls this); 400 `{"error":"ref required"}` without `ref` and 400 `{"error":"invalid ref"}` when it is not decodable; the usual 401 for a bad token |
+| DELETE | `/api/torrents/{hash}/{index}/hls` | no body; stops only that session's ffmpeg processes (remuxer + subtitle segmenter) — the player sends it on close, so the transcode dies in seconds instead of at the 600 s idle timeout. The session output on disk is kept (fast reopen of the same episode). **Idempotent 204**, token-gated like the other routes |
+| DELETE | `/api/local/hls?ref=…` | no body; the non-purging sibling above for a library file: kills its ffmpeg processes, keeps the registration and the HLS output. Idempotent 204; 400 `ref required`/`invalid ref` like `/api/local/session` |
 | GET | `/markers/{hash}/{index}` | `{"duration","source","markers","chapters","intro","outro"}` — the ffprobe of the file (duration of the FILE, never the growing playlist) |
 | GET | `/markers/local/{ref}` | the same payload for a **library file**: `{ref}` is the absolute path in base64url, validated against `LIBRARY_ROOT` (403 `outside_library`, 404 `not_found`) |
 | GET | `/thumb/{hash}/{index}?t={seconds}&w={px}` | one JPEG frame at that instant (`image/jpeg`, `Cache-Control: public, max-age=86400`); `w` clamped to the engine's range, missing → default width; 400 `invalid t`/`invalid w`, 404 while ffmpeg has no frame yet |
