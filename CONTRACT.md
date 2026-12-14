@@ -164,6 +164,7 @@ class StreamEngine:
     def hls_file(self, hash_str: str, file_index: int, name: str) -> str  # absolute path of playlist/segment; 404 if missing
     def stop_hls(self, hash_str: str, file_index: int) -> None
     def stop_session(self, hash_str: str, file_index: int) -> bool   # kills the session's ffmpeg (remuxer + segmenter), keeps its output; idempotent
+    def purge_torrent_index(self, hash_str: str, file_index: int) -> bool  # stops + purges one index's session and caches; torrent and payload untouched; idempotent
 ```
 Rules:
 - Piece availability from `torrent-get` `pieces` (base64). piece = `(file.offset + offset) // pieceSize`; byte `b` of
@@ -228,6 +229,7 @@ Rules:
 | POST | `/api/local/translate` | body `{"ref":"…"}` (or `{"path":"…"}`, encoded here) → switches live pt-BR on for that file; same 409/503 answers as the torrent pair route |
 | DELETE | `/api/local/session?ref=…` | no body; stops the library file's session — the remuxer and the subtitle segmenter are killed, `{hash}_0` and `{hash}_0_thumbs` are dropped from `HLS_DIR`, and the cached metadata of that file is forgotten. **Idempotent 204**, also for a ref that never played and for a file already deleted from disk (that is the normal order: the tracker unlinks the episode, then calls this); 400 `{"error":"ref required"}` without `ref` and 400 `{"error":"invalid ref"}` when it is not decodable; the usual 401 for a bad token |
 | DELETE | `/api/torrents/{hash}/{index}/hls` | no body; stops only that session's ffmpeg processes (remuxer + subtitle segmenter) — the player sends it on close, so the transcode dies in seconds instead of at the 600 s idle timeout. The session output on disk is kept (fast reopen of the same episode). **Idempotent 204**, token-gated like the other routes |
+| DELETE | `/api/torrents/{hash}/{index}/purge` | no body; stops that index's ffmpeg processes (the same stop as `…/hls`), drops `{hash}_{index}` and `{hash}_{index}_*` from `HLS_DIR` (the `_thumbs` thumbnail cache included) and forgets the cached metadata of that pair (duration, video plan, markers, thumbnails, subtitle probe/translation, warm-up marks), so a deleted episode's frames cannot be served again. The torrent is **not** removed from Transmission and `files-wanted` is not changed — that is the tracker's call — and the payload file in the download dir is left alone; sibling indexes keep running and stay servable. **Idempotent 204**, also for an unknown hash/index, token-gated like the other routes |
 | DELETE | `/api/local/hls?ref=…` | no body; the non-purging sibling above for a library file: kills its ffmpeg processes, keeps the registration and the HLS output. Idempotent 204; 400 `ref required`/`invalid ref` like `/api/local/session` |
 | GET | `/markers/{hash}/{index}` | `{"duration","source","markers","chapters","intro","outro"}` — the ffprobe of the file (duration of the FILE, never the growing playlist) |
 | GET | `/markers/local/{ref}` | the same payload for a **library file**: `{ref}` is the absolute path in base64url, validated against `LIBRARY_ROOT` (403 `outside_library`, 404 `not_found`) |
@@ -545,6 +547,13 @@ unchanged. The only difference is ffmpeg's input: the file itself instead of `SE
   cache, or was already gone — the tracker unlinks the file *before* calling, so the ref must be
   resolved by path, never by `stat`, and a delete can never fail for being late. 400 only when `ref`
   is missing or undecodable.
+- **Purging one torrent index stops its session without touching the torrent.** When the tracker drops one
+  episode of a pack it calls `DELETE /api/torrents/{hash}/{index}/purge` (same `x-player-token`); the player
+  kills that index's remuxer and subtitle segmenter, deletes `{hash}_{index}` and `{hash}_{index}_*` (the
+  thumbnail cache included) from `HLS_DIR` and forgets the metadata cached for that pair, so a deleted
+  episode's frames cannot be served again. Sibling indexes keep running and stay servable, the torrent is
+  never removed from Transmission (`files-wanted` unchanged) and the payload file is left on disk. The
+  answer is 204 whether the session was running, had only a leftover cache, or was already gone.
 - UI: `/?local=<ref>&autoplay=1` opens the player straight on the file, hides the magnet form and the
   torrent shelf (`body.pl-local`) and never shows the "Aguardando dados" overlay — that message is
   about missing pieces, and a library file has none. The title is the host's (`title`/`name`, see “Pacote do
@@ -558,7 +567,11 @@ undecodable ref) plus the local subtitle routes and the token gate. `pytest
 test/test_local_session_delete.py -q` covers the session delete: a running session (a `sleep` standing
 in for ffmpeg) is killed with its directory and cached metadata, an unknown ref and a file already gone
 answer 204 without touching another session, a missing/undecodable ref is a 400, and a bad token is a
-401 that stops nothing.
+401 that stops nothing. `pytest test/test_torrent_purge.py -q` covers the per-index purge: the purged
+index's processes, directories and caches are gone while a sibling index (and `{hash}_10`, the prefix guard)
+stays alive and servable, a second purge and an unknown hash/index answer 204, a bad token is a 401 that
+stops nothing, the purged thumb does not come back from cache, and neither the torrent (no Transmission
+write) nor the payload file is touched.
 
 ## Deep link (embedding)
 

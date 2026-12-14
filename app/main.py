@@ -550,6 +550,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._local_session_delete()
             if path == LOCAL_HLS_STOP_PATH:
                 return self._local_hls_stop()
+            m = re.fullmatch(r"/api/torrents/(%s)/(\d+)/purge" % HASH_RE, path)
+            if m:
+                return self._purge_torrent_index(m.group(1), int(m.group(2)))
             m = re.fullmatch(r"/api/torrents/(%s)/(\d+)/hls" % HASH_RE, path)
             if m:
                 return self._stop_hls_session(m.group(1), int(m.group(2)))
@@ -1238,6 +1241,23 @@ class Handler(BaseHTTPRequestHandler):
         """
         assert ENGINE is not None
         ENGINE.stop_session(hash_str, index)
+        return self._no_content()
+
+    def _purge_torrent_index(self, hash_str: str, index: int):
+        """`DELETE /api/torrents/{hash}/{index}/purge`: purge one index's session.
+
+        The per-index sibling of `DELETE /api/local/session`, for a file of a
+        pack torrent: the tracker drops one episode and tells the player to
+        forget that index — its ffmpeg processes stop, `{hash}_{index}` and
+        `{hash}_{index}_thumbs` leave `HLS_DIR`, and the cached answers for
+        the pair are dropped, so a deleted episode's thumbnails cannot be
+        served again. Unlike `DELETE /api/torrents/{hash}` the torrent stays
+        in Transmission untouched (no remove, no `files-wanted` change) and
+        the payload file is not deleted. Idempotent 204 — "already gone" is
+        exactly what the caller wants — behind the usual token gate.
+        """
+        assert ENGINE is not None
+        ENGINE.purge_torrent_index(hash_str, index)
         return self._no_content()
 
     def _local_hls_stop(self):

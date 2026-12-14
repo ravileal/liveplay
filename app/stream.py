@@ -3398,6 +3398,100 @@ class StreamEngine:
             log.info("local session forgotten: %s", real)
         return found
 
+    def purge_torrent_index(self, hash_str: str, file_index: int) -> bool:
+        """Stop and purge one torrent file's session: True when anything existed.
+
+        The per-index sibling of `forget_local`: `DELETE
+        /api/torrents/{hash}/{index}/purge` calls this when the tracker drops
+        one episode of a pack (the torrent and its other files stay). The
+        remuxer and subtitle segmenter of this (hash, index) die through the
+        same stop path as `…/hls`, `{hash}_{index}` and `{hash}_{index}_*`
+        (segments, playlists, thumbnail cache) leave `HLS_DIR`, and every
+        cached answer keyed by the pair — or by the file's payload path —
+        is dropped, so no stale JPEG or playlist of the deleted episode can
+        be served again. The torrent itself is never touched: no RPC remove,
+        no `files-wanted` change, and the payload file in the download dir
+        is left exactly as it is.
+
+        Nothing about the torrent or the file needs to still exist: the
+        payload path is looked up best-effort (an unknown hash/index simply
+        has no path-keyed caches to drop), and the answer is idempotent —
+        purging what is already gone is not an error.
+        """
+        pair = (str(hash_str).lower(), int(file_index))
+        bases = {os.path.basename(self._hls_out_dir(hash_str, file_index))}
+        try:
+            payload = self.file_path(hash_str, file_index)
+            paths = {payload, os.path.realpath(payload)}
+        except Exception:  # noqa: BLE001 - unknown torrent/file: nothing keyed by path
+            paths = set()
+        found = False
+        with self._lock:
+            entry = self._hls.get(pair)
+            if entry is not None and entry.out_dir:
+                bases.add(os.path.basename(entry.out_dir))
+            segmenter = self._vtt.get(pair)
+            list_path = getattr(segmenter, "list_path", "") or ""
+            if list_path:
+                bases.add(os.path.basename(os.path.dirname(list_path)))
+            entry = self._hls.pop(pair, None)
+            if entry is not None:
+                self._kill_locked(entry)
+                found = True
+            if self._stop_subtitle_locked(pair):
+                found = True
+            session_dirs = [os.path.join(self.hls_dir, base) for base in bases if base]
+            if self._purge_torrent_metadata_locked(pair, session_dirs, *paths):
+                found = True
+        # Off the lock, same reason as `forget_local`: thousands of segments.
+        for base in bases:
+            if base and self._remove_index_artifacts(base):
+                found = True
+        if found:
+            log.info("torrent index purged: %s/%s", *pair)
+        return found
+
+    def _purge_torrent_metadata_locked(self, pair: tuple[str, int],
+                                       session_dirs: list[str], *paths: str) -> bool:
+        """Drop every cached answer derived from one torrent file; True if any went."""
+        found = False
+        for book in (self._durations, self._plans, self._subs, self._sub_probe,
+                     self._sub_full, self._sub_full_err):
+            for item in [k for k in book if isinstance(k, tuple) and k[:2] == pair]:
+                book.pop(item, None)
+                found = True
+        prefixes = tuple(directory + os.sep for directory in session_dirs)
+        for item in [k for k in self._translated
+                     if isinstance(k, tuple) and k[:2] == pair
+                     or isinstance(k, tuple) and k and isinstance(k[0], str)
+                     and k[0].startswith(prefixes)]:
+            self._translated.pop(item, None)
+            found = True
+        self._forced.discard(pair)
+        self._warm_done.discard(pair)
+        self._warming.discard(pair)
+        if self._frontier.pop(pair, None) is not None:
+            found = True
+        # `_waits` keys name the pair at positions [1:3]: ("range"/"hls"/
+        # "hls-start"/"subs-full", hash, index, ...). Dropping the registry
+        # slot does not touch a leader still polling — it removes its own
+        # slot by identity and sets the event its followers are holding.
+        for item in [k for k in self._waits
+                     if isinstance(k, tuple) and len(k) >= 3 and k[1:3] == pair]:
+            self._waits.pop(item, None)
+            found = True
+        for path in paths:
+            if path and self._markers.pop(path, None) is not None:
+                found = True
+        for item in [k for k in self._thumbs
+                     if isinstance(k, tuple) and k and k[0] in paths]:
+            self._thumbs.pop(item, None)
+            found = True
+        for item in [k for k in self._thumb_locks
+                     if isinstance(k, tuple) and k and k[0] in paths]:
+            self._thumb_locks.pop(item, None)
+        return found
+
     def _forget_local_metadata_locked(self, key: str, *paths: str) -> bool:
         """Drop the cached answers derived from one local file; True if any went."""
         pair = (key, 0)
@@ -3425,13 +3519,27 @@ class StreamEngine:
     def _remove_session_dir(self, key: str) -> bool:
         """Delete `{key}_*` from `HLS_DIR` (session dir and its thumbnail cache)."""
         prefix = str(key) + "_"
+        return self._remove_hls_entries(lambda name: name.startswith(prefix))
+
+    def _remove_index_artifacts(self, base: str) -> bool:
+        """Delete `{base}` and `{base}_*` from `HLS_DIR` (one index's artifacts).
+
+        The match is the exact name or the name followed by `_`, so purging
+        index 1 (`{hash}_1`, `{hash}_1_thumbs`) can never take index 10
+        (`{hash}_10`) with it.
+        """
+        return self._remove_hls_entries(
+            lambda name: name == base or name.startswith(base + "_"))
+
+    def _remove_hls_entries(self, matches) -> bool:
+        """Delete every entry of `HLS_DIR` whose name *matches*; True if any went."""
         try:
             entries = list(os.scandir(self.hls_dir))
         except OSError:
             return False
         removed = False
         for entry in entries:
-            if not entry.name.startswith(prefix):
+            if not matches(entry.name):
                 continue
             removed = True
             try:
