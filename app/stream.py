@@ -3167,13 +3167,54 @@ class StreamEngine:
         base = os.path.basename(self._hls_out_dir(hash_str, file_index))
         return os.path.join(self.hls_dir, base + "_thumbs")
 
+    def _torrent_thumb_covered(self, hash_str: str, file_index: int,
+                               position: float, duration: float) -> bool:
+        """Whether the torrent bytes at ``position`` seconds are on disk yet.
+
+        A sparse file decodes as zeros where pieces have not landed, so a
+        frame extracted there is a blank JPEG — and the cache would serve it
+        for 24 h, long past the download finishing. The byte offset of a
+        timestamp is estimated linearly from the structures already on hand,
+        ``position / duration * length`` (``duration`` is the markers probe
+        ``thumbnail()`` already ran; ``length``/``bytesCompleted`` come from
+        the ``_file_entry`` merge of ``fileStats``), and the byte at that
+        offset is downloaded only when ``bytesCompleted`` passes it. No
+        duration means no estimate, hence no coverage: fail closed instead
+        of minting a blank frame. A library file (registered in ``_local``,
+        complete on disk by construction) never goes through this check.
+        """
+        if str(hash_str).lower() in self._local:
+            return True
+        try:
+            duration = float(duration)
+        except (TypeError, ValueError):
+            return False
+        if not math.isfinite(duration) or duration <= 0:
+            return False
+        try:
+            entry = self._file_entry(self._torrent(hash_str), file_index)
+            length = int(entry.get("length") or 0)
+            done = int(entry.get("bytesCompleted") or 0)
+        except Exception as exc:  # noqa: BLE001 - no metadata, no coverage
+            log.debug("thumbnail coverage probe for %s/%s: %s",
+                      hash_str, file_index, exc)
+            return False
+        if length <= 0:
+            return False
+        estimated = int(round(float(position) / duration * length))
+        return done > estimated
+
     def thumbnail(self, hash_str: str, file_index: int, position: float = 0.0,
                   width: int = THUMB_DEFAULT_WIDTH) -> bytes:
         """One JPEG frame at ``position`` seconds, cached in memory and on disk.
 
         The frame is produced by ffmpeg from the local partial file, so it
         works while the torrent is still downloading as long as the bytes
-        around the seek point are on disk. The cache key includes the clamped
+        around the seek point are on disk — checked against ``bytesCompleted``
+        before generating (see ``_torrent_thumb_covered``): an uncovered
+        position raises ``FileNotFoundError`` without running ffmpeg or
+        writing either cache, instead of minting a blank frame from sparse
+        zeros. The cache key includes the clamped
         width and the requested position rounded to milliseconds; a cached
         frame never changes, so it is served forever. Raises FileNotFoundError
         when ffmpeg cannot produce a frame yet (the client retries), ValueError
@@ -3238,6 +3279,17 @@ class StreamEngine:
                         return data
             except OSError:
                 pass
+
+            # Sparse guard (generation path only, after the cache hits above):
+            # never run ffmpeg over bytes that have not been downloaded, and
+            # never let the blank frame reach either cache. A hit already in
+            # memory/disk was vetted when it was minted and keeps serving.
+            if not self._torrent_thumb_covered(hash_str, file_index,
+                                               position, duration):
+                log.debug("thumbnail not covered for %s/%s at %.3fs "
+                          "(bytes not downloaded yet)",
+                          hash_str, file_index, position)
+                raise FileNotFoundError(name)
 
             cmd = [
                 ffmpeg_bin(),

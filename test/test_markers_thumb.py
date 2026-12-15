@@ -163,7 +163,8 @@ class RealFileTest(unittest.TestCase):
             None, cls.tmp, os.path.join(cls.tmp, "hls"), "http://127.0.0.1:8080")
         cls.engine._torrent = lambda hash_str: {"downloadDir": cls.tmp}
         cls.engine._file_entry = lambda torrent, index: {
-            "name": "sample.mp4", "length": cls.size}
+            "name": "sample.mp4", "length": cls.size,
+            "bytesCompleted": cls.size}
         cls.engine._path_from_entry = (
             lambda entry, torrent, hash_str, index: cls.sample)
 
@@ -245,7 +246,8 @@ class HttpRoutesTest(unittest.TestCase):
             None, cls.tmp, os.path.join(cls.tmp, "hls"), "http://127.0.0.1:8080")
         cls.engine._torrent = lambda hash_str: {"downloadDir": cls.tmp}
         cls.engine._file_entry = lambda torrent, index: {
-            "name": "sample.mp4", "length": cls.size}
+            "name": "sample.mp4", "length": cls.size,
+            "bytesCompleted": cls.size}
         cls.engine._path_from_entry = (
             lambda entry, torrent, hash_str, index: cls.sample)
 
