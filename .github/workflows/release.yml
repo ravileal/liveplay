@@ -16,9 +16,11 @@ on:
     tags:
       - "v*"
 
-# The token needs exactly this: read the repo, write packages.
+# The token needs exactly this: read the repo, write packages, and write
+# releases so each tag creates a GitHub Release (stable -> Latest,
+# -beta.N -> Pre-release).
 permissions:
-  contents: read
+  contents: write
   packages: write
 
 concurrency:
@@ -39,8 +41,8 @@ jobs:
           set -eu
           version="$(tr -d '[:space:]' < VERSION)"
           contract="$(tr -d '[:space:]' < CONTRACT)"
-          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "::error::VERSION is not X.Y.Z: '${version}'"
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$'; then
+            echo "::error::VERSION is not X.Y.Z or X.Y.Z-beta.N: '${version}'"
             exit 1
           fi
           if ! printf '%s' "$contract" | grep -Eq '^[0-9]+$'; then
@@ -52,11 +54,27 @@ jobs:
             exit 1
           fi
           owner="$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
+          sha="$(git rev-parse --short=7 HEAD)"
+          prerelease=false
+          case "$version" in *-beta.*) prerelease=true ;; esac
+          tags="ghcr.io/${owner}/liveplay:v${version}
+          ghcr.io/${owner}/liveplay:sha-${sha}"
+          if [ "$prerelease" = "true" ]; then
+            tags="${tags}
+          ghcr.io/${owner}/liveplay:beta"
+          else
+            tags="${tags}
+          ghcr.io/${owner}/liveplay:latest"
+          fi
           {
             echo "version=${version}"
             echo "contract=${contract}"
             echo "owner=${owner}"
-            echo "sha=$(git rev-parse --short=7 HEAD)"
+            echo "sha=${sha}"
+            echo "prerelease=${prerelease}"
+            echo "tags<<EOF"
+            printf '%s\n' "$tags"
+            echo "EOF"
           } >> "$GITHUB_OUTPUT"
           echo "liveplay v${version} (contract ${contract}) for ghcr.io/${owner}/liveplay"
 
@@ -82,9 +100,7 @@ jobs:
           # ctranslate2. `1` is only for a standalone PoC built by hand.
           build-args: |
             WITH_LOCAL_TRANSLATION=0
-          tags: |
-            ghcr.io/${{ steps.version.outputs.owner }}/liveplay:v${{ steps.version.outputs.version }}
-            ghcr.io/${{ steps.version.outputs.owner }}/liveplay:sha-${{ steps.version.outputs.sha }}
+          tags: ${{ steps.version.outputs.tags }}
           labels: |
             org.opencontainers.image.title=liveplay
             org.opencontainers.image.version=${{ steps.version.outputs.version }}
@@ -94,3 +110,14 @@ jobs:
             liveplay.contract=${{ steps.version.outputs.contract }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="v${{ steps.version.outputs.version }}"
+          if [ "${{ steps.version.outputs.prerelease }}" = "true" ]; then
+            gh release create "$tag" --verify-tag --title "$tag" --generate-notes --prerelease
+          else
+            gh release create "$tag" --verify-tag --title "$tag" --generate-notes --latest
+          fi

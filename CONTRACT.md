@@ -28,9 +28,12 @@ A regra é uma só, aplicada nos dois sentidos:
 
 Publicação: uma tag git `v$VERSION` dispara `.github/workflows/release.yml`, que builda
 `app/Dockerfile` (contexto = raiz do repositório) e publica
-`ghcr.io/<owner>/liveplay:v$VERSION` e `ghcr.io/<owner>/liveplay:sha-<short>`. O workflow falha se a
-tag não for exatamente `v$(cat VERSION)`. Localmente, `scripts/release.sh` é dry-run por padrão: roda
-o gate, mostra os comandos de tag e push, e só cria e envia a tag quando recebe `--push`.
+`ghcr.io/<owner>/liveplay:v$VERSION` e `ghcr.io/<owner>/liveplay:sha-<short>`. Versões estáveis
+(`X.Y.Z`) também movem `:latest` e criam um GitHub Release **Latest**; pré-releases
+(`X.Y.Z-beta.N`) movem `:beta`, não tocam `:latest`, e criam um GitHub Release **Pre-release**.
+O workflow falha se a tag não for exatamente `v$(cat VERSION)`. Localmente, `scripts/release.sh` é
+dry-run por padrão: roda o gate, mostra os comandos de tag e push, e só cria e envia a tag quando
+recebe `--push`.
 
 ## Verified facts (do not re-litigate)
 - Transmission 4.1.3 (lscr.io/linuxserver/transmission:latest) supports **per-torrent** `sequential_download`:

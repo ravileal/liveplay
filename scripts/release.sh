@@ -48,8 +48,8 @@ cd "$root"
 [ -f CONTRACT ] || die "CONTRACT not found in $root"
 version="$(tr -d '[:space:]' < VERSION)"
 contract="$(tr -d '[:space:]' < CONTRACT)"
-printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \
-    || die "VERSION must be X.Y.Z, got '$version'"
+printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$' \
+    || die "VERSION must be X.Y.Z or X.Y.Z-beta.N, got '$version'"
 printf '%s' "$contract" | grep -Eq '^[0-9]+$' \
     || die "CONTRACT must be an integer, got '$contract'"
 [ "$contract" -ge 1 ] || die "CONTRACT must be >= 1, got '$contract'"
@@ -114,4 +114,4 @@ if [ "$create" -eq 1 ]; then
     note "created annotated tag $tag on $head_short"
 fi
 git push origin "$tag"
-note "pushed $tag — the release workflow publishes ghcr.io/<owner>/liveplay:$tag and :sha-$head_short"
+note "pushed $tag — the release workflow publishes ghcr.io/<owner>/liveplay:$tag and :sha-$head_short (stable also :latest, beta also :beta)"

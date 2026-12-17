@@ -15,8 +15,8 @@ import path from 'node:path';
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
 const version = (process.argv[2] || '').trim().replace(/^v/, '');
-if (!/^\d+\.\d+\.\d+$/.test(version)) {
-  console.error('bump: expected a semver version, e.g. `node scripts/bump.mjs 0.6.11`');
+if (!/^\d+\.\d+\.\d+(-beta\.\d+)?$/.test(version)) {
+  console.error('bump: expected a semver version (X.Y.Z or X.Y.Z-beta.N), e.g. `node scripts/bump.mjs 0.6.11`');
   process.exit(1);
 }
 

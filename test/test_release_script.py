@@ -131,6 +131,14 @@ class ValidationTest(unittest.TestCase):
         self.assertIn("VERSION must be X.Y.Z", err)
         self._assert_stopped("VERSION")
 
+    def test_beta_suffix_must_match_format(self):
+        self._write("VERSION", "0.1.0-rc.1\n")
+        self._write("CONTRACT", "1\n")
+        rc, _, err = _run(cwd=self.dir, env={"GATE": self.gate})
+        self.assertEqual(rc, 1)
+        self.assertIn("VERSION must be X.Y.Z", err)
+        self._assert_stopped("VERSION")
+
     def test_contract_must_be_an_integer(self):
         self._write("VERSION", "0.1.0\n")
         self._write("CONTRACT", "um\n")
@@ -184,6 +192,16 @@ class TagStateTest(unittest.TestCase):
         self.assertIn("nothing to create", out)
         after = _git("rev-parse", "v0.1.0^{commit}", cwd=self.dir)[1]
         self.assertEqual(before, after, "the dry run moved the tag")
+
+    def test_beta_version_is_accepted_and_tagged(self):
+        self._write("VERSION", "0.1.0-beta.1\n")
+        self._commit("beta")
+
+        rc, out, err = _run(cwd=self.dir)
+
+        self.assertEqual(rc, 0, err)
+        self.assertIn("git tag -a v0.1.0-beta.1", out)
+        self.assertIn("git push origin v0.1.0-beta.1", out)
 
     def test_tag_on_another_commit_is_refused(self):
         self.assertEqual(_git("tag", "-a", "v0.1.0", "-m", "release", cwd=self.dir)[0], 0)
