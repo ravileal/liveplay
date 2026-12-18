@@ -382,7 +382,21 @@ o nome cru fica em `title`), barra de progresso com trecho já baixado, tempos e
 bash test/smoke.sh
 ```
 
-Roda o fluxo E2E contra a stack já no ar: health → POST do magnet do Big Buck Bunny → espera `percentDone > 2%` →
-escolhe o maior vídeo → range de 1 MiB em `/stream` (espera 206) → playlist HLS com `#EXTINF` + primeiro
-segmento não vazio. Imprime uma tabela PASS/FAIL com o tempo e o `percentDone` de cada passo e sai com
-código ≠ 0 em caso de falha. `BASE_URL` e `MAGNET` podem ser sobrescritos por variável de ambiente.
+Roda o fluxo E2E contra a stack já no ar: health (valida `version`/`contract` no body e nos headers contra
+`VERSION`/`CONTRACT` da release; `EXPECTED_VERSION`/`EXPECTED_CONTRACT` podem sobrescrever) → POST do magnet
+do Big Buck Bunny → espera `percentDone > 2%` → escolhe o maior vídeo → range de 1 MiB em `/stream` (espera
+206) → playlist HLS com `#EXTINF` + primeiro segmento não vazio. Imprime uma tabela PASS/FAIL com o tempo e
+o `percentDone` de cada passo e sai com código ≠ 0 em caso de falha. `BASE_URL` e `MAGNET` podem ser
+sobrescritos por variável de ambiente.
+
+Smoke isolado do player com ffmpeg externo (sem magnet, sem rede, sem publicar nada):
+
+```bash
+bash test/smoke-player.sh
+```
+
+Sobe `app/main.py` com `FFMPEG_BIN`/`FFPROBE_BIN` apontando para wrappers que comprovam o uso dos binários
+externos e exercita over HTTP: `/api/health` (positivo e negativo de versão/contrato), thumb JPEG real,
+HLS (master/playlist/segmento), lifecycle (`DELETE /api/local/hls` mata o ffmpeg em segundos e preserva a
+saída) e throttle real (SIGSTOP em estado `T` com buffer cheio e SIGCONT sob demanda). É o mesmo arquivo
+rodado pela suíte (`pytest test/test_player_smoke.py -q`).

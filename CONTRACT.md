@@ -9,12 +9,15 @@ Duas versões, dois arquivos na raiz, e cada uma responde a uma pergunta diferen
 
 | Arquivo | Valor hoje | O que é | Quem olha |
 |---|---|---|---|
-| `VERSION` | `0.6.1` | a release da imagem (SemVer `X.Y.Z`) | tag git `vX.Y.Z`, tag da imagem no GHCR, campo `version` em `/api/health` |
+| `VERSION` | `0.6.17` | a release da imagem (SemVer `X.Y.Z`) | tag git `vX.Y.Z`, tag da imagem no GHCR, campo `version` em `/api/health`; `packages/player-ui/package.json` precisa dizer o mesmo (`node scripts/bump.mjs <versão>`) |
 | `CONTRACT` | `1` | revisão inteira da superfície HTTP que outros repos consomem — `/api/torrents`, `/hls/…`, `/thumb/…`, `/api/session`, `/markers/…` | campo `contract` em `/api/health`, e quem integra o player |
 
 Os dois são lidos do disco no boot (`app/main.py`), não são constante no código: `/api/health`
-responde `{"ok":true,"version":"0.6.1","contract":1}`, então a imagem que está rodando diz de onde
-veio sem ninguém adivinhar pela data do build.
+responde `{"ok":true,"version":"0.6.17","contract":1}` e devolve os mesmos números nos headers
+`X-Player-Version` e `X-Player-Contract` (o `Server` também carrega `torrent-play-poc/$VERSION`),
+então a imagem que está rodando diz de onde veio sem ninguém adivinhar pela data do build. A
+igualdade `VERSION` × `packages/player-ui/package.json` é checada pelo gate e pelo teste
+`test/test_version_sync.py`.
 
 A regra é uma só, aplicada nos dois sentidos:
 
@@ -26,14 +29,19 @@ A regra é uma só, aplicada nos dois sentidos:
 - `ok` em `/api/health` nunca muda de significado: é liveness, e é o único campo que o healthcheck do
   compose e o `test/smoke.sh` leem.
 
-Publicação: uma tag git `v$VERSION` dispara `.github/workflows/release.yml`, que builda
-`app/Dockerfile` (contexto = raiz do repositório) e publica
-`ghcr.io/<owner>/liveplay:v$VERSION` e `ghcr.io/<owner>/liveplay:sha-<short>`. Versões estáveis
-(`X.Y.Z`) também movem `:latest` e criam um GitHub Release **Latest**; pré-releases
-(`X.Y.Z-beta.N`) movem `:beta`, não tocam `:latest`, e criam um GitHub Release **Pre-release**.
-O workflow falha se a tag não for exatamente `v$(cat VERSION)`. Localmente, `scripts/release.sh` é
-dry-run por padrão: roda o gate, mostra os comandos de tag e push, e só cria e envia a tag quando
-recebe `--push`.
+Publicação: **build comum (branch/commit/PR) fica só local** — sem push e sem `latest`. Release é
+pela pipeline do hub (`nrv pipeline run` / API), não por GitHub Actions (desligado; `.github/workflows/release.yml`
+fica apenas como referência alinhada à política, sem deploy). A sequência é: gates (incluindo o
+alinhamento de versão) → build local (`WITH_LOCAL_TRANSLATION=0`, labels OCI `version`/`revision`/
+`liveplay.contract`) → publish de **apenas a tag exata imutável** `v$VERSION` (estável) ou
+`v$VERSION-beta.N` (pré-release) — nada de `sha-*`, `beta` mutável ou `latest` no publish → smoke
+em daemon/container limpo (puxa a tag/digest exata; `/api/health` versão/contrato e headers;
+thumb/HLS/lifecycle/throttle com ffmpeg externo via `test/test_player_smoke.py`/`test/smoke-player.sh`)
+→ promoção **separada** de `latest` somente para release estável e somente com smoke verde
+(pré-release nunca move `latest`). Localmente, `scripts/release.sh` é dry-run por padrão: valida
+`VERSION`/`CONTRACT`, roda o gate, mostra o comando da tag local e o próximo passo da pipeline do
+hub; com `--tag` cria a tag anotada local `v$VERSION` e **nunca faz push** (o antigo `--push` é só
+alias legado, também sem push).
 
 ## Verified facts (do not re-litigate)
 - Transmission 4.1.3 (lscr.io/linuxserver/transmission:latest) supports **per-torrent** `sequential_download`:
@@ -54,13 +62,13 @@ recebe `--push`.
 torrent-play-poc/
   CONTRACT.md
   CONTRACT             # 1 — revisão do contrato HTTP (ver Versionamento)
-  VERSION              # 0.2.0 — release da imagem (ver Versionamento)
+  VERSION              # 0.6.17 — release da imagem (ver Versionamento)
   .dockerignore        # contexto de build: só app/, web/, VERSION e CONTRACT entram
   docker-compose.yml
   README.md
   scripts/
     gate.sh            # pytest + node --test; imprime "GATE: PASS <n> tests"
-    release.sh         # dry-run por padrão; --push cria e envia a tag v$VERSION
+    release.sh         # dry-run por padrão; --tag cria a tag local v$VERSION sem push (sem Actions)
   app/
     Dockerfile         # ARG WITH_LOCAL_TRANSLATION=0 (ver "Imagem")
     main.py            # HTTP server + routing + static files
@@ -209,7 +217,7 @@ Rules:
 | GET | `/` | serve `web/index.html` |
 | GET | `/static/{file}` | serve `web/{file}` (js/css) |
 | GET | `/static/liveplay/{file}` | serve `packages/player-ui/dist/{file}` — o bundle da lib (`PLAYER_UI_DIR`); mesma checagem de nome e o mesmo realpath jail de `/static/`, com CORS porque é um módulo ES importado por um host de outra origem |
-| GET | `/api/health` | `{"ok":true,"version":"0.6.1","contract":1}` — liveness plus the two versions (see Versionamento); also used by healthcheck |
+| GET | `/api/health` | `{"ok":true,"version":"0.6.17","contract":1}` — liveness plus the two versions (see Versionamento); same numbers in `X-Player-Version`/`X-Player-Contract` headers; also used by healthcheck |
 | POST | `/api/torrents` | body `{"magnet":"..."}` → `{"hash","id","name"}`; 400 on bad input |
 | GET | `/api/torrents` | `{"torrents":[{hash,id,name,percentDone,rateDownload,rateUpload,eta,status,sizeWhenDone,leftUntilDone,peersConnected,sequentialDownload,files:[...]}]}` — payload pinado em `contracts/player/torrents.v1.json` (ver "Payloads pinados") |
 | POST | `/api/torrents/{hash}/pause` \| `/resume` | `{"ok":true}` |
