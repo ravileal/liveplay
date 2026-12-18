@@ -6,8 +6,10 @@
 #   - common builds stay local and never publish;
 #   - only an exact version tag `vX.Y.Z` (stable) or `vX.Y.Z-beta.N`
 #     (prerelease) pushes one immutable tag — no `sha-*`, `beta` or `latest`;
-#   - a separate `smoke` job pulls the exact digest/tag and runs health/contract
-#     plus the external-ffmpeg player smoke;
+#   - a separate `smoke` job pulls the exact image digest/tag and runs
+#     `scripts/smoke_published_image.py` against that published image with
+#     external ffmpeg: health/version/contract, thumb JPEG, HLS,
+#     SIGSTOP/SIGCONT throttle and lifecycle stop;
 #   - `latest` is promoted ONLY by the separate `promote` job, only for a
 #     stable release, only after the smoke job passed;
 #   - there is no deploy job here (deploy belongs to the hub pipeline).
@@ -121,29 +123,39 @@ jobs:
             liveplay.contract=${{ steps.version.outputs.contract }}
 
   smoke:
-    name: smoke (health/contract + external ffmpeg thumb/HLS/lifecycle/throttle)
+    name: smoke published image (health/contract + external ffmpeg thumb/HLS/lifecycle/throttle)
     needs: publish
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Ensure external ffmpeg/ffprobe
+      - name: Fetch static external ffmpeg/ffprobe
         run: |
           set -eu
-          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends ffmpeg
+          dir="$RUNNER_TEMP/ffmpeg-static"
+          mkdir -p "$dir"
+          if [ ! -x "$dir/ffmpeg" ] || [ ! -x "$dir/ffprobe" ]; then
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/ffmpeg-release-amd64-static.tar.xz" \
+              https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz
+            tar -xJf "$RUNNER_TEMP/ffmpeg-release-amd64-static.tar.xz" -C "$RUNNER_TEMP"
+            src="$(find "$RUNNER_TEMP" -maxdepth 2 -type d -name 'ffmpeg-*-amd64-static' | head -n 1)"
+            install -m 0755 "$src/ffmpeg" "$dir/ffmpeg"
+            install -m 0755 "$src/ffprobe" "$dir/ffprobe"
           fi
-          ffmpeg -version | head -1
-          ffprobe -version | head -1
+          "$dir/ffmpeg" -version | head -1
+          "$dir/ffprobe" -version | head -1
 
-      - name: Player smoke with external ffmpeg (thumb/HLS/lifecycle/throttle)
-        run: python3 test/test_player_smoke.py -v
+      - name: Log in to GHCR for the exact published digest
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Smoke the published image health/contract (exact digest)
+      - name: Smoke published image (exact digest/tag, external ffmpeg)
         env:
-          OWNER: ${{ needs.publish.outputs.owner }}
+          REPO: ghcr.io/${{ needs.publish.outputs.owner }}/liveplay
           TAG: ${{ needs.publish.outputs.tag }}
           VERSION: ${{ needs.publish.outputs.version }}
           CONTRACT: ${{ needs.publish.outputs.contract }}
@@ -151,38 +163,13 @@ jobs:
         run: |
           set -eu
           [ -n "$DIGEST" ] || { echo "::error::publish produced no digest"; exit 1; }
-          ref="ghcr.io/${OWNER}/liveplay@${DIGEST}"
-          docker pull "$ref" >/dev/null
-          docker run -d --name liveplay-smoke -p 18080:8080 "$ref" >/dev/null
-          trap 'docker rm -f liveplay-smoke >/dev/null 2>&1 || true' EXIT
-          python3 - <<'PY'
-          import json, os, sys, time, urllib.request
-          expected_version = os.environ["VERSION"]
-          expected_contract = int(os.environ["CONTRACT"])
-          deadline = time.time() + 30
-          last_error = None
-          while time.time() < deadline:
-              try:
-                  with urllib.request.urlopen("http://127.0.0.1:18080/api/health", timeout=3) as resp:
-                      status = resp.status
-                      headers = {k.lower(): v for k, v in resp.headers.items()}
-                      payload = json.load(resp)
-                  break
-              except Exception as exc:
-                  last_error = exc
-                  time.sleep(0.5)
-          else:
-              sys.exit("health did not answer: %s" % last_error)
-          if status != 200 or payload.get("ok") is not True:
-              sys.exit("health status/ok wrong: %s %r" % (status, payload))
-          if payload.get("version") != expected_version or payload.get("contract") != expected_contract:
-              sys.exit("release mismatch: expected %s/%s got %r" % (expected_version, expected_contract, payload))
-          if headers.get("x-player-version") != expected_version:
-              sys.exit("X-Player-Version mismatch: %r" % headers.get("x-player-version"))
-          if headers.get("x-player-contract") != str(expected_contract):
-              sys.exit("X-Player-Contract mismatch: %r" % headers.get("x-player-contract"))
-          print("published image health ok:", payload)
-          PY
+          python3 scripts/smoke_published_image.py \
+            --repo "$REPO" \
+            --digest "$DIGEST" \
+            --tag "$TAG" \
+            --version "$VERSION" \
+            --contract "$CONTRACT" \
+            --ffmpeg-dir "$RUNNER_TEMP/ffmpeg-static"
 
   promote:
     name: promote latest (stable only, after smoke)

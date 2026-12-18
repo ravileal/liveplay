@@ -81,16 +81,22 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
         self.assertLess(publish.index("node scripts/gate.sh"),
                         publish.index("docker/build-push-action"))
 
-    def test_smoke_is_separate_after_publish_and_checks_exact_digest(self):
+    def test_smoke_job_runs_the_published_image_with_external_ffmpeg(self):
         smoke = _job(self.text, "smoke")
         self.assertIn("needs: publish", smoke)
-        self.assertIn("python3 test/test_player_smoke.py", smoke)
-        self.assertIn("ffmpeg", smoke)
-        self.assertIn("/api/health", smoke)
-        self.assertIn("DIGEST", smoke)
-        self.assertIn("X-Player-Version", smoke)
-        self.assertIn("X-Player-Contract", smoke)
-        self.assertIn("ghcr.io/${OWNER}/liveplay@${DIGEST}", smoke)
+        # The smoke must exercise the published image pulled by exact digest
+        # (and verify the exact tag), not the checkout on the host.
+        self.assertIn("scripts/smoke_published_image.py", smoke)
+        self.assertIn('--digest "$DIGEST"', smoke)
+        self.assertIn('--tag "$TAG"', smoke)
+        self.assertIn('--version "$VERSION"', smoke)
+        self.assertIn('--contract "$CONTRACT"', smoke)
+        self.assertIn('--ffmpeg-dir "$RUNNER_TEMP/ffmpeg-static"', smoke)
+        self.assertIn("REPO: ghcr.io/${{ needs.publish.outputs.owner }}/liveplay", smoke)
+        self.assertIn("docker/login-action", smoke)
+        self.assertIn("ffmpeg-release-amd64-static.tar.xz", smoke)
+        self.assertNotIn("python3 test/test_player_smoke.py", smoke,
+                         "workflow smoke must not run only against the checkout")
 
     def test_latest_is_promoted_separately_only_for_stable_after_smoke(self):
         promote = _job(self.text, "promote")
