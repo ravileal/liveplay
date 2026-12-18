@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # smoke.sh — teste de fumaça E2E do torrent-play-poc.
 #
-#   1. espera /api/health (até 60 s)
+#   1. espera /api/health (até 60 s), valida versão/contrato no body e nos
+#      headers contra VERSION/CONTRACT da release (EXPECTED_VERSION/
+#      EXPECTED_CONTRACT sobrescrevem)
 #   2. POST do magnet do Big Buck Bunny em /api/torrents e captura do hash
 #   3. poll de /api/torrents até percentDone > 0.02 (até 180 s, progresso a cada 5 s)
 #   4. escolhe o maior arquivo de vídeo do torrent
@@ -12,12 +14,16 @@
 # Sintel.mp4 não serve para este teste: o moov fica depois do mdat e o HLS só começa no fim do download.
 #
 # Uso:  bash test/smoke.sh
-# Env:  BASE_URL (default http://localhost:8099), MAGNET, OUT_BIN (/tmp/smoke.bin)
+# Env:  BASE_URL (default http://localhost:8099), MAGNET, OUT_BIN (/tmp/smoke.bin),
+#       EXPECTED_VERSION, EXPECTED_CONTRACT
 set -euo pipefail
 
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 BASE_URL="${BASE_URL:-http://localhost:8099}"
 MAGNET="${MAGNET:-magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c&dn=Big+Buck+Bunny&tr=udp%3A%2F%2Ftracker.leechers-paradise.org%3A6969&tr=udp%3A%2F%2Ftracker.coppersurfer.tk%3A6969&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337&tr=udp%3A%2F%2Fexplodie.org%3A6969&tr=udp%3A%2F%2Ftracker.empire-js.us%3A1337&ws=https%3A%2F%2Fwebtorrent.io%2Ftorrents%2F}"
 OUT_BIN="${OUT_BIN:-/tmp/smoke.bin}"
+EXPECTED_VERSION="${EXPECTED_VERSION:-$(tr -d '[:space:]' < "$ROOT/VERSION")}"
+EXPECTED_CONTRACT="${EXPECTED_CONTRACT:-$(tr -d '[:space:]' < "$ROOT/CONTRACT")}"
 RANGE_SIZE=1048576
 
 TMP_DIR="$(mktemp -d)"
@@ -104,17 +110,66 @@ echo
 # ---------------------------------------------------------------------------
 # 1. health
 # ---------------------------------------------------------------------------
+HEALTH_JSON="$TMP_DIR/health.json"
+HEALTH_HEADERS="$TMP_DIR/health.headers"
 T0=$(ms)
 DEADLINE=$(($(now) + 60))
-while ! curl -fsS --max-time 5 -o /dev/null "$BASE_URL/api/health"; do
+while ! curl -fsS --max-time 5 -D "$HEALTH_HEADERS" -o "$HEALTH_JSON" "$BASE_URL/api/health"; do
   if [ "$(now)" -ge "$DEADLINE" ]; then
     die_with_table FAIL "1. /api/health" "$(secs_between "$T0")" "?" "sem resposta em 60 s"
   fi
   sleep 1
 done
+if ! HEALTH_ERR=$(python3 - "$HEALTH_JSON" "$HEALTH_HEADERS" "$EXPECTED_VERSION" "$EXPECTED_CONTRACT" 2>&1 <<'PY'
+import json, sys
+
+path, headers_path, expected_version, expected_contract = sys.argv[1:5]
+try:
+    with open(path, encoding="utf-8") as fh:
+        payload = json.load(fh)
+except Exception as exc:
+    print("health não é JSON: %s" % exc)
+    sys.exit(1)
+if not isinstance(payload, dict):
+    print("health não é objeto JSON")
+    sys.exit(1)
+if payload.get("ok") is not True:
+    print("ok=%r (esperado true)" % (payload.get("ok"),))
+    sys.exit(1)
+if payload.get("version") != expected_version:
+    print("version=%r (esperado %r)" % (payload.get("version"), expected_version))
+    sys.exit(1)
+contract = payload.get("contract")
+try:
+    expected_int = int(expected_contract)
+except ValueError:
+    print("EXPECTED_CONTRACT inválido: %r" % expected_contract)
+    sys.exit(1)
+if isinstance(contract, bool) or not isinstance(contract, int) or contract != expected_int:
+    print("contract=%r (esperado %d)" % (contract, expected_int))
+    sys.exit(1)
+headers = {}
+with open(headers_path, encoding="utf-8", errors="replace") as fh:
+    for line in fh:
+        if ":" in line:
+            key, value = line.split(":", 1)
+            headers[key.strip().lower()] = value.strip()
+if headers.get("x-player-version") != expected_version:
+    print("X-Player-Version=%r (esperado %r)"
+          % (headers.get("x-player-version"), expected_version))
+    sys.exit(1)
+if headers.get("x-player-contract") != str(expected_int):
+    print("X-Player-Contract=%r (esperado %d)"
+          % (headers.get("x-player-contract"), expected_int))
+    sys.exit(1)
+PY
+); then
+  die_with_table FAIL "1. /api/health" "$(secs_between "$T0")" "?" \
+    "health/contrato divergente: $(printf '%s' "$HEALTH_ERR" | head -c 160)"
+fi
 HEALTH_S=$(secs_between "$T0")
-record PASS "1. /api/health" "$HEALTH_S" "n/a" "servidor respondeu"
-echo "   [1] health OK em ${HEALTH_S}s"
+record PASS "1. /api/health" "$HEALTH_S" "n/a" "versão $EXPECTED_VERSION, contrato $EXPECTED_CONTRACT, headers ok"
+echo "   [1] health OK ($EXPECTED_VERSION / contrato $EXPECTED_CONTRACT) em ${HEALTH_S}s"
 
 # ---------------------------------------------------------------------------
 # 2. POST do magnet
