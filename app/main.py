@@ -698,9 +698,14 @@ class Handler(BaseHTTPRequestHandler):
         `ok` stays first and keeps its old meaning, so a caller that only reads
         `ok` (the compose healthcheck, the smoke script) is unaffected.
         `version` is the release the image was cut from, `contract` the integer
-        revision of the HTTP surface — see CONTRACT.md > Versionamento.
+        revision of the HTTP surface — see CONTRACT.md > Versionamento. The
+        same two numbers travel in response headers (`X-Player-Version` and
+        `X-Player-Contract`) so a gate can reject a stale/mismatched player
+        without parsing the body or trusting only the HTTP status.
         """
-        self._json(200, {"ok": True, "version": VERSION, "contract": CONTRACT})
+        self._json(200, {"ok": True, "version": VERSION, "contract": CONTRACT},
+                   extra_headers={"X-Player-Version": VERSION,
+                                  "X-Player-Contract": str(CONTRACT)})
 
     def _session(self):
         """What another service needs to know before embedding the player.

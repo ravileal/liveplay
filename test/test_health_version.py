@@ -101,8 +101,42 @@ class HealthVersionsTest(unittest.TestCase):
         self.assertEqual(main.VERSION, os.environ.get("PLAYER_VERSION") or _file("VERSION"))
         self.assertEqual(main.CONTRACT, int(_file("CONTRACT")))
 
+    def test_headers_carry_the_same_version_and_contract(self):
+        # The two numbers travel in headers too, coherent with the body and the
+        # release files; a gate can reject a stale player without parsing JSON.
+        self.assertEqual(self.headers["x-player-version"], _file("VERSION"))
+        self.assertEqual(self.headers["x-player-version"], self.body["version"])
+        self.assertEqual(self.headers["x-player-contract"], _file("CONTRACT"))
+        self.assertEqual(self.headers["x-player-contract"], str(self.body["contract"]))
+
     def test_server_header_carries_the_same_version(self):
         self.assertEqual(main.Handler.server_version, "torrent-play-poc/" + main.VERSION)
+
+    def test_wrong_contract_is_visible_not_silently_accepted(self):
+        # Negative: a degraded/bad contract file answers 0 in body and header,
+        # never the expected positive revision; a strict check must reject it.
+        handler = _handler("/api/health")
+        with mock.patch.object(main, "CONTRACT", 0):
+            handler.do_GET()
+        body = json.loads(handler.wfile.getvalue())
+        headers = {name.lower(): value for name, value in handler.sent}
+        self.assertEqual(body["contract"], 0)
+        self.assertEqual(headers["x-player-contract"], "0")
+        self.assertLess(body["contract"], int(_file("CONTRACT")))
+        self.assertNotEqual(headers["x-player-contract"], _file("CONTRACT"))
+
+    def test_wrong_version_is_visible_not_silently_accepted(self):
+        # Negative: an image built from another release reports that other
+        # release in body and header instead of hiding behind a 200.
+        handler = _handler("/api/health")
+        with mock.patch.object(main, "VERSION", "0.0.0"):
+            handler.do_GET()
+        body = json.loads(handler.wfile.getvalue())
+        headers = {name.lower(): value for name, value in handler.sent}
+        self.assertEqual(body["version"], "0.0.0")
+        self.assertEqual(headers["x-player-version"], "0.0.0")
+        self.assertNotEqual(body["version"], _file("VERSION"))
+        self.assertNotEqual(headers["x-player-version"], _file("VERSION"))
 
 
 class BootFileFallbackTest(unittest.TestCase):
