@@ -400,3 +400,18 @@ externos e exercita over HTTP: `/api/health` (positivo e negativo de versão/con
 HLS (master/playlist/segmento), lifecycle (`DELETE /api/local/hls` mata o ffmpeg em segundos e preserva a
 saída) e throttle real (SIGSTOP em estado `T` com buffer cheio e SIGCONT sob demanda). É o mesmo arquivo
 rodado pela suíte (`pytest test/test_player_smoke.py -q`).
+
+Smoke da **imagem publicada** (o mesmo caminho do job `smoke` do workflow, sem publicar nada):
+
+```bash
+python3 scripts/smoke_published_image.py \
+  --repo ghcr.io/ravileal/liveplay \
+  --digest sha256:<64 hex> --tag v0.6.17 \
+  --version 0.6.17 --contract 1 \
+  --ffmpeg-dir /caminho/com/ffmpeg-e-ffprobe-estaticos
+```
+
+Puxa a imagem pela tag/digest exata (`docker pull repo@digest`), confirma `RepoDigests`/tag→digest e os
+labels OCI (`version` e `liveplay.contract`), sobe o container com ffmpeg/ffprobe externos montados e roda
+health/versão/contrato, thumb JPEG, HLS, throttle (SIGSTOP/SIGCONT no processo ffmpeg do container) e
+lifecycle stop. Qualquer divergência sai `SMOKE: FAIL <check>: <motivo>` com código ≠ 0.

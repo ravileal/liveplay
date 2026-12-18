@@ -9,11 +9,12 @@ Duas versões, dois arquivos na raiz, e cada uma responde a uma pergunta diferen
 
 | Arquivo | Valor hoje | O que é | Quem olha |
 |---|---|---|---|
-| `VERSION` | `0.6.17` | a release da imagem (SemVer `X.Y.Z`) | tag git `vX.Y.Z`, tag da imagem no GHCR, campo `version` em `/api/health`; `packages/player-ui/package.json` precisa dizer o mesmo (`node scripts/bump.mjs <versão>`) |
+| `VERSION` | `0.6.17` | a release da imagem (SemVer `X.Y.Z` estável ou pré-release `X.Y.Z-beta.N`) | tag git `vX.Y.Z`/`vX.Y.Z-beta.N`, tag da imagem no GHCR, campo `version` e header `X-Player-Version` em `/api/health`; `packages/player-ui/package.json` precisa dizer o mesmo (`node scripts/bump.mjs <versão>`) |
 | `CONTRACT` | `1` | revisão inteira da superfície HTTP que outros repos consomem — `/api/torrents`, `/hls/…`, `/thumb/…`, `/api/session`, `/markers/…` | campo `contract` em `/api/health`, e quem integra o player |
 
 Os dois são lidos do disco no boot (`app/main.py`), não são constante no código: `/api/health`
-responde `{"ok":true,"version":"0.6.17","contract":1}` e devolve os mesmos números nos headers
+responde `{"ok":true,"version":"0.6.17","contract":1}` (ou uma pré-release `0.7.0-beta.1`, aceita
+como `X.Y.Z-beta.N`) e devolve os mesmos números nos headers
 `X-Player-Version` e `X-Player-Contract` (o `Server` também carrega `torrent-play-poc/$VERSION`),
 então a imagem que está rodando diz de onde veio sem ninguém adivinhar pela data do build. A
 igualdade `VERSION` × `packages/player-ui/package.json` é checada pelo gate e pelo teste
@@ -35,10 +36,10 @@ fica apenas como referência alinhada à política, sem deploy). A sequência é
 alinhamento de versão) → build local (`WITH_LOCAL_TRANSLATION=0`, labels OCI `version`/`revision`/
 `liveplay.contract`) → publish de **apenas a tag exata imutável** `v$VERSION` (estável) ou
 `v$VERSION-beta.N` (pré-release) — nada de `sha-*`, `beta` mutável ou `latest` no publish → smoke
-em daemon/container limpo (puxa a tag/digest exata; `/api/health` versão/contrato e headers;
-thumb/HLS/lifecycle/throttle com ffmpeg externo via `test/test_player_smoke.py`/`test/smoke-player.sh`)
-→ promoção **separada** de `latest` somente para release estável e somente com smoke verde
-(pré-release nunca move `latest`). Localmente, `scripts/release.sh` é dry-run por padrão: valida
+em container/imagem limpa `scripts/smoke_published_image.py` (puxa a imagem pela tag/digest exata e confere
+`RepoDigests`/tag→digest/labels OCI; `/api/health` versão/contrato e headers; thumb/HLS/lifecycle/throttle
+com ffmpeg externo montado no container) → promoção **separada** de `latest` somente para release estável e
+somente com smoke verde (pré-release nunca move `latest`). Localmente, `scripts/release.sh` é dry-run por padrão: valida
 `VERSION`/`CONTRACT`, roda o gate, mostra o comando da tag local e o próximo passo da pipeline do
 hub; com `--tag` cria a tag anotada local `v$VERSION` e **nunca faz push** (o antigo `--push` é só
 alias legado, também sem push).
