@@ -31,11 +31,13 @@ A regra é uma só, aplicada nos dois sentidos:
   compose e o `test/smoke.sh` leem.
 
 Publicação: **build comum (branch/commit/PR) fica só local** — sem push e sem `latest`. Release é
-pela pipeline do hub (`nrv pipeline run` / API), não por GitHub Actions (desligado; `.github/workflows/release.yml`
-fica apenas como referência alinhada à política, sem deploy). A sequência é: gates (incluindo o
+pela pipeline do hub (`nrv pipeline run` / API), não por GitHub Actions (desligado;
+`.github/workflows/release.yml` é referência histórica desligada, com trigger manual
+`workflow_dispatch` + `if: false`, sem publish automático em push/tag e sem deploy). A sequência é: gates (incluindo o
 alinhamento de versão) → build local (`WITH_LOCAL_TRANSLATION=0`, labels OCI `version`/`revision`/
 `liveplay.contract`) → publish de **apenas a tag exata imutável** `v$VERSION` (estável) ou
-`v$VERSION-beta.N` (pré-release) — nada de `sha-*`, `beta` mutável ou `latest` no publish → smoke
+`v$VERSION-beta.N` (pré-release) — nada de `sha-*`, `beta` mutável ou `latest` no publish — com
+`GHCR_TOKEN` vindo do ambiente do hub (nunca no repo, argv, URL ou log) → smoke
 em container/imagem limpa `scripts/smoke_published_image.py` (puxa a imagem pela tag/digest exata e confere
 `RepoDigests`/tag→digest/labels OCI; `/api/health` versão/contrato e headers; thumb/HLS/lifecycle/throttle
 com ffmpeg externo montado no container) → promoção **separada** de `latest` somente para release estável e

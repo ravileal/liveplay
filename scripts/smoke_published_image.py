@@ -7,8 +7,9 @@
         --version 0.6.17 --contract 1 \
         --ffmpeg-dir /path/to/static/ffmpeg-dir
 
-The workflow smoke job runs this against the image pushed by the publish stage,
-pinned by its exact digest (and exact tag when given). The image carries no
+The hub pipeline smoke stage runs this against the image pushed by the publish stage,
+pinned by its exact digest (and exact tag when given). GitHub Actions is disabled
+(`.github/workflows/release.yml` is only a historical reference). The image carries no
 ffmpeg on purpose: static external ffmpeg/ffprobe binaries from --ffmpeg-dir
 are mounted read-only, wrapped so every call is logged on the writable /hls
 mount, and passed as FFMPEG_BIN/FFPROBE_BIN.

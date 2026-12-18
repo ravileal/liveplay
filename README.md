@@ -376,6 +376,26 @@ o nome cru fica em `title`), barra de progresso com trecho já baixado, tempos e
 - **Sem autenticação**: o RPC do Transmission fica aberto e as portas são publicadas no host — é PoC local,
   não exponha isso na internet.
 
+## Publicação / release
+
+Desenvolvimento e build local não mudam: `docker compose up -d --build` sobe a stack local (imagem local,
+sem publicar) e `node scripts/gate.sh` roda o gate. Publicação de release é pela **pipeline do hub**
+(`nrv pipeline run` / API), não por GitHub Actions.
+
+- **Build comum** (branch/commit/PR) fica só local — sem push e sem `latest`.
+- **Release estável ou pré-release**: a pipeline roda gates (incluindo o alinhamento `VERSION` ×
+  `packages/player-ui/package.json`), build local com `WITH_LOCAL_TRANSLATION=0` e labels OCI
+  `version`/`revision`/`liveplay.contract`, publish apenas da tag exata imutável `v$VERSION` ou
+  `v$VERSION-beta.N` usando `GHCR_TOKEN` do ambiente do hub (nunca no repo), smoke da imagem publicada
+  (`scripts/smoke_published_image.py`) e promoção **separada** de `latest` somente para release estável
+  depois de smoke verde — pré-release nunca move `latest`.
+- `.github/workflows/release.yml` é **referência histórica** desligada (`workflow_dispatch` +
+  `if: false`): não há publish automático em push/tag, o antigo disparo por tag foi removido e nenhuma
+  tag mutável (`sha-*`, `beta`, `latest`) é empurrada pelo workflow. GitHub Actions está desligado neste
+  repo.
+- `scripts/release.sh` é apenas helper local (dry-run por padrão; `--tag` cria a tag anotada local
+  `v$VERSION`) — nunca faz push nem publica imagem.
+
 ## Teste de fumaça
 
 ```bash
@@ -401,7 +421,7 @@ HLS (master/playlist/segmento), lifecycle (`DELETE /api/local/hls` mata o ffmpeg
 saída) e throttle real (SIGSTOP em estado `T` com buffer cheio e SIGCONT sob demanda). É o mesmo arquivo
 rodado pela suíte (`pytest test/test_player_smoke.py -q`).
 
-Smoke da **imagem publicada** (o mesmo caminho do job `smoke` do workflow, sem publicar nada):
+Smoke da **imagem publicada** (o mesmo caminho do estágio de smoke da pipeline do hub, sem publicar nada):
 
 ```bash
 python3 scripts/smoke_published_image.py \

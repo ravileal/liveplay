@@ -1,232 +1,42 @@
-# Release reference for liveplay — aligned with the pipeline publish contract.
+# HISTORICAL / DISABLED REFERENCE — not a publish or deploy path.
 #
-# GitHub Actions is disabled in this repository (`disabled_manually`) and is
-# NOT the release/deploy path: releases run in the hub pipeline (`nrv pipeline
-# run` / hub API). This file is kept only as a reference policy:
-#   - common builds stay local and never publish;
-#   - only an exact version tag `vX.Y.Z` (stable) or `vX.Y.Z-beta.N`
-#     (prerelease) pushes one immutable tag — no `sha-*`, `beta` or `latest`;
-#   - a separate `smoke` job pulls the exact image digest/tag and runs
-#     `scripts/smoke_published_image.py` against that published image with
-#     external ffmpeg: health/version/contract, thumb JPEG, HLS,
-#     SIGSTOP/SIGCONT throttle and lifecycle stop;
-#   - `latest` is promoted ONLY by the separate `promote` job, only for a
-#     stable release, only after the smoke job passed;
-#   - there is no deploy job here (deploy belongs to the hub pipeline).
-name: release
+# GitHub Actions is disabled_manually in this repo (~/AGENTS.md) and is NOT the release/deploy path.
+# The canonical release path is the media-stack hub pipeline (`nrv pipeline run` / hub API):
+#   - common builds (branch/commit/PR) stay local — local digest, no push;
+#   - publish runs only for an exact release/prerelease input: stable
+#     `vX.Y.Z` or prerelease `vX.Y.Z-beta.N`; it pushes ONLY the exact
+#     immutable version tag, never mutable `sha-*`, `beta` or `latest`;
+#   - registry auth uses `GHCR_TOKEN` from the hub environment (never in the
+#     repo, argv, URL or log);
+#   - the image is built with `WITH_LOCAL_TRANSLATION=0` and OCI labels
+#     `version`/`revision`/`liveplay.contract`;
+#   - a clean-daemon smoke pulls the exact published tag/digest and runs
+#     `scripts/smoke_published_image.py` with external ffmpeg:
+#     health/version/contract, thumb JPEG, HLS, SIGSTOP/SIGCONT throttle and
+#     lifecycle stop;
+#   - `latest` is promoted separately, only for a stable release and only
+#     after a green smoke; a prerelease never moves `latest`;
+#   - there is no deploy step here (deploy belongs to the hub pipeline).
+#
+# The previous tag-push workflow (`on: push: tags: v*`, publishing the image
+# and creating a GitHub release) was removed from this file and remains in git
+# history only as reference. Do not re-enable Actions as a publish/deploy
+# path.
+name: release (historical, disabled)
 
 on:
-  push:
-    tags:
-      - "v*"
+  # Manual-only historical stub; never triggered by tag/push/release events.
+  workflow_dispatch:
 
 permissions:
-  contents: write
-  packages: write
-
-concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false
+  contents: read
 
 jobs:
-  publish:
-    name: gates, local build, immutable tag
-    runs-on: ubuntu-latest
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-      contract: ${{ steps.version.outputs.contract }}
-      owner: ${{ steps.version.outputs.owner }}
-      tag: ${{ steps.version.outputs.tag }}
-      prerelease: ${{ steps.version.outputs.prerelease }}
-      digest: ${{ steps.build.outputs.digest }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Read VERSION/CONTRACT/package version and check the exact tag
-        id: version
-        run: |
-          set -eu
-          version="$(tr -d '[:space:]' < VERSION)"
-          contract="$(tr -d '[:space:]' < CONTRACT)"
-          ui_version="$(python3 -c 'import json;print(json.load(open("packages/player-ui/package.json"))["version"])')"
-          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$'; then
-            echo "::error::VERSION is not X.Y.Z or X.Y.Z-beta.N: '${version}'"
-            exit 1
-          fi
-          if [ "$ui_version" != "$version" ]; then
-            echo "::error::packages/player-ui/package.json says ${ui_version}, VERSION says ${version}; run node scripts/bump.mjs ${version}"
-            exit 1
-          fi
-          if ! printf '%s' "$contract" | grep -Eq '^[0-9]+$' || [ "$contract" -lt 1 ]; then
-            echo "::error::CONTRACT must be a positive integer: '${contract}'"
-            exit 1
-          fi
-          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
-            echo "::error::tag ${GITHUB_REF_NAME} does not match VERSION v${version}"
-            exit 1
-          fi
-          owner="$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
-          prerelease=false
-          case "$version" in *-beta.*) prerelease=true ;; esac
-          {
-            echo "version=${version}"
-            echo "contract=${contract}"
-            echo "owner=${owner}"
-            echo "tag=v${version}"
-            echo "prerelease=${prerelease}"
-          } >> "$GITHUB_OUTPUT"
-          echo "liveplay v${version} (contract ${contract}), prerelease=${prerelease}"
-
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Gates (version alignment, build, pytest, node)
-        run: |
-          set -eu
-          python3 -m pip install --quiet pytest
-          npm install --prefix packages/player-ui --no-save --no-package-lock --silent
-          node scripts/gate.sh
-
-      - name: Set up Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Log in to GHCR
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      # Local build with release identity, then push ONLY the exact immutable
-      # tag. Common builds (branch/commit/PR) stay local; `latest` is never
-      # pushed here.
-      - name: Build and publish immutable version tag
-        id: build
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: app/Dockerfile
-          push: true
-          build-args: |
-            WITH_LOCAL_TRANSLATION=0
-          tags: |
-            ghcr.io/${{ steps.version.outputs.owner }}/liveplay:${{ steps.version.outputs.tag }}
-          labels: |
-            org.opencontainers.image.title=liveplay
-            org.opencontainers.image.version=${{ steps.version.outputs.version }}
-            org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.base.name=docker.io/library/python:3.12-slim
-            liveplay.contract=${{ steps.version.outputs.contract }}
-
-  smoke:
-    name: smoke published image (health/contract + external ffmpeg thumb/HLS/lifecycle/throttle)
-    needs: publish
+  historical-disabled:
+    name: Historical reference (disabled)
+    if: false
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Fetch static external ffmpeg/ffprobe
+      - name: Point to the canonical pipeline path
         run: |
-          set -eu
-          dir="$RUNNER_TEMP/ffmpeg-static"
-          mkdir -p "$dir"
-          if [ ! -x "$dir/ffmpeg" ] || [ ! -x "$dir/ffprobe" ]; then
-            curl -fsSL --retry 3 -o "$RUNNER_TEMP/ffmpeg-release-amd64-static.tar.xz" \
-              https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz
-            tar -xJf "$RUNNER_TEMP/ffmpeg-release-amd64-static.tar.xz" -C "$RUNNER_TEMP"
-            src="$(find "$RUNNER_TEMP" -maxdepth 2 -type d -name 'ffmpeg-*-amd64-static' | head -n 1)"
-            install -m 0755 "$src/ffmpeg" "$dir/ffmpeg"
-            install -m 0755 "$src/ffprobe" "$dir/ffprobe"
-          fi
-          "$dir/ffmpeg" -version | head -1
-          "$dir/ffprobe" -version | head -1
-
-      - name: Log in to GHCR for the exact published digest
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Smoke published image (exact digest/tag, external ffmpeg)
-        env:
-          REPO: ghcr.io/${{ needs.publish.outputs.owner }}/liveplay
-          TAG: ${{ needs.publish.outputs.tag }}
-          VERSION: ${{ needs.publish.outputs.version }}
-          CONTRACT: ${{ needs.publish.outputs.contract }}
-          DIGEST: ${{ needs.publish.outputs.digest }}
-        run: |
-          set -eu
-          [ -n "$DIGEST" ] || { echo "::error::publish produced no digest"; exit 1; }
-          python3 scripts/smoke_published_image.py \
-            --repo "$REPO" \
-            --digest "$DIGEST" \
-            --tag "$TAG" \
-            --version "$VERSION" \
-            --contract "$CONTRACT" \
-            --ffmpeg-dir "$RUNNER_TEMP/ffmpeg-static"
-
-  promote:
-    name: promote latest (stable only, after smoke)
-    needs: [publish, smoke]
-    if: needs.publish.outputs.prerelease == 'false'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Set up Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Log in to GHCR
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Move latest to the smoked immutable digest
-        env:
-          OWNER: ${{ needs.publish.outputs.owner }}
-          TAG: ${{ needs.publish.outputs.tag }}
-          DIGEST: ${{ needs.publish.outputs.digest }}
-        run: |
-          set -eu
-          [ -n "$DIGEST" ] || { echo "::error::no digest to promote"; exit 1; }
-          repo="ghcr.io/${OWNER}/liveplay"
-          docker buildx imagetools create -t "${repo}:latest" "${repo}@${DIGEST}"
-          promoted="$(docker buildx imagetools inspect "${repo}:latest" --format '{{.Manifest.Digest}}')"
-          if [ "$promoted" != "$DIGEST" ]; then
-            echo "::error::latest resolves to ${promoted}, expected ${DIGEST}"
-            exit 1
-          fi
-          echo "promoted latest -> ${DIGEST} (version tag ${TAG})"
-
-  release:
-    name: GitHub release after green smoke
-    needs: [publish, smoke, promote]
-    if: >
-      always() &&
-      needs.smoke.result == 'success' &&
-      (needs.publish.outputs.prerelease == 'true' ||
-       needs.promote.result == 'success')
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Create GitHub release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAKE_VERSION: ${{ needs.publish.outputs.version }}
-          TAKE_TAG: ${{ needs.publish.outputs.tag }}
-          TAKE_PRERELEASE: ${{ needs.publish.outputs.prerelease }}
-        run: |
-          set -eu
-          if [ "$TAKE_PRERELEASE" = "true" ]; then
-            gh release create "$TAKE_TAG" --verify-tag --title "$TAKE_TAG" --generate-notes --prerelease
-          else
-            gh release create "$TAKE_TAG" --verify-tag --title "$TAKE_TAG" --generate-notes --latest
-          fi
+          echo "Historical/disabled workflow. Publish liveplay through the media-stack hub pipeline (nrv pipeline run / hub API): common builds stay local, the exact immutable tag vX.Y.Z/vX.Y.Z-beta.N is published with GHCR_TOKEN from the hub environment, smoke runs scripts/smoke_published_image.py on the exact digest, and latest is promoted separately only for stable releases after a green smoke."
