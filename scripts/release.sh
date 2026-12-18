@@ -1,15 +1,18 @@
 #!/bin/sh
-# Release helper for tempo-play-poc — validates, runs the gate, tags.
+# Release helper for liveplay — validates, runs the gate and creates the local
+# immutable version tag. It never pushes and never publishes anything.
 #
-# Dry-run by default: it checks VERSION/CONTRACT, runs the gate, and *prints*
-# the git commands without touching the repository. With --push it creates the
-# annotated tag v$VERSION and pushes it, which is what fires
-# .github/workflows/release.yml (build + push to ghcr.io/<owner>/liveplay).
+# GitHub Actions is disabled and is not a release/deploy path. Publication is
+# the hub pipeline's job (nrv pipeline run / hub API): an exact release tag
+# v$VERSION (stable or -beta.N prerelease) publishes only the immutable version
+# tag; a stable release promotes `latest` in a separate step only after smoke
+# passes. This script prepares that local tag and prints the pipeline next step.
 #
 # Usage:
 #   scripts/release.sh              dry-run: validate + gate + show the commands
-#   scripts/release.sh --push       create the annotated tag and push it
-#   scripts/release.sh --skip-gate  trust the tree (the gate already ran in CI)
+#   scripts/release.sh --tag        create the annotated local tag v$VERSION
+#   scripts/release.sh --push       legacy alias for --tag (never pushes)
+#   scripts/release.sh --skip-gate  trust the tree (the gate already ran)
 #   scripts/release.sh --help
 #
 # Environment:
@@ -22,14 +25,15 @@
 set -eu
 
 usage() {
-    sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'
 }
 
-push=0
+create_tag=0
 gate=1
 for arg in "$@"; do
     case "$arg" in
-        --push) push=1 ;;
+        --tag) create_tag=1 ;;
+        --push) create_tag=1; note_legacy_push=1 ;;
         --skip-gate|--no-gate) gate=0 ;;
         -h|--help) usage; exit 0 ;;
         *) printf 'release: unknown argument %s (see --help)\n' "$arg" >&2; exit 2 ;;
@@ -54,6 +58,8 @@ printf '%s' "$contract" | grep -Eq '^[0-9]+$' \
     || die "CONTRACT must be an integer, got '$contract'"
 [ "$contract" -ge 1 ] || die "CONTRACT must be >= 1, got '$contract'"
 tag="v$version"
+channel=stable
+case "$version" in *-beta.*) channel=prerelease ;; esac
 
 # ---------------------------------------------------------------- the gate
 if [ "$gate" -eq 1 ]; then
@@ -76,7 +82,7 @@ head_short="$(git rev-parse --short=7 HEAD)"
 # The tag points at HEAD, so uncommitted work would not be in the image. On a
 # real release that is fatal; a dry run only warns (it writes nothing anyway).
 if [ -n "$(git status --porcelain)" ]; then
-    if [ "$push" -eq 1 ]; then
+    if [ "$create_tag" -eq 1 ]; then
         die "working tree has uncommitted changes — they would not be in $tag; commit or stash first"
     fi
     note "warning: working tree has uncommitted changes; they are not part of $tag"
@@ -94,24 +100,34 @@ if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
 fi
 
 tag_cmd="git tag -a $tag -m \"liveplay $version (contract $contract)\""
-push_cmd="git push origin $tag"
-
-note "version $version, contract $contract, tag $tag on $head_short"
-if [ "$push" -eq 0 ]; then
+note "version $version, contract $contract, channel $channel, tag $tag on $head_short"
+if [ "$create_tag" -eq 0 ]; then
     echo "would run:"
     if [ "$create" -eq 1 ]; then
         echo "\$ $tag_cmd"
     else
         echo "\$ (tag already on HEAD, nothing to create)"
     fi
-    echo "\$ $push_cmd"
-    note "dry-run: nothing was written to git — re-run with --push to do it"
+    echo "\$ # publish path: hub pipeline (nrv pipeline run / hub API), channel=$channel version=$version commit=$head_sha"
+    note "dry-run: nothing was written to git — re-run with --tag to create the local tag"
+    note "Actions is disabled; this helper never pushes tags or publishes images"
     exit 0
+fi
+
+if [ -n "${note_legacy_push:-}" ]; then
+    note "--push is a legacy alias for --tag; this helper never pushes"
 fi
 
 if [ "$create" -eq 1 ]; then
     git tag -a "$tag" -m "liveplay $version (contract $contract)"
-    note "created annotated tag $tag on $head_short"
+    note "created annotated local tag $tag on $head_short"
+else
+    note "tag $tag already on HEAD — nothing to create"
 fi
-git push origin "$tag"
-note "pushed $tag — the release workflow publishes ghcr.io/<owner>/liveplay:$tag and :sha-$head_short (stable also :latest, beta also :beta)"
+note "not pushed: Actions is disabled and is not a release/deploy path"
+note "next: trigger the hub release pipeline (nrv pipeline run / hub API) with channel=$channel version=$version commit=$head_sha"
+if [ "$channel" = "stable" ]; then
+    note "publish pushes only $tag; latest is promoted separately only after a green smoke"
+else
+    note "prerelease publishes only $tag and never moves latest"
+fi
