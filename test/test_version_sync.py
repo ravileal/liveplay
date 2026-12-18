@@ -43,6 +43,9 @@ class VersionAlignmentTest(unittest.TestCase):
         version = _read_version(VERSION_FILE)
         self.assertRegex(version, SEMVER)
 
+    def test_prerelease_semver_is_accepted(self):
+        self.assertRegex("0.7.0-beta.1", SEMVER)
+
     def test_version_and_player_ui_package_match(self):
         self.assertEqual(
             _player_version(),

@@ -23,6 +23,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -37,6 +38,10 @@ os.environ.setdefault("SUB_TRANSLATE", "off")
 os.environ.setdefault("TRANSLATOR_MODE", "local")
 
 import main  # noqa: E402
+
+# Same release semver the tag/package/release helper accept: X.Y.Z or a
+# beta prerelease X.Y.Z-beta.N.
+RELEASE_VERSION = re.compile(r"^\d+\.\d+\.\d+(-beta\.\d+)?$")
 
 
 def _file(name: str) -> str:
@@ -89,7 +94,17 @@ class HealthVersionsTest(unittest.TestCase):
 
     def test_version_comes_from_the_version_file(self):
         self.assertEqual(self.body["version"], _file("VERSION"))
-        self.assertRegex(self.body["version"], r"^\d+\.\d+\.\d+$")
+        self.assertRegex(self.body["version"], RELEASE_VERSION)
+
+    def test_prerelease_version_is_reported_and_accepted(self):
+        handler = _handler("/api/health")
+        with mock.patch.object(main, "VERSION", "0.7.0-beta.1"):
+            handler.do_GET()
+        body = json.loads(handler.wfile.getvalue())
+        headers = {name.lower(): value for name, value in handler.sent}
+        self.assertEqual(body["version"], "0.7.0-beta.1")
+        self.assertRegex(body["version"], RELEASE_VERSION)
+        self.assertEqual(headers["x-player-version"], "0.7.0-beta.1")
 
     def test_contract_comes_from_the_contract_file(self):
         self.assertEqual(self.body["contract"], int(_file("CONTRACT")))
