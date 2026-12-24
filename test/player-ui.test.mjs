@@ -2307,3 +2307,122 @@ test('S8: the translated document takes over, clears loading/notice and stops pr
     env.player.destroy();
   }
 });
+
+test('S2/S3: a growing playlist 4→8 refreshes ahead so prefetch covers without loading', async () => {
+  const impl = blockServer({
+    hold: new Set([0, 1, 2, 3, 4, 5, 6, 7]),
+    playlist: (state) => blockPlaylistText(state.grow ? 8 : 4),
+  });
+  const env = setup({ fetch: impl });
+  try {
+    const video = env.wrap.querySelector('video');
+    const layer = env.wrap.querySelector('.pl-captions');
+    const select = env.wrap.querySelector('#subs-select');
+    await waitUntil(() => select.value === '1' && layer.classList.contains('is-loading'), 1500);
+    video.currentTime = 1;
+    video.dispatchEvent({ type: 'timeupdate' });
+    // Antes: loading visível, bloco traduzido ainda ausente.
+    assert.equal(layer.textContent, BLOCK_LOADING);
+    assert.equal(layer.classList.contains('is-loading'), true);
+    assert.equal(/pt 0|Hello|Still English/.test(layer.textContent), false);
+
+    await waitUntil(() => [0, 1, 2, 3].every((i) => impl.state.held[i]), 1500);
+    releaseHeld(impl, [0, 1, 2, 3]);
+    await waitUntil(() => layer.textContent === 'pt 0' && !layer.classList.contains('is-loading'), 1500);
+    // Depois do bloco inicial, a playlist ainda tem 4 linhas: o refresh
+    // periódico acontece, mas não há fragmento adiante para pedir.
+    const asksBefore = impl.state.playlistAsks;
+    await waitUntil(() => impl.state.playlistAsks > asksBefore, 1500);
+    assert.equal(impl.state.fragmentAsks['vtt00004.pt.vtt'], undefined,
+      'no prefetch of fragments outside the 4-row playlist');
+    assert.equal(impl.state.held[4], undefined);
+    assert.equal(layer.textContent, 'pt 0');
+    assert.equal(layer.classList.contains('is-loading'), false);
+    assert.equal(env.wrap.querySelector('#subs-menu .pl-menu-note'), null);
+    assert.equal(impl.state.originalDocAsks, 0);
+
+    // Durante: a playlist cresce para 8 linhas e o refresh descobre o bloco seguinte.
+    impl.state.grow = true;
+    await waitUntil(() => [4, 5, 6, 7].every((i) => impl.state.held[i]), 3000);
+    assert.equal(layer.textContent, 'pt 0', 'prefetch never hides the current translation');
+    assert.equal(layer.classList.contains('is-loading'), false);
+    assert.equal(layer.getAttribute('aria-busy'), null);
+    assert.equal(impl.state.originalDocAsks, 0);
+
+    // Depois: bloco seguinte pronto; cruzar a cobertura pinta direto, sem loading.
+    releaseHeld(impl, [4, 5, 6, 7]);
+    await settle();
+    await sleep(40);
+    video.currentTime = 17;
+    video.dispatchEvent({ type: 'timeupdate' });
+    assert.equal(layer.textContent, 'pt 4', 'prefetched next block painted');
+    assert.equal(layer.classList.contains('is-loading'), false);
+    assert.equal(layer.getAttribute('aria-busy'), null);
+    assert.equal(impl.state.originalDocAsks, 0);
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('P2: a failed prefetch never drops the translation while the current block covers the playhead', async () => {
+  const impl = blockServer({
+    fragment: ({ index }) => (index >= 4
+      ? errorAnswer(503, { error: 'subtitle not ready' })
+      : undefined),
+    originalBody: blockVttBody('Hello', 68, 4),
+    doc: ({ id, state }) => {
+      if (id === '1') { state.docAsks++; return errorAnswer(503, { error: 'subtitle not ready' }); }
+      if (id === '0') { state.originalDocAsks++; return textAnswer(blockVttBody('Hello', 68, 4)); }
+      return undefined;
+    },
+  });
+  const env = setup({ fetch: impl });
+  try {
+    const video = env.wrap.querySelector('video');
+    const layer = env.wrap.querySelector('.pl-captions');
+    await waitUntil(() => layer.textContent === 'pt 0' && !layer.classList.contains('is-loading'), 1500);
+
+    // Durante: o prefetch 4..7 falha e retenta; o bloco atual permanece na tela.
+    await waitUntil(() => (impl.state.fragmentAsks['vtt00004.pt.vtt'] || 0) >= 1, 1500);
+    // Antes do orçamento esgotar: tradução atual visível, sem aviso nem original.
+    assert.equal(layer.textContent, 'pt 0');
+    assert.equal(layer.classList.contains('is-loading'), false);
+    assert.equal(env.wrap.querySelector('#subs-menu .pl-menu-note'), null);
+    assert.equal(impl.state.originalDocAsks, 0);
+    video.currentTime = 1;
+    video.dispatchEvent({ type: 'timeupdate' });
+    assert.equal(layer.textContent, 'pt 0');
+
+    // Depois de 6 tentativas (orçamento do prefetch esgotado), a tradução global
+    // continua válida porque o bloco atual ainda cobre o playhead.
+    await waitUntil(() => (impl.state.fragmentAsks['vtt00004.pt.vtt'] || 0) >= 6, 6000);
+    await sleep(120);
+    assert.equal(layer.textContent, 'pt 0', 'current translated block stays on screen');
+    assert.equal(layer.classList.contains('is-loading'), false);
+    assert.equal(layer.getAttribute('aria-busy'), null);
+    assert.equal(!!env.wrap.querySelector('#subs-menu .pl-menu-note'), false,
+      'no global unavailable notice for a prefetch failure');
+    const hint = env.wrap.querySelector('#player-hint');
+    assert.equal(/indisponível/.test(hint.textContent || ''), false,
+      'no global unavailable hint for a prefetch failure');
+    assert.equal(impl.state.originalDocAsks, 0, 'no original fallback for a prefetch failure');
+
+    // Cobertura ausente: o primary esgota o orçamento e só então cai no aviso global.
+    video.currentTime = 70;
+    video.dispatchEvent({ type: 'seeking' });
+    video.dispatchEvent({ type: 'seeked' });
+    assert.equal(layer.textContent, BLOCK_LOADING);
+    assert.equal(layer.classList.contains('is-loading'), true);
+    assert.equal(impl.state.originalDocAsks, 0);
+    await waitUntil(() => {
+      const note = env.wrap.querySelector('#subs-menu .pl-menu-note');
+      return !!note && /Tradução automática indisponível/.test(note.textContent);
+    }, 8000);
+    assert.equal(impl.state.originalDocAsks >= 1, true);
+    await waitUntil(() => layer.textContent === 'Hello', 2000);
+    assert.equal(layer.textContent, 'Hello');
+    assert.equal(layer.classList.contains('is-loading'), false);
+  } finally {
+    env.player.destroy();
+  }
+});
