@@ -234,7 +234,7 @@ Rules:
 | GET | `/hls/{hash}/{index}/master.m3u8` | synthetic HLS master playlist declaring the subtitle group (`application/vnd.apple.mpegurl`, `Cache-Control: no-store`), starts ffmpeg |
 | GET | `/hls/{hash}/{index}/index_vtt.m3u8` | source subtitle playlist built from the segmenter's csv list (`vtt00000.vtt`…), `application/vnd.apple.mpegurl`, `Cache-Control: no-store`; a legal empty EVENT playlist (never 404) while the first segment is missing |
 | GET | `/hls/{hash}/{index}/index_vtt_pt.m3u8` | the same playlist with `vttNNNNN.pt.vtt` URIs, served only while translation is active; also a legal empty EVENT playlist before the first segment |
-| GET | `/hls/{hash}/{index}/vttNNNNN.pt.vtt` | translated WebVTT segment (`text/vtt; charset=utf-8`); 200 with the source body cached when the source is already pt-BR or the translation equals the source (untranslatable: lyrics, names, interjections — never retried); 404 when translation is inactive; 503 while the source segment is not ready or the translator fails transiently (not cached) |
+| GET | `/hls/{hash}/{index}/vttNNNNN.pt.vtt` | translated WebVTT segment (`text/vtt; charset=utf-8`); 200 with the source body cached when the source is already pt-BR or the translation equals the source (untranslatable: lyrics, names, interjections — never retried); 503 when translation is inactive, the source segment is not ready or the translator fails transiently (not cached) |
 | GET | `/hls/{hash}/{index}/{segment}` | segment bytes (`video/mp4`; `.vtt` as `text/vtt; charset=utf-8`), 404 if not produced yet |
 | GET | `/hls/local/{ref}/{name}` | the same three artefacts (`master.m3u8`, `index.m3u8`, segments/`init.mp4`) for a **library file**: `{ref}` is the absolute path in base64url (no padding), validated against `LIBRARY_ROOT`. 403 `{"error":"outside_library"}` for a path outside the root (also through a symlink), 404 `{"error":"not_found"}` for a missing file or undecodable ref; a file still being remuxed answers the usual 503 + `Retry-After` |
 | GET | `/api/local/subtitles?ref=…` | `{"tracks":[…]}` of that library file — same shape as `/api/torrents/{hash}/{index}/subtitles` |
@@ -442,9 +442,9 @@ Regras que os testes de `test/player-chrome.test.mjs` pinam:
   off track clears loading, prefetch, timers and state.
 - Env: `SUB_TRANSLATE=auto|off` (default `auto`), `ARGOS_MODEL_DIR` (default `/app/models/translate-en_pb-1_9`),
   `SUB_SOURCE_LANG` (debug knob: force the source track by tag, e.g. `en`). With `off`, the master playlist
-  keeps a single rendition and both translated endpoints answer 404. Without a usable translator (no model in
-  local mode, no URL in http mode) the master playlist keeps a single rendition and `POST …/translate`
-  answers 409.
+  keeps a single rendition and both translated endpoints answer 503 (`{"error":"segment not ready"}`).
+  Without a usable translator (no model in local mode, no URL in http mode) the master playlist keeps a
+  single rendition and `POST …/translate` answers 409.
 
 ### A faixa e a tradução são derivadas (player-ui)
 
@@ -739,7 +739,8 @@ Measured on 2026-11-07 with `docker compose up -d --build` on this host, downloa
    cue count identical to the original. In the browser the track `Português (auto)` was `showing`, 10 cues were
    loaded, the active cue "Outra pessoa entra e muda de novo, como eu?" rendered over the video, and switching
    to `Inglês` showed the original lines. With a Portuguese track present and no forcing, the master playlist
-   has a single rendition and both translated endpoints answer 404; `SUB_TRANSLATE=off` behaves the same.
+   has a single rendition and both translated endpoints answer 503 (`segment not ready`); `SUB_TRANSLATE=off`
+   behaves the same.
 8. Subtitle segmentation, measured on 2026-11-08 with a complete HEVC 1080p episode whose only text track is
    one `ass`/`eng` ("[Chihiro] Otome Game Sekai wa Mob ni Kibishii Sekai desu S2 - 12", 695 MB, 1420 s):
    `GET /hls/{hash}/0/master.m3u8` → `NAME="English" LANGUAGE="eng" URI="index_vtt.m3u8"` plus
