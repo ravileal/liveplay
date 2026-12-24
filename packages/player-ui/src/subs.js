@@ -9,11 +9,13 @@
  *
  * The translated rendition is published in the menu long before its document
  * exists (one strict whole-file translation pass, measured in minutes). The
- * layer therefore never waits with an empty screen: the original document is
- * read at once and stands in, with a discreet line saying so, and the
- * fragments of the translated rendition — which the engine writes one by one,
- * well before the document — are preferred whenever they already cover the
- * playhead. When the document lands the swap happens where the video is.
+ * layer never paints the original document as a stand-in: it loads the live
+ * block of translated fragments around the playhead (every fragment must
+ * answer 200) and shows a loading state until that block resolves, prefetching
+ * the next block in the background. Only after the block retry budget is
+ * exhausted does the unavailable notice appear and the original document
+ * become eligible as a fallback. When the whole-file document lands it takes
+ * over where the video is.
  */
 
 import { parseVtt, cueAt } from './vtt.js';
@@ -51,9 +53,10 @@ const DOC_RETRY_MAX_TRANSLATED_MS = 8000;
    completion, list retries). A server that keeps answering "not yet" gets a few
    chances and then the original track stays. */
 const ASK_MAX = 6;
-/* The original standing in for a translation that is not ready: its own
-   document can also be a moment late (the segmenter writes it on demand), so it
-   is retried a few times on a short backoff. */
+/* The original fallback, eligible only after the translated block retry budget
+   is exhausted (spec 45): its own document can also be a moment late (the
+   segmenter writes it on demand), so it is retried a few times on a short
+   backoff. */
 const FALLBACK_RETRY_MS = 700;
 const FALLBACK_RETRY_MAX_MS = 4000;
 const FALLBACK_RETRY_TRIES = 10;
@@ -77,6 +80,8 @@ const BLOCK_RETRY_MS = 250;
 const BLOCK_RETRY_MAX_MS = 2000;
 const BLOCK_RETRY_TRIES = 5;
 const BLOCK_PREFETCH_DELAY_MS = 50;
+const BLOCK_REFRESH_MS = 200;
+const BLOCK_REFRESH_MAX_MS = 2000;
 const BLOCK_TARGET_TOLERANCE = 8;
 const CAPTION_FONT = 'clamp(17px, 2.4vh, 34px)';
 const CAPTION_FONT_BIG = 'clamp(24px, 3.4vh, 52px)';
@@ -133,8 +138,9 @@ export function createSubs(ctx) {
     layer: null,
     note: null,
     painted: null,
-    // The original document standing in while the chosen translated document is
-    // being written: `{ id, cues }`, with its own read/retry state.
+    // The original document, eligible only after the block retry budget is
+    // exhausted: `{ id, cues }`, with its own read/retry state. Normal loading
+    // paints the translated block or the loading state, never this original.
     fallback: null,
     fbTarget: '',
     fbPending: '',
@@ -152,6 +158,8 @@ export function createSubs(ctx) {
       primary: null,
       prefetch: null,
       prefetchTimer: null,
+      refreshTimer: null,
+      refreshDelay: 0,
       failed: false,
     },
     // Embedded rendition cues (a partial file whose whole document is not
@@ -167,8 +175,9 @@ export function createSubs(ctx) {
     // When the chosen translated document started being waited for. The retry
     // budget is a deadline measured from here, not a number of tries.
     docWaitAt: 0,
-    // '' | NOTICE_TRANSLATING — what the caption layer is standing in for. The
-    // durable notice below always wins over it.
+    // '' | NOTICE_TRANSLATING — the line while the translated block is loading.
+    // It never describes the original as a stand-in; the durable notice below
+    // always wins over it.
     noticeLive: '',
     // 'off' | 'on': whether the pt-BR rendition is the one in use. There is no
     // host option any more; the file's own tracks (and the download) decide.
@@ -301,8 +310,9 @@ export function createSubs(ctx) {
     if (ctx.ui && typeof ctx.ui.setHint === 'function') ctx.ui.setHint(message);
   }
 
-  /* The transient line of a translation that is not ready yet ("traduzindo…
-     mostrando o original"). It lives on its own element above the caption
+  /* The transient line while the translated block is loading ("Traduzindo…"),
+     never a claim that the original is standing in. It lives on its own
+     element above the caption
      rather than on the player's hint: the engine writes that hint on every
      manifest and fragment event, and a status line that disappears on the next
      fragment is not a notice. The menu shows it too, after the durable one. */
@@ -843,7 +853,7 @@ export function createSubs(ctx) {
     state.docWaitAt = 0;
     if (state.retryTimer) { clearTimeout(state.retryTimer); state.retryTimer = null; }
     state.doc = { id: value, cues };
-    // The document is the truth in full: the stand-in, the blocks/prefetch and
+    // The document is the truth in full: the fallback, the blocks/prefetch and
     // the fragments read for a stretch of the file step aside.
     stopStandby();
     setLiveNotice('');
@@ -1021,6 +1031,9 @@ export function createSubs(ctx) {
     blk.prefetch = null;
     if (blk.prefetchTimer) clearTimeout(blk.prefetchTimer);
     blk.prefetchTimer = null;
+    if (blk.refreshTimer) clearTimeout(blk.refreshTimer);
+    blk.refreshTimer = null;
+    blk.refreshDelay = 0;
     blk.blocks = [];
     blk.rows = null;
     blk.failed = false;
@@ -1191,6 +1204,14 @@ export function createSubs(ctx) {
     job.tries++;
     if (job.tries > BLOCK_RETRY_TRIES) {
       releaseJobRef(job);
+      // A background prefetch failing while a resolved block still covers the
+      // playhead is a gap ahead, not a translation outage: never flip the
+      // global unavailable state or read the original here. Only the primary
+      // job (or a prefetch with coverage absent) may exhaust the budget.
+      if (job.kind === 'prefetch' && blockAt(Number(video.currentTime) || 0)) {
+        schedulePrefetchRetry();
+        return;
+      }
       failTranslatedBlocks();
       return;
     }
@@ -1216,6 +1237,8 @@ export function createSubs(ctx) {
     blk.prefetch = null;
     if (blk.prefetchTimer) clearTimeout(blk.prefetchTimer);
     blk.prefetchTimer = null;
+    if (blk.refreshTimer) clearTimeout(blk.refreshTimer);
+    blk.refreshTimer = null;
     blk.failed = true;
     setLiveNotice('');
     setNotice(NOTICE_UNAVAILABLE);
@@ -1237,6 +1260,57 @@ export function createSubs(ctx) {
     readFallback(gen, id);
   }
 
+  function schedulePrefetchRetry() {
+    const blk = state.blk;
+    if (blk.prefetchTimer) return;
+    const epoch = blk.epoch;
+    blk.prefetchTimer = setTimeout(() => {
+      blk.prefetchTimer = null;
+      if (epoch !== state.blk.epoch) return;
+      if (!isTranslatedId(state.choice) || translatedDocConfirmed() || blk.failed) return;
+      ensureTranslatedBlock();
+    }, BLOCK_RETRY_MAX_MS);
+    if (blk.prefetchTimer && typeof blk.prefetchTimer.unref === 'function') blk.prefetchTimer.unref();
+  }
+
+  /* The known playlist can still be growing (the engine appends fragments as
+     it translates): when there is no window ahead of the current block, refresh
+     the playlist on a bounded backoff instead of giving up on prefetch. */
+  function schedulePlaylistRefresh() {
+    const blk = state.blk;
+    if (blk.refreshTimer) return;
+    const delay = blk.refreshDelay || BLOCK_REFRESH_MS;
+    blk.refreshDelay = Math.min(BLOCK_REFRESH_MAX_MS, Math.round(delay * 1.6));
+    const epoch = blk.epoch;
+    blk.refreshTimer = setTimeout(() => {
+      blk.refreshTimer = null;
+      if (epoch !== state.blk.epoch) return;
+      if (!isTranslatedId(state.choice) || translatedDocConfirmed() || blk.failed) return;
+      const covering = blockAt(Number(video.currentTime) || 0);
+      if (!covering) return;
+      api.text(segmentPlaylistPath('translated')).then((body) => {
+        if (epoch !== state.blk.epoch) return;
+        if (!isTranslatedId(state.choice) || translatedDocConfirmed() || blk.failed) return;
+        const rows = parseSubtitlePlaylist(body);
+        const prev = blk.rows || [];
+        const signature = (list) => list.map((r) => r.uri + ':' + r.start + ':' + r.duration).join('|');
+        const grown = !rows.length ? false : (signature(rows) !== signature(prev));
+        if (rows.length) {
+          blk.rows = rows;
+          if (grown) blk.refreshDelay = 0;
+        }
+        const fresh = blockAt(Number(video.currentTime) || 0);
+        if (fresh) ensureBlockPrefetch(fresh);
+      }).catch((err) => {
+        if (epoch !== state.blk.epoch) return;
+        if (err && (err.name === 'AbortError' || err.aborted)) return;
+        if (blk.failed || translatedDocConfirmed() || !isTranslatedId(state.choice)) return;
+        if (blockAt(Number(video.currentTime) || 0)) schedulePlaylistRefresh();
+      });
+    }, delay);
+    if (blk.refreshTimer && typeof blk.refreshTimer.unref === 'function') blk.refreshTimer.unref();
+  }
+
   function ensureBlockPrefetch(block) {
     const blk = state.blk;
     const target = block.until;
@@ -1247,10 +1321,17 @@ export function createSubs(ctx) {
     if (blk.prefetchTimer) return;
     // With the known playlist, do not prefetch a window that is the same
     // block again (end of the rendition) or one already behind the playhead.
+    // When the playlist ends at/inside this block, refresh it on a backoff:
+    // the rendition grows while the engine translates, and the next block may
+    // only become visible on the next read.
     if (blk.rows) {
       const next = blockWindow(blk.rows, target);
-      if (!next || next.key === block.key || next.startIdx <= block.startIdx) return;
-      if (next.from < block.until - 0.01) return; // the playlist ends inside this block
+      const noAhead = !next || next.key === block.key ||
+        next.startIdx <= block.startIdx || next.from < block.until - 0.01;
+      if (noAhead) {
+        schedulePlaylistRefresh();
+        return;
+      }
     }
     const epoch = blk.epoch;
     blk.prefetchTimer = setTimeout(() => {
@@ -1281,6 +1362,7 @@ export function createSubs(ctx) {
     // block around the new position.
     if (blk.prefetch) { cancelBlockJob(blk.prefetch); blk.prefetch = null; }
     if (blk.prefetchTimer) { clearTimeout(blk.prefetchTimer); blk.prefetchTimer = null; }
+    if (blk.refreshTimer) { clearTimeout(blk.refreshTimer); blk.refreshTimer = null; }
     startBlockJob(at, 'primary');
   }
 
@@ -1564,7 +1646,7 @@ export function createSubs(ctx) {
     layer.style.bottom = bottom + 'px';
     layer.style.fontSize = captionFont();
     styleLayer(layer);
-    // The stand-in notice rides one caption line above the text, whatever the
+    // The live notice rides one caption line above the text, whatever the
     // settings did to the caption size or to its position on screen.
     if (state.note && state.note.parentNode === stage) {
       const fontPx = parseFloat(layer.style.fontSize) || 24;

@@ -17074,6 +17074,8 @@ var BLOCK_RETRY_MS = 250;
 var BLOCK_RETRY_MAX_MS = 2e3;
 var BLOCK_RETRY_TRIES = 5;
 var BLOCK_PREFETCH_DELAY_MS = 50;
+var BLOCK_REFRESH_MS = 200;
+var BLOCK_REFRESH_MAX_MS = 2e3;
 var BLOCK_TARGET_TOLERANCE = 8;
 var CAPTION_FONT = "clamp(17px, 2.4vh, 34px)";
 var CAPTION_FONT_BIG = "clamp(24px, 3.4vh, 52px)";
@@ -17127,8 +17129,9 @@ function createSubs(ctx) {
     layer: null,
     note: null,
     painted: null,
-    // The original document standing in while the chosen translated document is
-    // being written: `{ id, cues }`, with its own read/retry state.
+    // The original document, eligible only after the block retry budget is
+    // exhausted: `{ id, cues }`, with its own read/retry state. Normal loading
+    // paints the translated block or the loading state, never this original.
     fallback: null,
     fbTarget: "",
     fbPending: "",
@@ -17146,6 +17149,8 @@ function createSubs(ctx) {
       primary: null,
       prefetch: null,
       prefetchTimer: null,
+      refreshTimer: null,
+      refreshDelay: 0,
       failed: false
     },
     // Embedded rendition cues (a partial file whose whole document is not
@@ -17161,8 +17166,9 @@ function createSubs(ctx) {
     // When the chosen translated document started being waited for. The retry
     // budget is a deadline measured from here, not a number of tries.
     docWaitAt: 0,
-    // '' | NOTICE_TRANSLATING — what the caption layer is standing in for. The
-    // durable notice below always wins over it.
+    // '' | NOTICE_TRANSLATING — the line while the translated block is loading.
+    // It never describes the original as a stand-in; the durable notice below
+    // always wins over it.
     noticeLive: "",
     // 'off' | 'on': whether the pt-BR rendition is the one in use. There is no
     // host option any more; the file's own tracks (and the download) decide.
@@ -17800,6 +17806,9 @@ function createSubs(ctx) {
     blk.prefetch = null;
     if (blk.prefetchTimer) clearTimeout(blk.prefetchTimer);
     blk.prefetchTimer = null;
+    if (blk.refreshTimer) clearTimeout(blk.refreshTimer);
+    blk.refreshTimer = null;
+    blk.refreshDelay = 0;
     blk.blocks = [];
     blk.rows = null;
     blk.failed = false;
@@ -17965,6 +17974,10 @@ function createSubs(ctx) {
     job.tries++;
     if (job.tries > BLOCK_RETRY_TRIES) {
       releaseJobRef(job);
+      if (job.kind === "prefetch" && blockAt(Number(video.currentTime) || 0)) {
+        schedulePrefetchRetry();
+        return;
+      }
       failTranslatedBlocks();
       return;
     }
@@ -17987,6 +18000,8 @@ function createSubs(ctx) {
     blk.prefetch = null;
     if (blk.prefetchTimer) clearTimeout(blk.prefetchTimer);
     blk.prefetchTimer = null;
+    if (blk.refreshTimer) clearTimeout(blk.refreshTimer);
+    blk.refreshTimer = null;
     blk.failed = true;
     setLiveNotice("");
     setNotice(NOTICE_UNAVAILABLE);
@@ -18004,6 +18019,52 @@ function createSubs(ctx) {
     state.fbDelay = 0;
     readFallback(gen, id);
   }
+  function schedulePrefetchRetry() {
+    const blk = state.blk;
+    if (blk.prefetchTimer) return;
+    const epoch = blk.epoch;
+    blk.prefetchTimer = setTimeout(() => {
+      blk.prefetchTimer = null;
+      if (epoch !== state.blk.epoch) return;
+      if (!isTranslatedId(state.choice) || translatedDocConfirmed() || blk.failed) return;
+      ensureTranslatedBlock();
+    }, BLOCK_RETRY_MAX_MS);
+    if (blk.prefetchTimer && typeof blk.prefetchTimer.unref === "function") blk.prefetchTimer.unref();
+  }
+  function schedulePlaylistRefresh() {
+    const blk = state.blk;
+    if (blk.refreshTimer) return;
+    const delay = blk.refreshDelay || BLOCK_REFRESH_MS;
+    blk.refreshDelay = Math.min(BLOCK_REFRESH_MAX_MS, Math.round(delay * 1.6));
+    const epoch = blk.epoch;
+    blk.refreshTimer = setTimeout(() => {
+      blk.refreshTimer = null;
+      if (epoch !== state.blk.epoch) return;
+      if (!isTranslatedId(state.choice) || translatedDocConfirmed() || blk.failed) return;
+      const covering = blockAt(Number(video.currentTime) || 0);
+      if (!covering) return;
+      api.text(segmentPlaylistPath("translated")).then((body) => {
+        if (epoch !== state.blk.epoch) return;
+        if (!isTranslatedId(state.choice) || translatedDocConfirmed() || blk.failed) return;
+        const rows = parseSubtitlePlaylist(body);
+        const prev = blk.rows || [];
+        const signature = (list) => list.map((r) => r.uri + ":" + r.start + ":" + r.duration).join("|");
+        const grown = !rows.length ? false : signature(rows) !== signature(prev);
+        if (rows.length) {
+          blk.rows = rows;
+          if (grown) blk.refreshDelay = 0;
+        }
+        const fresh = blockAt(Number(video.currentTime) || 0);
+        if (fresh) ensureBlockPrefetch(fresh);
+      }).catch((err) => {
+        if (epoch !== state.blk.epoch) return;
+        if (err && (err.name === "AbortError" || err.aborted)) return;
+        if (blk.failed || translatedDocConfirmed() || !isTranslatedId(state.choice)) return;
+        if (blockAt(Number(video.currentTime) || 0)) schedulePlaylistRefresh();
+      });
+    }, delay);
+    if (blk.refreshTimer && typeof blk.refreshTimer.unref === "function") blk.refreshTimer.unref();
+  }
   function ensureBlockPrefetch(block) {
     const blk = state.blk;
     const target2 = block.until;
@@ -18014,8 +18075,11 @@ function createSubs(ctx) {
     if (blk.prefetchTimer) return;
     if (blk.rows) {
       const next = blockWindow(blk.rows, target2);
-      if (!next || next.key === block.key || next.startIdx <= block.startIdx) return;
-      if (next.from < block.until - 0.01) return;
+      const noAhead = !next || next.key === block.key || next.startIdx <= block.startIdx || next.from < block.until - 0.01;
+      if (noAhead) {
+        schedulePlaylistRefresh();
+        return;
+      }
     }
     const epoch = blk.epoch;
     blk.prefetchTimer = setTimeout(() => {
@@ -18047,6 +18111,10 @@ function createSubs(ctx) {
     if (blk.prefetchTimer) {
       clearTimeout(blk.prefetchTimer);
       blk.prefetchTimer = null;
+    }
+    if (blk.refreshTimer) {
+      clearTimeout(blk.refreshTimer);
+      blk.refreshTimer = null;
     }
     startBlockJob(at, "primary");
   }
