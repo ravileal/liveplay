@@ -168,6 +168,7 @@ startup (a failure only logs a warning). `remove` also deletes local data by def
 Standard library only apart from `translate.py` (CTranslate2 + sentencepiece, optional). `ffmpeg` binary
 available in the image. Exact public interface:
 ```python
+HLS_SEGMENT_SECONDS = 4.0           # canonical segment length (-hls_time, seek demand)
 class StreamEngine:
     def __init__(self, rpc: Transmission, download_dir: str, hls_dir: str, self_url: str): ...
     def file_path(self, hash_str: str, file_index: int) -> str        # absolute on-disk path
@@ -179,12 +180,21 @@ class StreamEngine:
     def stop_hls(self, hash_str: str, file_index: int) -> None
     def stop_session(self, hash_str: str, file_index: int) -> bool   # kills the session's ffmpeg (remuxer + segmenter), keeps its output; idempotent
     def purge_torrent_index(self, hash_str: str, file_index: int) -> bool  # stops + purges one index's session and caches; torrent and payload untouched; idempotent
+    def hls_seek_demand(self, hash_str: str, file_index: int, seconds) -> bool  # viewer seek target → segment demand; True if a live session was updated, False otherwise
 ```
 Rules:
 - Piece availability from `torrent-get` `pieces` (base64). piece = `(file.offset + offset) // pieceSize`; byte `b` of
   piece `p` is done iff bit `p` set. Poll every 250 ms, back off to 1 s after 10 s, raise `TimeoutError` at `timeout`.
 - `read_available` returns whatever is on disk up to the first not-yet-downloaded piece boundary (never blocks).
 - `stream_chunks` yields 256 KiB chunks, blocking per chunk via `wait_for_bytes`; stops at file end (`length` from metadata).
+- `hls_seek_demand` records the viewer's seek target as segment demand for the throttle: `seconds` must be a
+  finite number `>= 0` (`bool` is rejected); any invalid value (`TypeError`, `ValueError`, `NaN`, `inf`,
+  negative) raises `ValueError`. It derives `target = int(seconds // HLS_SEGMENT_SECONDS)`; with `_lock`
+  held, if a live session exists in `self._hls` for `(hash, index)` it refreshes `last_access`, sets
+  `requested_segment = target` (the **exact** target, not `max`: a seek back cancels early production),
+  calls the single throttle owner `_update_throttle_locked(key, entry)` and returns `True`. With no live
+  session it returns `False` without creating a session or signalling. It does not change the playlist, the
+  ffmpeg argv, the subtitle segmenter, `_update_throttle_locked` or `hls_path`.
 - HLS: one ffmpeg per (hash, index):
   `ffmpeg -hide_banner -loglevel warning -nostdin -i {self_url}/stream/{hash}/{index}
   -map 0:v:0 -map 0:a:0? <video> -c:a aac -ac 2 -b:a 160k -f hls -hls_time 4 -hls_playlist_type event
@@ -228,6 +238,8 @@ Rules:
 | GET | `/api/torrents/{hash}/pieces` | `{"pieceCount","pieceSize","bitfield"}` (base64) for the buffer map |
 | GET | `/api/session` | `{"ok":true,"sub_translate":"auto","translator_mode":"http","translator_available":true,"version":"..."}` — what another service checks before embedding the player; `translator_available` is the cheap answer (no model load) to "can this container translate now" |
 | GET | `/api/torrents/{hash}/{index}/subtitle-info` | `{"tracks":[{"index":3,"lang":"eng","title":"","text":true,"default":true}],"ptbr":false,"default":0,"default_index":3,"default_lang":"eng","translate":true,"source":"embedded"\|"none"}` — the segmenter's own probe; `index` is the **stream** index (not the list position), `default` is the engine's pick per track, `default`/`default_index`/`default_lang` the same pick as ordinal/stream index/lang; no text track → `"tracks":[],"ptbr":false,"default":null,"default_index":null,"default_lang":"","translate":false,"source":"none"`. Payload pinado em `contracts/player/subtitle-info.v1.json` |
+| POST | `/api/torrents/{hash}/{index}/hls/seek` | body `{"seconds": <number >= 0>}` → records the viewer's seek target as segment demand for that live session via `ENGINE.hls_seek_demand(hash, index, seconds)`; `200 {"ok":true}` (also a no-op when there is no live session — idempotent), `400 {"error":"invalid json"}` / `{"error":"invalid seconds"}` for an invalid body (engine not called), token-gated like the other `/api/*` routes (`401 {"error":"unauthorized"}` without a valid token when `PLAYER_TOKEN` is set) |
+| POST | `/api/local/hls/seek?ref=…` | same body/answer for a **library file**: `ref` validated like `POST /api/local/translate` and `DELETE /api/local/hls` (`400 {"error":"ref required"}`, `400 {"error":"invalid ref"}`, `403 {"error":"outside_library"}`, `404 {"error":"not_found"}`), resolves the key with `_local_source(ref)` and calls `ENGINE.hls_seek_demand(key, 0, seconds)`; same `400`/`401` behaviour |
 | POST | `/api/torrents/{hash}/{index}/translate` | switches live pt-BR translation on for that pair, idempotent → `{"enabled":true,"playlist":"index_vtt_pt.m3u8"}`; a file that already carries a pt-BR track is a no-op (`enabled:true` with the source playlist — nothing is translated over it); 404 unknown torrent/file, 409 `{"error":"no_text_track"}` (or `translator_unavailable`, `local_translator_unavailable`), 503 while the probe has not succeeded |
 | GET | `/stream/{hash}/{index}` | raw bytes; honours `Range` (`bytes=a-b`, `bytes=a-`) → 206 + `Content-Range`, else 200; `Content-Length` = full file length; blocks until bytes exist |
 | GET | `/hls/{hash}/{index}/index.m3u8` | playlist (`application/vnd.apple.mpegurl`, `Cache-Control: no-store`), starts ffmpeg; while the first piece is missing it answers **503** + `Retry-After: 2` with `{"error":"waiting_for_data","percentDone":<float 0..1>,"peers":<int>}` (`application/json`) |
@@ -377,6 +389,23 @@ Regras que os testes de `test/player-chrome.test.mjs` pinam:
 - relatório `onReport({position, duration})` e a fração salva para retomada só saem quando o total é
   **final**: a soma provisória faria metade de um download parecer "episódio assistido" (>= 93 %) e
   apagaria a posição salva.
+
+### Demanda de produção em seek além do produzido (`engine.js`)
+
+Com o throttle pausando o ffmpeg, um seek além do prefixo produzido clampa no fim do range *seekable* e o
+hls.js não pede segmento novo; o player então avisa o servidor qual produção ele quer:
+
+- `seekTo` continua mandando o alvo absoluto para o `seekguard` como antes; quando o alvo (`next`) está além
+  da fronteira produzida (`producedFrontier()`, fim do último range *seekable*, com folga de 0,25 s) — ou
+  quando ainda não há fronteira (`0`) — o engine envia a demanda por `api.post(...)` (token/baseUrl já
+  aplicados), no caminho da sessão: local `/api/local/hls/seek?ref=<ref>`, torrent
+  `/api/torrents/<hash>/<index>/hls/seek`, body `{"seconds": next}`. Falha é ignorada (best effort, nunca
+  derruba o player).
+- Enquanto o `seekguard` responder `wait`, a demanda é reenviada no máximo uma vez a cada 2 s
+  (`SEEK_DEMAND_MS = 2000`), para cobrir sessão ainda não registrada, restart ou request perdido; quando a
+  produção cobre o alvo o reenvio para.
+- `seekBy`, clique/arraste na barra, capítulos e pill de abertura passam todos por `seekTo` e ganham a
+  demanda sem caminho paralelo; `cancelSeek()` e `destroy()` param o reenvio (zera `seekDemandAt`).
 
 ## Subtitles
 
