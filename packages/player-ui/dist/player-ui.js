@@ -16184,6 +16184,8 @@ var RING_MIN_S = 0.5;
 var SLOW_SEEK_MS = 250;
 var MARKERS_TRIES = 4;
 var MARKERS_RETRY_MS = 1500;
+var SEEK_DEMAND_MS = 2e3;
+var SEEK_DEMAND_SLACK_S = 0.25;
 function targetKey(target) {
   if (!target) return "";
   return target.kind === "local" ? "local:" + String(target.ref) : String(target.hash);
@@ -16242,6 +16244,7 @@ function createEngine(ctx) {
     seekPending: false,
     seekSlow: false,
     seekTimer: null,
+    seekDemandAt: 0,
     /* The element said it has nothing to paint: `waiting`/`stalled` set it,
        `playing`/`canplay`/`seeked` clear it. readyState alone is not enough
        (a starved HLS stream often sits at 2, HAVE_CURRENT_DATA). */
@@ -16282,6 +16285,26 @@ function createEngine(ctx) {
   function stopSession() {
     try {
       const answer = api.request(sessionStopPath(), { method: "DELETE", keepalive: true });
+      if (answer && typeof answer.catch === "function") answer.catch(() => {
+      });
+    } catch (e) {
+    }
+  }
+  function seekDemandPath() {
+    return isLocal ? "/api/local/hls/seek?ref=" + enc(target.ref) : "/api/torrents/" + enc(target.hash) + "/" + target.index + "/hls/seek";
+  }
+  function seekNeedsDemand(seconds) {
+    const next = Number(seconds);
+    if (!Number.isFinite(next) || next <= 0) return false;
+    const frontier = producedFrontier();
+    return !(frontier > 0) || next > frontier + SEEK_DEMAND_SLACK_S;
+  }
+  function sendSeekDemand(seconds) {
+    const next = Number(seconds);
+    if (!Number.isFinite(next) || next < 0) return;
+    state.seekDemandAt = Date.now();
+    try {
+      const answer = api.post(seekDemandPath(), { seconds: next });
       if (answer && typeof answer.catch === "function") answer.catch(() => {
       });
     } catch (e) {
@@ -16422,7 +16445,8 @@ function createEngine(ctx) {
     return status2 !== 0;
   }
   function tickSeekGuard() {
-    const verdict = guard.tick(Number(video.currentTime) || 0, producedFrontier(), Date.now(), { alive: sourceAlive() });
+    const now = Date.now();
+    const verdict = guard.tick(Number(video.currentTime) || 0, producedFrontier(), now, { alive: sourceAlive() });
     if (verdict === "retry") {
       state.seekPending = true;
       const target2 = guard.target();
@@ -16436,6 +16460,10 @@ function createEngine(ctx) {
     }
     if (verdict === "wait") {
       state.seekPending = true;
+      const goal = guard.target();
+      if (goal !== null && seekNeedsDemand(goal) && (!state.seekDemandAt || now - state.seekDemandAt >= SEEK_DEMAND_MS)) {
+        sendSeekDemand(goal);
+      }
       refreshLoading();
       ctx.ui.paintProgress();
       return;
@@ -16564,6 +16592,7 @@ function createEngine(ctx) {
       video.currentTime = next;
     } catch (e) {
     }
+    if (seekNeedsDemand(next)) sendSeekDemand(next);
     resetWaitingClock();
     refreshLoading();
     ctx.ui.paintProgress();
@@ -16576,6 +16605,7 @@ function createEngine(ctx) {
     guard.cancel();
     state.seekPending = false;
     state.seekHold = false;
+    state.seekDemandAt = 0;
     refreshLoading();
     ctx.ui.paintProgress();
   }
@@ -16824,6 +16854,7 @@ function createEngine(ctx) {
     guard.cancel();
     state.seekPending = false;
     state.seekHold = false;
+    state.seekDemandAt = 0;
     savePosition();
     reportSnapshot();
     stopSession();

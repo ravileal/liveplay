@@ -29,6 +29,10 @@ const SLOW_SEEK_MS = 250;
 // (the route answers 404 until ffprobe finishes): ask again a few times.
 const MARKERS_TRIES = 4;
 const MARKERS_RETRY_MS = 1500;
+/* While the guard waits for production, the demand to produce further ahead is
+   repeated at most once per window (lost request, session not registered yet). */
+const SEEK_DEMAND_MS = 2000;
+const SEEK_DEMAND_SLACK_S = 0.25;
 
 export function targetKey(target) {
   if (!target) return '';
@@ -86,6 +90,7 @@ export function createEngine(ctx) {
     seekPending: false,
     seekSlow: false,
     seekTimer: null,
+    seekDemandAt: 0,
     /* The element said it has nothing to paint: `waiting`/`stalled` set it,
        `playing`/`canplay`/`seeked` clear it. readyState alone is not enough
        (a starved HLS stream often sits at 2, HAVE_CURRENT_DATA). */
@@ -146,6 +151,32 @@ export function createEngine(ctx) {
       const answer = api.request(sessionStopPath(), { method: 'DELETE', keepalive: true });
       if (answer && typeof answer.catch === 'function') answer.catch(() => {});
     } catch (e) { /* a stop that never lands is the idle timeout's problem */ }
+  }
+
+  /* Ask the server to produce past what the playlist has announced: with the
+     throttle paused, a seek clamped to the frontier alone never requests a
+     segment, so production would stay frozen forever. */
+  function seekDemandPath() {
+    return isLocal
+      ? '/api/local/hls/seek?ref=' + enc(target.ref)
+      : '/api/torrents/' + enc(target.hash) + '/' + target.index + '/hls/seek';
+  }
+
+  function seekNeedsDemand(seconds) {
+    const next = Number(seconds);
+    if (!Number.isFinite(next) || next <= 0) return false;
+    const frontier = producedFrontier();
+    return !(frontier > 0) || next > frontier + SEEK_DEMAND_SLACK_S;
+  }
+
+  function sendSeekDemand(seconds) {
+    const next = Number(seconds);
+    if (!Number.isFinite(next) || next < 0) return;
+    state.seekDemandAt = Date.now();
+    try {
+      const answer = api.post(seekDemandPath(), { seconds: next });
+      if (answer && typeof answer.catch === 'function') answer.catch(() => {});
+    } catch (e) { /* best effort: a lost demand must never break playback */ }
   }
 
   const thumbs = {
@@ -331,7 +362,8 @@ export function createEngine(ctx) {
   }
 
   function tickSeekGuard() {
-    const verdict = guard.tick(Number(video.currentTime) || 0, producedFrontier(), Date.now(), { alive: sourceAlive() });
+    const now = Date.now();
+    const verdict = guard.tick(Number(video.currentTime) || 0, producedFrontier(), now, { alive: sourceAlive() });
     if (verdict === 'retry') {
       state.seekPending = true;
       const target = guard.target();
@@ -348,6 +380,11 @@ export function createEngine(ctx) {
       // frontier and reset the buffer, so the element is left alone and only
       // the ring says a seek is still in flight.
       state.seekPending = true;
+      const goal = guard.target();
+      if (goal !== null && seekNeedsDemand(goal) &&
+          (!state.seekDemandAt || now - state.seekDemandAt >= SEEK_DEMAND_MS)) {
+        sendSeekDemand(goal);
+      }
       refreshLoading();
       ctx.ui.paintProgress();
       return;
@@ -518,6 +555,7 @@ export function createEngine(ctx) {
     guard.arm(next, Date.now(), Number(video.currentTime) || 0, { hold });
     state.seekHold = hold;
     try { video.currentTime = next; } catch (e) { /* seek before metadata */ }
+    if (seekNeedsDemand(next)) sendSeekDemand(next);
     resetWaitingClock();
     /* A seek the user asked for re-evaluates the ring on the spot: if the
        element is already starved, the wait starts here and not on the next
@@ -539,6 +577,7 @@ export function createEngine(ctx) {
     guard.cancel();
     state.seekPending = false;
     state.seekHold = false;
+    state.seekDemandAt = 0;
     refreshLoading();
     ctx.ui.paintProgress();
   }
@@ -811,6 +850,7 @@ export function createEngine(ctx) {
     guard.cancel();
     state.seekPending = false;
     state.seekHold = false;
+    state.seekDemandAt = 0;
     savePosition();
     reportSnapshot();
     stopSession();
