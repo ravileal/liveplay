@@ -84,6 +84,6 @@ Spec: `spec/45-live-subs-block.md`. Branch base `fix/live-subs-translation`; fre
 
 - [in progress] LS1 (backend): distinguir não traduzível (pt-BR na fonte / tradução igual à origem → 200 passthrough cacheado) de falha transitória (503 sem cache), e dar prioridade aos fragmentos `.pt.vtt` sobre o passe do documento inteiro; testes RED/GREEN B1–B6 em `test/test_hls_subs.py` e `test/test_translate_http.py`.
 - [pending] LS2 (frontend): bloco inicial traduzido antes de exibir, loading em vez do original, prefetch do restante durante a exibição, seek/transições e passthrough 200 sem retry; testes RED/GREEN S0–S8 em `test/player-ui.test.mjs`, `dist/` reconstruído, skill `web-design-guidelines` aplicada.
-- [pending] LS3: atualizar `CONTRACT.md`/`README.md` para o novo contrato de `.pt.vtt` e do player; gate do gestor `bash scripts/gate.sh` com `GATE: PASS`.
+- [in progress] LS3: atualizar `CONTRACT.md`/`README.md` para o novo contrato de `.pt.vtt` e do player (docs atualizadas no branch de integração; aguardando backend/frontend para gate do gestor `bash scripts/gate.sh` com `GATE: PASS`).
 - [pending] LS4: reviewer separado read-only item a item (com prints dos estados de loading e legenda traduzida); corrigir achados; re-review; merge das frentes na `main` e push.
 
