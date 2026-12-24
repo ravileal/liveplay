@@ -580,6 +580,17 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.lp-root .pl-captions.is-loading {
+  animation: lp-pl-captions-loading 1400ms ease-in-out infinite;
+}
+@keyframes lp-pl-captions-loading {
+  0%, 100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
 .lp-root .pl-menu-note {
   margin: 4px 4px 2px;
   padding: 8px 8px 2px;
@@ -664,6 +675,7 @@
   .lp-root .pl-vol-pop,
   .lp-root .pl-toast,
   .lp-root .pl-vol-tip,
+  .lp-root .pl-captions.is-loading,
   .lp-root .pl-menu {
     transition: none !important;
     animation: none !important;

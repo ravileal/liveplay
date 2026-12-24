@@ -27,7 +27,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 // vendor/hls.min.cjs
 var require_hls_min = __commonJS({
   "vendor/hls.min.cjs"(exports, module) {
-    !function e(t) {
+    !(function e(t) {
       var r, i;
       r = this, i = function() {
         "use strict";
@@ -56,13 +56,13 @@ var require_hls_min = __commonJS({
         function s(e2, t2) {
           var i3 = "undefined" != typeof Symbol && e2[Symbol.iterator] || e2["@@iterator"];
           if (i3) return (i3 = i3.call(e2)).next.bind(i3);
-          if (Array.isArray(e2) || (i3 = function(e3, t3) {
+          if (Array.isArray(e2) || (i3 = (function(e3, t3) {
             if (e3) {
               if ("string" == typeof e3) return r2(e3, t3);
               var i4 = {}.toString.call(e3).slice(8, -1);
               return "Object" === i4 && e3.constructor && (i4 = e3.constructor.name), "Map" === i4 || "Set" === i4 ? Array.from(e3) : "Arguments" === i4 || /^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(i4) ? r2(e3, t3) : void 0;
             }
-          }(e2)) || t2) {
+          })(e2)) || t2) {
             i3 && (e2 = i3);
             var n2 = 0;
             return function() {
@@ -93,8 +93,8 @@ var require_hls_min = __commonJS({
         }
         function h() {
           try {
-            var e2 = !Boolean.prototype.valueOf.call(Reflect.construct(Boolean, [], function() {
-            }));
+            var e2 = !Boolean.prototype.valueOf.call(Reflect.construct(Boolean, [], (function() {
+            })));
           } catch (e3) {
           }
           return (h = function() {
@@ -105,20 +105,20 @@ var require_hls_min = __commonJS({
           var r3 = Object.keys(e2);
           if (Object.getOwnPropertySymbols) {
             var i3 = Object.getOwnPropertySymbols(e2);
-            t2 && (i3 = i3.filter(function(t3) {
+            t2 && (i3 = i3.filter((function(t3) {
               return Object.getOwnPropertyDescriptor(e2, t3).enumerable;
-            })), r3.push.apply(r3, i3);
+            }))), r3.push.apply(r3, i3);
           }
           return r3;
         }
         function c(e2) {
           for (var t2 = 1; t2 < arguments.length; t2++) {
             var r3 = null != arguments[t2] ? arguments[t2] : {};
-            t2 % 2 ? f(Object(r3), true).forEach(function(t3) {
+            t2 % 2 ? f(Object(r3), true).forEach((function(t3) {
               o(e2, t3, r3[t3]);
-            }) : Object.getOwnPropertyDescriptors ? Object.defineProperties(e2, Object.getOwnPropertyDescriptors(r3)) : f(Object(r3)).forEach(function(t3) {
+            })) : Object.getOwnPropertyDescriptors ? Object.defineProperties(e2, Object.getOwnPropertyDescriptors(r3)) : f(Object(r3)).forEach((function(t3) {
               Object.defineProperty(e2, t3, Object.getOwnPropertyDescriptor(r3, t3));
-            });
+            }));
           }
           return e2;
         }
@@ -135,7 +135,7 @@ var require_hls_min = __commonJS({
           var e2, t2, r3 = "function" == typeof Symbol ? Symbol : {}, i3 = r3.iterator || "@@iterator", n2 = r3.toStringTag || "@@toStringTag";
           function a2(r4, i4, n3, a3) {
             var l3 = i4 && i4.prototype instanceof o2 ? i4 : o2, u3 = Object.create(l3.prototype);
-            return m(u3, "_invoke", function(r5, i5, n4) {
+            return m(u3, "_invoke", (function(r5, i5, n4) {
               var a4, o3, l4, u4 = 0, d3 = n4 || [], h3 = false, f3 = { p: 0, n: 0, v: e2, a: c2, f: c2.bind(e2, 4), d: function(t3, r6) {
                 return a4 = t3, o3 = 0, l4 = e2, f3.n = r6, s2;
               } };
@@ -168,7 +168,7 @@ var require_hls_min = __commonJS({
                 }
                 return { value: t2, done: h3 };
               };
-            }(r4, n3, a3), true), u3;
+            })(r4, n3, a3), true), u3;
           }
           var s2 = {};
           function o2() {
@@ -178,17 +178,17 @@ var require_hls_min = __commonJS({
           function u2() {
           }
           t2 = Object.getPrototypeOf;
-          var d2 = [][i3] ? t2(t2([][i3]())) : (m(t2 = {}, i3, function() {
+          var d2 = [][i3] ? t2(t2([][i3]())) : (m(t2 = {}, i3, (function() {
             return this;
-          }), t2), h2 = u2.prototype = o2.prototype = Object.create(d2);
+          })), t2), h2 = u2.prototype = o2.prototype = Object.create(d2);
           function f2(e3) {
             return Object.setPrototypeOf ? Object.setPrototypeOf(e3, u2) : (e3.__proto__ = u2, m(e3, n2, "GeneratorFunction")), e3.prototype = Object.create(h2), e3;
           }
-          return l2.prototype = u2, m(h2, "constructor", u2), m(u2, "constructor", l2), l2.displayName = "GeneratorFunction", m(u2, n2, "GeneratorFunction"), m(h2), m(h2, n2, "Generator"), m(h2, i3, function() {
+          return l2.prototype = u2, m(h2, "constructor", u2), m(u2, "constructor", l2), l2.displayName = "GeneratorFunction", m(u2, n2, "GeneratorFunction"), m(h2), m(h2, n2, "Generator"), m(h2, i3, (function() {
             return this;
-          }), m(h2, "toString", function() {
+          })), m(h2, "toString", (function() {
             return "[object Generator]";
-          }), (v = function() {
+          })), (v = function() {
             return { w: a2, m: f2 };
           })();
         }
@@ -201,9 +201,9 @@ var require_hls_min = __commonJS({
           }
           m = function(e3, t3, r4, i4) {
             function a2(t4, r5) {
-              m(e3, t4, function(e4) {
+              m(e3, t4, (function(e4) {
                 return this._invoke(t4, r5, e4);
-              });
+              }));
             }
             t3 ? n2 ? n2(e3, t3, { value: r4, enumerable: !i4, configurable: !i4, writable: !i4 }) : e3[t3] = r4 : (a2("next", 0), a2("throw", 1), a2("return", 2));
           }, m(e2, t2, r3, i3);
@@ -214,7 +214,7 @@ var require_hls_min = __commonJS({
           }, p(e2, t2);
         }
         function y(e2) {
-          var t2 = function(e3, t3) {
+          var t2 = (function(e3, t3) {
             if ("object" != typeof e3 || !e3) return e3;
             var r3 = e3[Symbol.toPrimitive];
             if (void 0 !== r3) {
@@ -223,32 +223,32 @@ var require_hls_min = __commonJS({
               throw new TypeError("@@toPrimitive must return a primitive value.");
             }
             return ("string" === t3 ? String : Number)(e3);
-          }(e2, "string");
+          })(e2, "string");
           return "symbol" == typeof t2 ? t2 : t2 + "";
         }
         function E(e2) {
           var t2 = "function" == typeof Map ? /* @__PURE__ */ new Map() : void 0;
           return E = function(e3) {
-            if (null === e3 || !function(e4) {
+            if (null === e3 || !(function(e4) {
               try {
                 return -1 !== Function.toString.call(e4).indexOf("[native code]");
               } catch (t3) {
                 return "function" == typeof e4;
               }
-            }(e3)) return e3;
+            })(e3)) return e3;
             if ("function" != typeof e3) throw new TypeError("Super expression must either be null or a function");
             if (void 0 !== t2) {
               if (t2.has(e3)) return t2.get(e3);
               t2.set(e3, r3);
             }
             function r3() {
-              return function(e4, t3, r4) {
+              return (function(e4, t3, r4) {
                 if (h()) return Reflect.construct.apply(null, arguments);
                 var i3 = [null];
                 i3.push.apply(i3, t3);
                 var n2 = new (e4.bind.apply(e4, i3))();
                 return r4 && p(n2, r4.prototype), n2;
-              }(e3, arguments, u(this).constructor);
+              })(e3, arguments, u(this).constructor);
             }
             return r3.prototype = Object.create(e3.prototype, { constructor: { value: r3, enumerable: false, writable: true, configurable: true } }), p(r3, e3);
           }, E(e2);
@@ -275,17 +275,17 @@ var require_hls_min = __commonJS({
               return URL.revokeObjectURL(e2), t2.slice(t2.lastIndexOf("/") + 1);
             } catch (e3) {
               var r3 = (/* @__PURE__ */ new Date()).getTime();
-              return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function(e4) {
+              return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (function(e4) {
                 var t3 = (r3 + 16 * Math.random()) % 16 | 0;
                 return r3 = Math.floor(r3 / 16), ("x" == e4 ? t3 : 3 & t3 | 8).toString(16);
-              });
+              }));
             }
           }
         }
         function k(e2) {
           return e2 && e2.__esModule && Object.prototype.hasOwnProperty.call(e2, "default") ? e2.default : e2;
         }
-        var D, P, _ = { exports: {} }, C = (D || (D = 1, function(e2) {
+        var D, P, _ = { exports: {} }, C = (D || (D = 1, (function(e2) {
           var t2 = Object.prototype.hasOwnProperty, r3 = "~";
           function i3() {
           }
@@ -378,7 +378,7 @@ var require_hls_min = __commonJS({
             var t3;
             return e3 ? (t3 = r3 ? r3 + e3 : e3, this._events[t3] && s2(this, t3)) : (this._events = new i3(), this._eventsCount = 0), this;
           }, o2.prototype.off = o2.prototype.removeListener, o2.prototype.addListener = o2.prototype.on, o2.prefixed = r3, o2.EventEmitter = o2, e2.exports = o2;
-        }(_)), _.exports), w = k(C), O = { exports: {} }, M = (P || (P = 1, function(e2, t2) {
+        })(_)), _.exports), w = k(C), O = { exports: {} }, M = (P || (P = 1, (function(e2, t2) {
           var r3, i3, n2, a2, s2;
           r3 = /^(?=((?:[a-zA-Z0-9+\-.]+:)?))\1(?=((?:\/\/[^\/?#]*)?))\2(?=((?:(?:[^?#\/]*\/)*[^;?#\/]*)?))\3((?:;[^?#]*)?)(\?[^#]*)?(#[^]*)?$/, i3 = /^(?=([^\/?#]*))\1([^]*)$/, n2 = /(?:\/|^)\.(?=\/)/g, a2 = /(?:\/|^)\.\.\/(?!\.\.\/)[^\/]*(?=\/)/g, s2 = { buildAbsoluteURL: function(e3, t3, r4) {
             if (r4 = r4 || {}, e3 = e3.trim(), !(t3 = t3.trim())) {
@@ -412,23 +412,23 @@ var require_hls_min = __commonJS({
           }, buildURLFromParts: function(e3) {
             return e3.scheme + e3.netLoc + e3.path + e3.params + e3.query + e3.fragment;
           } }, e2.exports = s2;
-        }(O)), O.exports), x = Number.isFinite || function(e2) {
+        })(O)), O.exports), x = Number.isFinite || function(e2) {
           return "number" == typeof e2 && isFinite(e2);
         }, F = Number.isSafeInteger || function(e2) {
           return "number" == typeof e2 && Math.abs(e2) <= N;
-        }, N = Number.MAX_SAFE_INTEGER || 9007199254740991, U = function(e2) {
+        }, N = Number.MAX_SAFE_INTEGER || 9007199254740991, U = (function(e2) {
           return e2.NETWORK_ERROR = "networkError", e2.MEDIA_ERROR = "mediaError", e2.KEY_SYSTEM_ERROR = "keySystemError", e2.MUX_ERROR = "muxError", e2.OTHER_ERROR = "otherError", e2;
-        }({}), B = function(e2) {
+        })({}), B = (function(e2) {
           return e2.KEY_SYSTEM_NO_KEYS = "keySystemNoKeys", e2.KEY_SYSTEM_NO_ACCESS = "keySystemNoAccess", e2.KEY_SYSTEM_NO_SESSION = "keySystemNoSession", e2.KEY_SYSTEM_NO_CONFIGURED_LICENSE = "keySystemNoConfiguredLicense", e2.KEY_SYSTEM_LICENSE_REQUEST_FAILED = "keySystemLicenseRequestFailed", e2.KEY_SYSTEM_SERVER_CERTIFICATE_REQUEST_FAILED = "keySystemServerCertificateRequestFailed", e2.KEY_SYSTEM_SERVER_CERTIFICATE_UPDATE_FAILED = "keySystemServerCertificateUpdateFailed", e2.KEY_SYSTEM_SESSION_UPDATE_FAILED = "keySystemSessionUpdateFailed", e2.KEY_SYSTEM_STATUS_OUTPUT_RESTRICTED = "keySystemStatusOutputRestricted", e2.KEY_SYSTEM_STATUS_INTERNAL_ERROR = "keySystemStatusInternalError", e2.KEY_SYSTEM_DESTROY_MEDIA_KEYS_ERROR = "keySystemDestroyMediaKeysError", e2.KEY_SYSTEM_DESTROY_CLOSE_SESSION_ERROR = "keySystemDestroyCloseSessionError", e2.KEY_SYSTEM_DESTROY_REMOVE_SESSION_ERROR = "keySystemDestroyRemoveSessionError", e2.MANIFEST_LOAD_ERROR = "manifestLoadError", e2.MANIFEST_LOAD_TIMEOUT = "manifestLoadTimeOut", e2.MANIFEST_PARSING_ERROR = "manifestParsingError", e2.MANIFEST_INCOMPATIBLE_CODECS_ERROR = "manifestIncompatibleCodecsError", e2.LEVEL_EMPTY_ERROR = "levelEmptyError", e2.PLAYLIST_UNCHANGED_ERROR = "playlistUnchangedError", e2.LEVEL_LOAD_ERROR = "levelLoadError", e2.LEVEL_LOAD_TIMEOUT = "levelLoadTimeOut", e2.LEVEL_PARSING_ERROR = "levelParsingError", e2.LEVEL_SWITCH_ERROR = "levelSwitchError", e2.AUDIO_TRACK_LOAD_ERROR = "audioTrackLoadError", e2.AUDIO_TRACK_LOAD_TIMEOUT = "audioTrackLoadTimeOut", e2.SUBTITLE_LOAD_ERROR = "subtitleTrackLoadError", e2.SUBTITLE_TRACK_LOAD_TIMEOUT = "subtitleTrackLoadTimeOut", e2.FRAG_LOAD_ERROR = "fragLoadError", e2.FRAG_LOAD_TIMEOUT = "fragLoadTimeOut", e2.FRAG_DECRYPT_ERROR = "fragDecryptError", e2.FRAG_PARSING_ERROR = "fragParsingError", e2.FRAG_GAP = "fragGap", e2.REMUX_ALLOC_ERROR = "remuxAllocError", e2.KEY_LOAD_ERROR = "keyLoadError", e2.KEY_LOAD_TIMEOUT = "keyLoadTimeOut", e2.BUFFER_ADD_CODEC_ERROR = "bufferAddCodecError", e2.BUFFER_INCOMPATIBLE_CODECS_ERROR = "bufferIncompatibleCodecsError", e2.BUFFER_APPEND_ERROR = "bufferAppendError", e2.BUFFER_APPENDING_ERROR = "bufferAppendingError", e2.BUFFER_APPEND_NO_PROGRESS = "bufferAppendNoProgress", e2.BUFFER_STALLED_ERROR = "bufferStalledError", e2.BUFFER_FULL_ERROR = "bufferFullError", e2.BUFFER_SEEK_OVER_HOLE = "bufferSeekOverHole", e2.BUFFER_NUDGE_ON_STALL = "bufferNudgeOnStall", e2.ASSET_LIST_LOAD_ERROR = "assetListLoadError", e2.ASSET_LIST_LOAD_TIMEOUT = "assetListLoadTimeout", e2.ASSET_LIST_PARSING_ERROR = "assetListParsingError", e2.INTERSTITIAL_ASSET_ITEM_ERROR = "interstitialAssetItemError", e2.INTERNAL_EXCEPTION = "internalException", e2.INTERNAL_ABORTED = "aborted", e2.ATTACH_MEDIA_ERROR = "attachMediaError", e2.MEDIA_SOURCE_REQUIRES_RESET = "mediaSourceRequiresReset", e2.UNKNOWN = "unknown", e2;
-        }({}), G = function(e2) {
+        })({}), G = (function(e2) {
           return e2.MEDIA_ATTACHING = "hlsMediaAttaching", e2.MEDIA_ATTACHED = "hlsMediaAttached", e2.MEDIA_DETACHING = "hlsMediaDetaching", e2.MEDIA_DETACHED = "hlsMediaDetached", e2.MEDIA_ENDED = "hlsMediaEnded", e2.STALL_RESOLVED = "hlsStallResolved", e2.BUFFER_RESET = "hlsBufferReset", e2.BUFFER_CODECS = "hlsBufferCodecs", e2.BUFFER_CREATED = "hlsBufferCreated", e2.BUFFER_APPENDING = "hlsBufferAppending", e2.BUFFER_APPENDED = "hlsBufferAppended", e2.BUFFER_EOS = "hlsBufferEos", e2.BUFFERED_TO_END = "hlsBufferedToEnd", e2.BUFFER_FLUSHING = "hlsBufferFlushing", e2.BUFFER_FLUSHED = "hlsBufferFlushed", e2.MANIFEST_LOADING = "hlsManifestLoading", e2.MANIFEST_LOADED = "hlsManifestLoaded", e2.MANIFEST_PARSED = "hlsManifestParsed", e2.LEVEL_SWITCHING = "hlsLevelSwitching", e2.LEVEL_SWITCHED = "hlsLevelSwitched", e2.LEVEL_LOADING = "hlsLevelLoading", e2.LEVEL_LOADED = "hlsLevelLoaded", e2.LEVEL_UPDATED = "hlsLevelUpdated", e2.LEVEL_PTS_UPDATED = "hlsLevelPtsUpdated", e2.LEVELS_UPDATED = "hlsLevelsUpdated", e2.AUDIO_TRACKS_UPDATED = "hlsAudioTracksUpdated", e2.AUDIO_TRACK_SWITCHING = "hlsAudioTrackSwitching", e2.AUDIO_TRACK_SWITCHED = "hlsAudioTrackSwitched", e2.AUDIO_TRACK_LOADING = "hlsAudioTrackLoading", e2.AUDIO_TRACK_LOADED = "hlsAudioTrackLoaded", e2.AUDIO_TRACK_UPDATED = "hlsAudioTrackUpdated", e2.SUBTITLE_TRACKS_UPDATED = "hlsSubtitleTracksUpdated", e2.SUBTITLE_TRACKS_CLEARED = "hlsSubtitleTracksCleared", e2.SUBTITLE_TRACK_SWITCH = "hlsSubtitleTrackSwitch", e2.SUBTITLE_TRACK_LOADING = "hlsSubtitleTrackLoading", e2.SUBTITLE_TRACK_LOADED = "hlsSubtitleTrackLoaded", e2.SUBTITLE_TRACK_UPDATED = "hlsSubtitleTrackUpdated", e2.SUBTITLE_FRAG_PROCESSED = "hlsSubtitleFragProcessed", e2.CUES_PARSED = "hlsCuesParsed", e2.NON_NATIVE_TEXT_TRACKS_FOUND = "hlsNonNativeTextTracksFound", e2.INIT_PTS_FOUND = "hlsInitPtsFound", e2.FRAG_LOADING = "hlsFragLoading", e2.FRAG_LOAD_EMERGENCY_ABORTED = "hlsFragLoadEmergencyAborted", e2.FRAG_LOADED = "hlsFragLoaded", e2.FRAG_DECRYPTED = "hlsFragDecrypted", e2.FRAG_PARSING_INIT_SEGMENT = "hlsFragParsingInitSegment", e2.FRAG_PARSING_USERDATA = "hlsFragParsingUserdata", e2.FRAG_PARSING_METADATA = "hlsFragParsingMetadata", e2.FRAG_PARSED = "hlsFragParsed", e2.FRAG_BUFFERED = "hlsFragBuffered", e2.FRAG_CHANGED = "hlsFragChanged", e2.FPS_DROP = "hlsFpsDrop", e2.FPS_DROP_LEVEL_CAPPING = "hlsFpsDropLevelCapping", e2.MAX_AUTO_LEVEL_UPDATED = "hlsMaxAutoLevelUpdated", e2.ERROR = "hlsError", e2.DESTROYING = "hlsDestroying", e2.KEY_LOADING = "hlsKeyLoading", e2.KEY_LOADED = "hlsKeyLoaded", e2.LIVE_BACK_BUFFER_REACHED = "hlsLiveBackBufferReached", e2.BACK_BUFFER_REACHED = "hlsBackBufferReached", e2.STEERING_MANIFEST_LOADED = "hlsSteeringManifestLoaded", e2.ASSET_LIST_LOADING = "hlsAssetListLoading", e2.ASSET_LIST_LOADED = "hlsAssetListLoaded", e2.INTERSTITIALS_UPDATED = "hlsInterstitialsUpdated", e2.INTERSTITIALS_BUFFERED_TO_BOUNDARY = "hlsInterstitialsBufferedToBoundary", e2.INTERSTITIAL_ASSET_PLAYER_CREATED = "hlsInterstitialAssetPlayerCreated", e2.INTERSTITIAL_STARTED = "hlsInterstitialStarted", e2.INTERSTITIAL_ASSET_STARTED = "hlsInterstitialAssetStarted", e2.INTERSTITIAL_ASSET_ENDED = "hlsInterstitialAssetEnded", e2.INTERSTITIAL_ASSET_ERROR = "hlsInterstitialAssetError", e2.INTERSTITIAL_ENDED = "hlsInterstitialEnded", e2.INTERSTITIALS_PRIMARY_RESUMED = "hlsInterstitialsPrimaryResumed", e2.PLAYOUT_LIMIT_REACHED = "hlsPlayoutLimitReached", e2.EVENT_CUE_ENTER = "hlsEventCueEnter", e2;
-        }({}), K = function() {
+        })({}), K = function() {
           this.aborted = false, this.loaded = 0, this.retry = 0, this.total = 0, this.chunkCount = 0, this.bwEstimate = 0, this.loading = { start: 0, first: 0, end: 0 }, this.parsing = { start: 0, end: 0 }, this.buffering = { start: 0, first: 0, end: 0 };
-        }, V = function(e2) {
+        }, V = (function(e2) {
           return e2.MANIFEST = "manifest", e2.LEVEL = "level", e2.AUDIO_TRACK = "audioTrack", e2.SUBTITLE_TRACK = "subtitleTrack", e2.MEDIA_FRAGMENT = "media-fragment", e2.KEY = "key", e2.STEERING_MANIFEST = "steering-manifest", e2.SERVER_CERTIFICATE = "server-certificate", e2.INTERSTITIAL_ASSET_LIST = "interstitial-asset-list", e2;
-        }({}), H = function(e2) {
+        })({}), H = (function(e2) {
           return e2.MAIN = "main", e2.AUDIO = "audio", e2.SUBTITLE = "subtitle", e2;
-        }({}), Y = { AUDIO: "audio", VIDEO: "video", AUDIOVIDEO: "audiovideo" }, j = function() {
+        })({}), Y = { AUDIO: "audio", VIDEO: "video", AUDIOVIDEO: "audiovideo" }, j = (function() {
           function e2(e3) {
             var t3, r3, i3;
             this._byteRange = null, this._url = null, this._stats = null, this._streams = null, this.base = void 0, this.relurl = void 0, "string" == typeof e3 && (e3 = { url: e3 }), this.base = e3, (i3 = $(t3 = this, r3 = "stats")) && (i3.enumerable = true, Object.defineProperty(t3, r3, i3));
@@ -466,7 +466,7 @@ var require_hls_min = __commonJS({
           }, set: function(e3) {
             this._url = e3;
           } }]);
-        }();
+        })();
         function W(e2) {
           return "initSegment" !== e2.sn;
         }
@@ -476,7 +476,7 @@ var require_hls_min = __commonJS({
         function X(e2, t2) {
           return e2.sn === (null == t2 ? void 0 : t2.sn) && e2.level === t2.level && e2.cc === t2.cc;
         }
-        var z = function(e2) {
+        var z = (function(e2) {
           function t2(t3, r4) {
             var i3;
             return (i3 = e2.call(this, r4) || this)._decryptdata = null, i3._programDateTime = null, i3._ref = null, i3._bitrate = void 0, i3.rawProgramDateTime = null, i3.tagList = [], i3.duration = 0, i3.sn = 0, i3.levelkeys = void 0, i3.type = void 0, i3.loader = null, i3.keyLoader = null, i3.level = -1, i3.cc = 0, i3.startPTS = void 0, i3.endPTS = void 0, i3.startDTS = void 0, i3.endDTS = void 0, i3.start = 0, i3.playlistOffset = 0, i3.deltaPTS = void 0, i3.maxStartPTS = void 0, i3.minEndPTS = void 0, i3.data = void 0, i3.bitrateTest = false, i3.title = null, i3.initSegment = null, i3.endList = void 0, i3.gap = void 0, i3.urlId = 0, i3.type = t3, i3;
@@ -549,7 +549,7 @@ var require_hls_min = __commonJS({
           } }, { key: "ref", get: function() {
             return W(this) ? (this._ref || (this._ref = { base: this.base, start: this.start, duration: this.duration, sn: this.sn, programDateTime: this.programDateTime }), this._ref) : null;
           } }]);
-        }(j), Q = function(e2) {
+        })(j), Q = (function(e2) {
           function t2(t3, r3, i3, n2, a2) {
             var s2;
             (s2 = e2.call(this, i3) || this).fragOffset = 0, s2.duration = 0, s2.independent = false, s2.relurl = void 0, s2.fragment = void 0, s2.index = void 0, s2.gap = false, s2.duration = t3.decimalFloatingPoint("DURATION"), s2.gap = t3.bool("GAP"), s2.independent = t3.bool("INDEPENDENT"), s2.relurl = t3.enumeratedString("URI"), s2.fragment = r3, s2.index = n2;
@@ -564,7 +564,7 @@ var require_hls_min = __commonJS({
             var e3 = this.elementaryStreams;
             return !!(e3.audio || e3.video || e3.audiovideo || this.fragment.type === H.SUBTITLE && this.stats.loading.end > 0);
           } }]);
-        }(j);
+        })(j);
         function $(e2, t2) {
           var r3 = Object.getPrototypeOf(e2);
           if (r3) {
@@ -604,9 +604,9 @@ var require_hls_min = __commonJS({
         }
         function ne(e2, t2, r3, i3) {
           if (!e2) return false;
-          var n2 = null == i3 ? void 0 : i3.code, a2 = t2 < e2.maxNumRetry && (function(e3) {
+          var n2 = null == i3 ? void 0 : i3.code, a2 = t2 < e2.maxNumRetry && ((function(e3) {
             return ae(e3) || !!e3 && (e3 < 400 || e3 > 499);
-          }(n2) || !!r3);
+          })(n2) || !!r3);
           return e2.shouldRetry ? e2.shouldRetry(e2, t2, r3, i3, a2) : a2;
         }
         function ae(e2) {
@@ -615,7 +615,7 @@ var require_hls_min = __commonJS({
         function se(e2, t2) {
           return t2 > 0 && e2.loadError > 0 && 0 !== e2.loadErrorTime && self.performance.now() - e2.loadErrorTime > t2;
         }
-        var oe = function() {
+        var oe = (function() {
           function e2(e3, t3, r3) {
             void 0 === t3 && (t3 = 0), void 0 === r3 && (r3 = 0), this.halfLife = void 0, this.alpha_ = void 0, this.estimate_ = void 0, this.totalWeight_ = void 0, this.halfLife = e3, this.alpha_ = e3 ? Math.exp(Math.log(0.5) / e3) : 0, this.estimate_ = t3, this.totalWeight_ = r3;
           }
@@ -632,7 +632,7 @@ var require_hls_min = __commonJS({
             }
             return this.estimate_;
           }, e2;
-        }(), le = function() {
+        })(), le = (function() {
           function e2(e3, t3, r3, i3) {
             void 0 === i3 && (i3 = 100), this.defaultEstimate_ = void 0, this.minWeight_ = void 0, this.minDelayMs_ = void 0, this.slow_ = void 0, this.fast_ = void 0, this.defaultTTFB_ = void 0, this.ttfb_ = void 0, this.defaultEstimate_ = r3, this.minWeight_ = 1e-3, this.minDelayMs_ = 50, this.slow_ = new oe(e3), this.fast_ = new oe(t3), this.defaultTTFB_ = i3, this.ttfb_ = new oe(e3);
           }
@@ -658,7 +658,7 @@ var require_hls_min = __commonJS({
           }, a(e2, [{ key: "defaultEstimate", get: function() {
             return this.defaultEstimate_;
           } }]);
-        }(), ue = function(e2, t2) {
+        })(), ue = function(e2, t2) {
           this.trace = void 0, this.debug = void 0, this.log = void 0, this.warn = void 0, this.info = void 0, this.error = void 0;
           var r3 = "[" + e2 + "]:";
           this.trace = de, this.debug = t2.debug.bind(null, r3), this.log = t2.log.bind(null, r3), this.warn = t2.warn.bind(null, r3), this.info = t2.info.bind(null, r3), this.error = t2.error.bind(null, r3);
@@ -668,27 +668,27 @@ var require_hls_min = __commonJS({
           return l({}, he);
         }
         function ce(e2, t2, r3) {
-          return t2[e2] ? t2[e2].bind(t2) : function(e3, t3) {
+          return t2[e2] ? t2[e2].bind(t2) : (function(e3, t3) {
             var r4 = self.console[e3];
             return r4 ? r4.bind(self.console, (t3 ? "[" + t3 + "] " : "") + "[" + e3 + "] >") : de;
-          }(e2, r3);
+          })(e2, r3);
         }
         var ge = fe();
         function ve(e2, t2, r3) {
           var i3 = fe();
           if ("object" == typeof console && true === e2 || "object" == typeof e2) {
             var n2 = ["debug", "log", "info", "warn", "error"];
-            n2.forEach(function(t3) {
+            n2.forEach((function(t3) {
               i3[t3] = ce(t3, e2, r3);
-            });
+            }));
             try {
               i3.log('Debug logs enabled for "' + t2 + '" in hls.js version 1.7.4');
             } catch (e3) {
               return fe();
             }
-            n2.forEach(function(t3) {
+            n2.forEach((function(t3) {
               ge[t3] = ce(t3, e2);
-            });
+            }));
           } else l(ge, i3);
           return i3;
         }
@@ -698,9 +698,9 @@ var require_hls_min = __commonJS({
         }
         function ye(e2, t2) {
           var r3 = Object.keys(e2), i3 = Object.keys(t2), n2 = r3.length, a2 = i3.length;
-          return !n2 || !a2 || n2 === a2 && !r3.some(function(e3) {
+          return !n2 || !a2 || n2 === a2 && !r3.some((function(e3) {
             return -1 === i3.indexOf(e3);
-          });
+          }));
         }
         function Ee(e2, t2) {
           return t2 + 10 <= e2.length && 73 === e2[t2] && 68 === e2[t2 + 1] && 51 === e2[t2 + 2] && e2[t2 + 3] < 255 && e2[t2 + 4] < 255 && e2[t2 + 6] < 128 && e2[t2 + 7] < 128 && e2[t2 + 8] < 128 && e2[t2 + 9] < 128;
@@ -720,16 +720,16 @@ var require_hls_min = __commonJS({
           if (i3 > 0) return e2.subarray(r3, r3 + i3);
         }
         function Le(e2, t2, r3) {
-          return void 0 === t2 && (t2 = 0), void 0 === r3 && (r3 = 1 / 0), function(e3, t3, r4, i3) {
+          return void 0 === t2 && (t2 = 0), void 0 === r3 && (r3 = 1 / 0), (function(e3, t3, r4, i3) {
             var n2, a2 = T(n2 = e3) ? n2 : n2.buffer, s2 = 1;
             "BYTES_PER_ELEMENT" in i3 && (s2 = i3.BYTES_PER_ELEMENT);
             var o2, l2 = (o2 = e3) && T(o2.buffer) && void 0 !== o2.byteLength && void 0 !== o2.byteOffset ? e3.byteOffset : 0, u2 = (l2 + e3.byteLength) / s2, d2 = (l2 + t3) / s2, h2 = Math.floor(Math.max(0, Math.min(d2, u2)));
             return new i3(a2, h2, Math.floor(Math.min(h2 + Math.max(r4, 0), u2)) - h2);
-          }(e2, t2, r3, Uint8Array);
+          })(e2, t2, r3, Uint8Array);
         }
         function Re(e2, t2) {
           void 0 === t2 && (t2 = false);
-          var r3 = t2 ? e2.indexOf(0) : e2.length, i3 = function(e3, t3) {
+          var r3 = t2 ? e2.indexOf(0) : e2.length, i3 = (function(e3, t3) {
             var r4;
             void 0 === t3 && (t3 = {}), r4 = T(e3) ? new DataView(e3) : new DataView(e3.buffer, e3.byteOffset, e3.byteLength);
             var i4 = 0, n2 = t3.encoding;
@@ -764,7 +764,7 @@ var require_hls_min = __commonJS({
               d2 += String.fromCodePoint(o2);
             }
             return d2;
-          }(new DataView(e2.buffer, e2.byteOffset, r3), { encoding: L });
+          })(new DataView(e2.buffer, e2.byteOffset, r3), { encoding: L });
           return t2 ? i3 : i3.replace(/\0/g, "");
         }
         function be(e2) {
@@ -781,12 +781,12 @@ var require_hls_min = __commonJS({
           } else console.log("Ignore frame with unrecognized character encoding");
         }
         function ke(e2) {
-          return "PRIV" === e2.type ? function(e3) {
+          return "PRIV" === e2.type ? (function(e3) {
             if (!(e3.size < 2)) {
               var t2 = Re(e3.data, true), r3 = new Uint8Array(e3.data.subarray(t2.length + 1));
               return { key: e3.type, info: t2, data: r3.buffer };
             }
-          }(e2) : "W" === e2.type[0] ? function(e3) {
+          })(e2) : "W" === e2.type[0] ? (function(e3) {
             if ("WXXX" === e3.type) {
               if (e3.size < 2) return;
               var t2 = 1, r3 = Re(e3.data.subarray(t2), true);
@@ -796,7 +796,7 @@ var require_hls_min = __commonJS({
             }
             var n2 = Re(e3.data);
             return { key: e3.type, info: "", data: n2 };
-          }(e2) : "APIC" === e2.type ? be(e2) : function(e3) {
+          })(e2) : "APIC" === e2.type ? be(e2) : (function(e3) {
             if (!(e3.size < 2)) {
               if ("TXXX" === e3.type) {
                 var t2 = 1, r3 = e3.data, i3 = Re(r3.subarray(t2), true);
@@ -807,7 +807,7 @@ var require_hls_min = __commonJS({
               var a2 = Re(e3.data.subarray(1));
               return { key: e3.type, info: "", data: a2 };
             }
-          }(e2);
+          })(e2);
         }
         function De(e2) {
           var t2 = String.fromCharCode(e2[0], e2[1], e2[2], e2[3]), r3 = Te(e2, 4);
@@ -852,9 +852,9 @@ var require_hls_min = __commonJS({
           return Uint8Array.from(e2.replace(/^0x/, "").replace(/([\da-fA-F]{2}) ?/g, "0x$1 ").replace(/ +$/, "").split(" ")).buffer;
         }
         function Ne(e2) {
-          return Uint8Array.from(atob(e2), function(e3) {
+          return Uint8Array.from(atob(e2), (function(e3) {
             return e3.charCodeAt(0);
-          });
+          }));
         }
         function Ue(e2) {
           return String.fromCharCode.apply(null, e2);
@@ -890,21 +890,21 @@ var require_hls_min = __commonJS({
           return [e2.byteOffset - t2 - 8, e2.byteOffset - t2 + e2.byteLength];
         }
         function $e(e2, t2) {
-          t2.sort(function(e3, t3) {
+          t2.sort((function(e3, t3) {
             return e3[0] - t3[0];
-          });
-          for (var r3 = t2.reduce(function(e3, t3) {
+          }));
+          for (var r3 = t2.reduce((function(e3, t3) {
             var r4 = t3[0];
             return e3 + t3[1] - r4;
-          }, 0), i3 = new Uint8Array(e2.byteLength - r3), n2 = 0, a2 = 0, s2 = 0; s2 < t2.length; s2++) {
+          }), 0), i3 = new Uint8Array(e2.byteLength - r3), n2 = 0, a2 = 0, s2 = 0; s2 < t2.length; s2++) {
             var o2 = t2[s2], l2 = o2[0], u2 = o2[1];
             i3.set(e2.subarray(n2, l2), a2), a2 += l2 - n2, n2 = u2;
           }
           return i3.set(e2.subarray(n2), a2), { result: i3, dropped: r3, droppedBefore: function(e3) {
-            return t2.reduce(function(t3, r4) {
+            return t2.reduce((function(t3, r4) {
               var i4 = r4[0], n3 = r4[1];
               return n3 <= e3 ? t3 + n3 - i4 : t3;
-            }, 0);
+            }), 0);
           } };
         }
         function Je(e2, t2) {
@@ -953,16 +953,16 @@ var require_hls_min = __commonJS({
               }
             }
           }
-          return Je(e2, ["moov", "mvex", "trex"]).forEach(function(e3) {
+          return Je(e2, ["moov", "mvex", "trex"]).forEach((function(e3) {
             var r4 = Ye(e3, 4), i4 = t2[r4];
             i4 && (i4.default = { duration: Ye(e3, 12), sampleSize: Ye(e3, 16), flags: Ye(e3, 20) });
-          }), t2;
+          })), t2;
         }
         function rt(e2) {
           var t2, r3 = e2.subarray(8), i3 = r3.subarray(86), n2 = Ue(r3.subarray(4, 8)), a2 = n2, s2 = "enca" === n2 || "encv" === n2;
           if (s2) {
             var o2 = Je(r3, [n2])[0];
-            Je(o2.subarray("enca" === n2 ? 28 : 78), ["sinf"]).forEach(function(e3) {
+            Je(o2.subarray("enca" === n2 ? 28 : 78), ["sinf"]).forEach((function(e3) {
               var t3 = Je(e3, ["schm"])[0];
               if (t3) {
                 var r4 = Ue(t3.subarray(4, 8));
@@ -971,7 +971,7 @@ var require_hls_min = __commonJS({
                   i4 && (a2 = Ue(i4));
                 }
               }
-            });
+            }));
           }
           var l2 = a2;
           switch (a2) {
@@ -1004,10 +1004,10 @@ var require_hls_min = __commonJS({
               var p2 = Je(i3, ["hvcC"])[0];
               if (p2 && p2.length > 12) {
                 var y2 = p2[1], E2 = ["", "A", "B", "C"][y2 >> 6], T2 = 31 & y2, S2 = Ye(p2, 2), A2 = (32 & y2) >> 5 ? "H" : "L", I2 = p2[12], L2 = p2.subarray(6, 12);
-                a2 += "." + E2 + T2, a2 += "." + function(e3) {
+                a2 += "." + E2 + T2, a2 += "." + (function(e3) {
                   for (var t3 = 0, r4 = 0; r4 < 32; r4++) t3 |= (e3 >> r4 & 1) << 31 - r4;
                   return t3 >>> 0;
-                }(S2).toString(16).toUpperCase(), a2 += "." + A2 + I2;
+                })(S2).toString(16).toUpperCase(), a2 += "." + A2 + I2;
                 for (var R2 = "", b2 = L2.length; b2--; ) {
                   var k2 = L2[b2];
                   (k2 || R2) && (R2 = "." + k2.toString(16).toUpperCase() + R2);
@@ -1057,18 +1057,18 @@ var require_hls_min = __commonJS({
           return (e2 < 10 ? "0" : "") + e2;
         }
         function ot(e2, t2) {
-          Je(e2, ["moov", "trak"]).forEach(function(e3) {
+          Je(e2, ["moov", "trak"]).forEach((function(e3) {
             var r3 = Je(e3, ["mdia", "minf", "stbl", "stsd"])[0];
             if (r3) {
               var i3 = r3.subarray(8), n2 = Je(i3, ["enca"]), a2 = n2.length > 0;
-              a2 || (n2 = Je(i3, ["encv"])), n2.forEach(function(e4) {
-                Je(a2 ? e4.subarray(28) : e4.subarray(78), ["sinf"]).forEach(function(e5) {
+              a2 || (n2 = Je(i3, ["encv"])), n2.forEach((function(e4) {
+                Je(a2 ? e4.subarray(28) : e4.subarray(78), ["sinf"]).forEach((function(e5) {
                   var r4 = lt(e5);
                   r4 && t2(r4, a2);
-                });
-              });
+                }));
+              }));
             }
-          });
+          }));
         }
         function lt(e2) {
           var t2 = Je(e2, ["schm"])[0];
@@ -1084,7 +1084,7 @@ var require_hls_min = __commonJS({
           return "undefined" == typeof TextDecoder ? Re(e2) : (Be || (Be = new TextDecoder("utf-8"))).decode(e2).replace(/\0/g, "");
         }
         function dt(e2, t2, r3, i3, n2) {
-          for (var a2 = {}, s2 = false, o2 = function(e3) {
+          for (var a2 = {}, s2 = false, o2 = (function(e3) {
             for (var t3 = e3.byteLength, r4 = [], i4 = 0; i4 < t3; ) {
               var n3 = i4 + 8 <= t3, a3 = i4 + 4 <= t3 ? 16777216 * e3[i4] + (e3[i4 + 1] << 16 | e3[i4 + 2] << 8 | e3[i4 + 3]) : Ye(e3, i4), s3 = a3 > 1 ? i4 + a3 : t3;
               if (n3 && 109 === e3[i4 + 4] && 111 === e3[i4 + 5] && 111 === e3[i4 + 6] && 102 === e3[i4 + 7]) for (var o3 = Math.min(s3, t3), l3 = i4 + 8; l3 < o3; ) {
@@ -1105,7 +1105,7 @@ var require_hls_min = __commonJS({
               i4 = s3;
             }
             return r4;
-          }(e2), l2 = e2.byteLength, u2 = 0; u2 < o2.length; u2++) {
+          })(e2), l2 = e2.byteLength, u2 = 0; u2 < o2.length; u2++) {
             var d2 = o2[u2], h2 = d2.moofOffset, f2 = d2.tfdt, c2 = d2.tfhd, g2 = d2.truns, v2 = Ye(c2, 4), m2 = t2[v2];
             if (m2) {
               var p2 = a2[v2] || (a2[v2] = { start: NaN, duration: 0, sampleCount: 0, trun: [], timescale: m2.timescale, type: m2.type }), y2 = void 0;
@@ -1183,15 +1183,15 @@ var require_hls_min = __commonJS({
               var xe2 = et(Oe2[Me2]);
               if (null != xe2 && xe2.references) {
                 Ce2 = Math.min(Ce2, xe2.earliestPresentationTime / xe2.timescale);
-                var Fe2 = xe2.references.reduce(function(e3, t3) {
+                var Fe2 = xe2.references.reduce((function(e3, t3) {
                   return e3 + t3.info.duration || 0;
-                }, 0);
+                }), 0);
                 we2 = Math.max(we2, Fe2 + xe2.earliestPresentationTime / xe2.timescale);
               }
             }
-            we2 && x(we2) && Object.keys(a2).forEach(function(e3) {
+            we2 && x(we2) && Object.keys(a2).forEach((function(e3) {
               a2[e3].duration || (a2[e3].duration = we2 * a2[e3].timescale - a2[e3].start);
-            });
+            }));
           }
           return a2;
         }
@@ -1270,13 +1270,13 @@ var require_hls_min = __commonJS({
           var i3, n2;
           i3 = new Uint8Array(), n2 = new Uint8Array();
           var a2 = new Uint8Array(4);
-          return r3.byteLength > 0 && new DataView(a2.buffer).setUint32(0, r3.byteLength, false), function(e3) {
+          return r3.byteLength > 0 && new DataView(a2.buffer).setUint32(0, r3.byteLength, false), (function(e3) {
             for (var t3 = arguments.length, r4 = new Array(t3 > 1 ? t3 - 1 : 0), i4 = 1; i4 < t3; i4++) r4[i4 - 1] = arguments[i4];
             for (var n3 = r4.length, a3 = 8, s2 = n3; s2--; ) a3 += r4[s2].byteLength;
             var o2 = new Uint8Array(a3);
             for (o2[0] = a3 >> 24 & 255, o2[1] = a3 >> 16 & 255, o2[2] = a3 >> 8 & 255, o2[3] = 255 & a3, o2.set(e3, 4), s2 = 0, a3 = 8; s2 < n3; s2++) o2.set(r4[s2], a3), a3 += r4[s2].byteLength;
             return o2;
-          }([112, 115, 115, 104], new Uint8Array([0, 0, 0, 0]), e2, n2, i3, a2, r3);
+          })([112, 115, 115, 104], new Uint8Array([0, 0, 0, 0]), e2, n2, i3, a2, r3);
         }
         function pt(e2) {
           var t2 = [];
@@ -1303,7 +1303,7 @@ var require_hls_min = __commonJS({
           }
           if (!u2) return { offset: r3, size: t2 };
           var f2 = e2.getUint32(u2);
-          return t2 - 32 < f2 ? { offset: r3, size: t2 } : (a2 = new Uint8Array(s2, r3 + u2 + 4, f2), 0 === n2 && (l2 = function(e3) {
+          return t2 - 32 < f2 ? { offset: r3, size: t2 } : (a2 = new Uint8Array(s2, r3 + u2 + 4, f2), 0 === n2 && (l2 = (function(e3) {
             for (var t3 = [], r4 = 0; r4 < e3.length; ) {
               var i4 = e3[r4++], n3 = 7 & i4;
               if (0 !== n3) if (2 === n3) {
@@ -1317,7 +1317,7 @@ var require_hls_min = __commonJS({
               else for (; 128 & e3[r4++]; ) ;
             }
             return t3;
-          }(a2)), { version: n2, systemId: o2, kids: l2, data: a2, offset: r3, size: t2 });
+          })(a2)), { version: n2, systemId: o2, kids: l2, data: a2, offset: r3, size: t2 });
         }
         var Et, Tt, St, At = Lt("userAgent"), It = Lt("vendor");
         function Lt(e2) {
@@ -1343,9 +1343,9 @@ var require_hls_min = __commonJS({
           return !!r3 && !!r3[e2.slice(0, 4)];
         }
         function Pt(e2, t2, r3) {
-          return void 0 === r3 && (r3 = true), !e2.split(",").some(function(e3) {
+          return void 0 === r3 && (r3 = true), !e2.split(",").some((function(e3) {
             return !_t(e3, t2, r3);
-          });
+          }));
         }
         function _t(e2, t2, r3) {
           var i3;
@@ -1365,15 +1365,15 @@ var require_hls_min = __commonJS({
         }
         function Ot(e2) {
           var t2 = bt();
-          return e2.split(",").reduce(function(e3, r3) {
+          return e2.split(",").reduce((function(e3, r3) {
             var i3 = t2 && ft(r3) ? 9 : kt.video[r3];
             return i3 ? (2 * i3 + e3) / (e3 ? 3 : 2) : (kt.audio[r3] + e3) / (e3 ? 2 : 1);
-          }, 0);
+          }), 0);
         }
         var Mt = {}, xt = /flac|opus|mp4a\.40\.34/i;
         function Ft(e2, t2) {
-          return void 0 === t2 && (t2 = true), e2.replace(xt, function(e3) {
-            return function(e4, t3) {
+          return void 0 === t2 && (t2 = true), e2.replace(xt, (function(e3) {
+            return (function(e4, t3) {
               if (void 0 === t3 && (t3 = true), Mt[e4]) return Mt[e4];
               for (var r3 = { flac: ["flac", "fLaC", "FLAC"], opus: ["opus", "Opus"], "mp4a.40.34": ["mp3"] }[e4], i3 = 0; i3 < r3.length; i3++) {
                 var n2;
@@ -1381,8 +1381,8 @@ var require_hls_min = __commonJS({
                 if ("mp3" === r3[i3] && null != (n2 = pe(t3)) && n2.isTypeSupported("audio/mpeg")) return "";
               }
               return e4;
-            }(e3.toLowerCase(), t2);
-          });
+            })(e3.toLowerCase(), t2);
+          }));
         }
         function Nt(e2, t2) {
           if (e2 && (e2.length > 4 || -1 !== ["ac-3", "ec-3", "alac", "fLaC", "Opus"].indexOf(e2)) && (Ut(e2, "audio") || Ut(e2, "video"))) return e2;
@@ -1424,28 +1424,28 @@ var require_hls_min = __commonJS({
           void 0 === i3 && (i3 = {});
           var n2 = e2.videoCodec;
           if (!n2 && !e2.audioCodec || !r3) return Promise.resolve(Ht);
-          for (var a2 = [], s2 = function(e3) {
+          for (var a2 = [], s2 = (function(e3) {
             var t3, r4 = null == (t3 = e3.videoCodec) ? void 0 : t3.split(","), i4 = qt(e3), n3 = e3.width || 640, a3 = e3.height || 480, s3 = e3.frameRate || 30, o3 = e3.videoRange.toLowerCase();
-            return r4 ? r4.map(function(e4) {
+            return r4 ? r4.map((function(e4) {
               var t4 = { contentType: Ct(Bt(e4), "video"), width: n3, height: a3, bitrate: i4, framerate: s3 };
               return "sdr" !== o3 && (t4.transferFunction = o3), t4;
-            }) : [];
-          }(e2), o2 = s2.length, l2 = function(e3, t3, r4) {
+            })) : [];
+          })(e2), o2 = s2.length, l2 = (function(e3, t3, r4) {
             var i4, n3 = null == (i4 = e3.audioCodec) ? void 0 : i4.split(","), a3 = qt(e3);
-            return n3 && e3.audioGroups ? e3.audioGroups.reduce(function(e4, i5) {
+            return n3 && e3.audioGroups ? e3.audioGroups.reduce((function(e4, i5) {
               var s3, o3 = i5 ? null == (s3 = t3.groups[i5]) ? void 0 : s3.tracks : null;
-              return o3 ? o3.reduce(function(e5, t4) {
+              return o3 ? o3.reduce((function(e5, t4) {
                 if (t4.groupId === i5) {
                   var s4 = parseFloat(t4.channels || "");
-                  n3.forEach(function(t5) {
+                  n3.forEach((function(t5) {
                     var i6 = { contentType: Ct(t5, "audio"), bitrate: r4 ? Wt(t5, a3) : a3 };
                     s4 && (i6.channels = "" + s4), e5.push(i6);
-                  });
+                  }));
                 }
                 return e5;
-              }, e4) : e4;
-            }, []) : [];
-          }(e2, t2, o2 > 0), u2 = l2.length, d2 = o2 || 1 * u2 || 1; d2--; ) {
+              }), e4) : e4;
+            }), []) : [];
+          })(e2, t2, o2 > 0), u2 = l2.length, d2 = o2 || 1 * u2 || 1; d2--; ) {
             var h2 = { type: "media-source" };
             if (o2 && (h2.video = s2[d2 % o2]), u2) {
               h2.audio = l2[d2 % u2];
@@ -1456,20 +1456,20 @@ var require_hls_min = __commonJS({
           }
           if (n2) {
             var c2 = navigator.userAgent;
-            if (n2.split(",").some(function(e3) {
+            if (n2.split(",").some((function(e3) {
               return ft(e3);
-            }) && bt()) return Promise.resolve(Yt(new Error("Overriding Windows Firefox HEVC MediaCapabilities result based on user-agent string: (" + c2 + ")"), a2));
+            })) && bt()) return Promise.resolve(Yt(new Error("Overriding Windows Firefox HEVC MediaCapabilities result based on user-agent string: (" + c2 + ")"), a2));
           }
-          return Promise.all(a2.map(function(e3) {
+          return Promise.all(a2.map((function(e3) {
             var t3, n3, a3, s3, o3 = (n3 = "", a3 = (t3 = e3).audio, (s3 = t3.video) && (n3 += Kt(s3.contentType) + "_r" + s3.height + "x" + s3.width + "f" + Math.ceil(s3.framerate) + (s3.transferFunction || "sd") + "_" + Math.ceil(s3.bitrate / 1e5)), a3 && (n3 += (s3 ? "_" : "") + Kt(a3.contentType) + "_c" + a3.channels), n3);
             return i3[o3] || (i3[o3] = r3.decodingInfo(e3));
-          })).then(function(e3) {
-            return { supported: !e3.some(function(e4) {
+          }))).then((function(e3) {
+            return { supported: !e3.some((function(e4) {
               return !e4.supported;
-            }), configurations: a2, decodingInfoResults: e3 };
-          }).catch(function(e3) {
+            })), configurations: a2, decodingInfoResults: e3 };
+          })).catch((function(e3) {
             return { supported: false, configurations: a2, decodingInfoResults: [], error: e3 };
-          });
+          }));
         }
         function Wt(e2, t2) {
           if (t2 <= 1) return 1;
@@ -1481,16 +1481,16 @@ var require_hls_min = __commonJS({
         }
         function Xt(e2, t2, r3) {
           var i3 = encodeURIComponent(t2), n2 = i3 + "=" + encodeURIComponent(r3), a2 = false, s2 = [];
-          e2.search.substring(1).split("&").forEach(function(e3) {
+          e2.search.substring(1).split("&").forEach((function(e3) {
             e3 === i3 || e3.startsWith(i3 + "=") ? a2 || (s2.push(n2), a2 = true) : e3 && s2.push(e3);
-          }), a2 || s2.push(n2), e2.search = s2.join("&");
+          })), a2 || s2.push(n2), e2.search = s2.join("&");
         }
         var zt = ["NONE", "TYPE-0", "TYPE-1", null], Qt = ["SDR", "PQ", "HLG"], $t = "", Jt = "YES", Zt = "v2";
         function er(e2) {
           var t2 = e2.canSkipUntil, r3 = e2.canSkipDateRanges, i3 = e2.age;
           return t2 && i3 < t2 / 2 ? r3 ? Zt : Jt : $t;
         }
-        var tr = function() {
+        var tr = (function() {
           function e2(e3, t2, r3) {
             this.msn = void 0, this.part = void 0, this.skip = void 0, this.msn = e3, this.part = t2, this.skip = r3;
           }
@@ -1498,13 +1498,13 @@ var require_hls_min = __commonJS({
             var t2 = new self.URL(e3);
             return void 0 !== this.msn && Xt(t2, "_HLS_msn", this.msn.toString()), void 0 !== this.part && Xt(t2, "_HLS_part", this.part.toString()), this.skip && Xt(t2, "_HLS_skip", this.skip), t2.href;
           }, e2;
-        }(), rr = function() {
+        })(), rr = (function() {
           function e2(e3) {
-            if (this._attrs = void 0, this.audioCodec = void 0, this.bitrate = void 0, this.codecSet = void 0, this.url = void 0, this.frameRate = void 0, this.height = void 0, this.id = void 0, this.name = void 0, this.supplemental = void 0, this.videoCodec = void 0, this.width = void 0, this.imageCodec = void 0, this.iframes = void 0, this.details = void 0, this.fragmentError = 0, this.loadError = 0, this.loadErrorTime = 0, this.loaded = void 0, this.realBitrate = 0, this.supportedPromise = void 0, this.supportedResult = void 0, this._avgBitrate = 0, this._audioGroups = void 0, this._subtitleGroups = void 0, this._urlId = 0, this.url = [e3.url], this._attrs = [e3.attrs], this.bitrate = e3.bitrate, e3.details && (this.details = e3.details), this.id = e3.id || 0, this.name = e3.name, this.width = e3.width || 0, this.height = e3.height || 0, this.frameRate = e3.attrs.optionalFloat("FRAME-RATE", 0), this._avgBitrate = e3.attrs.decimalInteger("AVERAGE-BANDWIDTH"), this.audioCodec = e3.audioCodec, this.videoCodec = e3.videoCodec, "imageCodec" in e3 && (this.imageCodec = e3.imageCodec), this.codecSet = [e3.videoCodec, e3.audioCodec].filter(function(e4) {
+            if (this._attrs = void 0, this.audioCodec = void 0, this.bitrate = void 0, this.codecSet = void 0, this.url = void 0, this.frameRate = void 0, this.height = void 0, this.id = void 0, this.name = void 0, this.supplemental = void 0, this.videoCodec = void 0, this.width = void 0, this.imageCodec = void 0, this.iframes = void 0, this.details = void 0, this.fragmentError = 0, this.loadError = 0, this.loadErrorTime = 0, this.loaded = void 0, this.realBitrate = 0, this.supportedPromise = void 0, this.supportedResult = void 0, this._avgBitrate = 0, this._audioGroups = void 0, this._subtitleGroups = void 0, this._urlId = 0, this.url = [e3.url], this._attrs = [e3.attrs], this.bitrate = e3.bitrate, e3.details && (this.details = e3.details), this.id = e3.id || 0, this.name = e3.name, this.width = e3.width || 0, this.height = e3.height || 0, this.frameRate = e3.attrs.optionalFloat("FRAME-RATE", 0), this._avgBitrate = e3.attrs.decimalInteger("AVERAGE-BANDWIDTH"), this.audioCodec = e3.audioCodec, this.videoCodec = e3.videoCodec, "imageCodec" in e3 && (this.imageCodec = e3.imageCodec), this.codecSet = [e3.videoCodec, e3.audioCodec].filter((function(e4) {
               return !!e4;
-            }).map(function(e4) {
+            })).map((function(e4) {
               return e4.substring(0, 4);
-            }).join(","), "supplemental" in e3) {
+            })).join(","), "supplemental" in e3) {
               var t3;
               this.supplemental = e3.supplemental;
               var r3 = null == (t3 = e3.supplemental) ? void 0 : t3.videoCodec;
@@ -1562,7 +1562,7 @@ var require_hls_min = __commonJS({
             var e3;
             return null == (e3 = this.subtitleGroups) ? void 0 : e3[0];
           } }]);
-        }();
+        })();
         function ir(e2, t2) {
           return !(!t2 || !e2) && -1 !== e2.indexOf(t2);
         }
@@ -1570,18 +1570,18 @@ var require_hls_min = __commonJS({
           var r3 = false, i3 = [];
           if (e2 && (r3 = "SDR" !== e2, i3 = [e2]), t2) {
             var n2 = "SDR" !== (i3 = t2.allowedVideoRanges || Qt.slice(0)).join("") && !t2.videoCodec;
-            (r3 = void 0 !== t2.preferHDR ? t2.preferHDR : n2 && function() {
+            (r3 = void 0 !== t2.preferHDR ? t2.preferHDR : n2 && (function() {
               if ("function" == typeof matchMedia) {
                 var e3 = matchMedia("(dynamic-range: high)"), t3 = matchMedia("bad query");
                 if (e3.media !== t3.media) return true === e3.matches;
               }
               return false;
-            }()) || (i3 = ["SDR"]);
+            })()) || (i3 = ["SDR"]);
           }
           return { preferHDR: r3, allowedVideoRanges: i3 };
         }
         var ar = function(e2, t2) {
-          return JSON.stringify(e2, /* @__PURE__ */ function(e3) {
+          return JSON.stringify(e2, /* @__PURE__ */ (function(e3) {
             var t3 = /* @__PURE__ */ new WeakSet();
             return function(r3, i3) {
               if (e3 && (i3 = e3(r3, i3)), "object" == typeof i3 && null !== i3) {
@@ -1590,18 +1590,18 @@ var require_hls_min = __commonJS({
               }
               return i3;
             };
-          }(t2));
+          })(t2));
         };
         function sr(e2, t2) {
           me.log('[abr] start candidates with "' + e2 + '" ignored because ' + t2);
         }
         function or(e2) {
-          return e2.reduce(function(e3, t2) {
+          return e2.reduce((function(e3, t2) {
             var r3 = e3.groups[t2.groupId];
             r3 || (r3 = e3.groups[t2.groupId] = { tracks: [], channels: { 2: 0 }, hasDefault: false, hasAutoSelect: false }), r3.tracks.push(t2);
             var i3 = t2.channels || "2";
             return r3.channels[i3] = (r3.channels[i3] || 0) + 1, r3.hasDefault = r3.hasDefault || t2.default, r3.hasAutoSelect = r3.hasAutoSelect || t2.autoselect, r3.hasDefault && (e3.hasDefaultAudio = true), r3.hasAutoSelect && (e3.hasAutoSelectAudio = true), e3;
-          }, { hasDefaultAudio: false, hasAutoSelectAudio: false, groups: {} });
+          }), { hasDefaultAudio: false, hasAutoSelectAudio: false, groups: {} });
         }
         function lr(e2) {
           if (!e2) return e2;
@@ -1618,13 +1618,13 @@ var require_hls_min = __commonJS({
         }
         function dr(e2, t2, r3) {
           var i3, n2, a2 = e2.groupId, s2 = e2.name, o2 = e2.lang, l2 = e2.assocLang, u2 = e2.default, d2 = e2.forced;
-          return (void 0 === a2 || t2.groupId === a2) && (void 0 === s2 || t2.name === s2) && (void 0 === o2 || (i3 = o2, void 0 === (n2 = t2.lang) && (n2 = "--"), i3.length === n2.length ? i3 === n2 : i3.startsWith(n2) || n2.startsWith(i3))) && (void 0 === l2 || t2.assocLang === l2) && (void 0 === u2 || t2.default === u2) && (void 0 === d2 || t2.forced === d2) && (!("characteristics" in e2) || function(e3, t3) {
+          return (void 0 === a2 || t2.groupId === a2) && (void 0 === s2 || t2.name === s2) && (void 0 === o2 || (i3 = o2, void 0 === (n2 = t2.lang) && (n2 = "--"), i3.length === n2.length ? i3 === n2 : i3.startsWith(n2) || n2.startsWith(i3))) && (void 0 === l2 || t2.assocLang === l2) && (void 0 === u2 || t2.default === u2) && (void 0 === d2 || t2.forced === d2) && (!("characteristics" in e2) || (function(e3, t3) {
             void 0 === t3 && (t3 = "");
             var r4 = e3.split(","), i4 = t3.split(",");
-            return r4.length === i4.length && !r4.some(function(e4) {
+            return r4.length === i4.length && !r4.some((function(e4) {
               return -1 === i4.indexOf(e4);
-            });
-          }(e2.characteristics || "", t2.characteristics)) && (void 0 === r3 || r3(e2, t2));
+            }));
+          })(e2.characteristics || "", t2.characteristics)) && (void 0 === r3 || r3(e2, t2));
         }
         function hr(e2, t2) {
           var r3 = e2.audioCodec, i3 = e2.channels;
@@ -1648,7 +1648,7 @@ var require_hls_min = __commonJS({
             return e2 && (e2.videoCodec && (r3.videoCodec = e2.videoCodec), e2.videoRange && (r3.allowedVideoRanges = [e2.videoRange])), r3;
           }
         }
-        var mr = function(e2) {
+        var mr = (function(e2) {
           function t2(t3) {
             var r4;
             return (r4 = e2.call(this, "abr", t3.logger) || this).hls = void 0, r4.lastLevelLoadSec = 0, r4.lastLoadedFragLevel = -1, r4.firstSelection = -1, r4.firstAutoFloor = -1, r4._nextAutoLevel = -1, r4.nextAutoLevelKey = "", r4.audioTracksByGroup = null, r4.codecTiers = null, r4.timer = -1, r4.fragCurrent = null, r4.partCurrent = null, r4.bitrateTestDelay = 0, r4.rebufferNotice = -1, r4.supportedCache = {}, r4.bwEstimator = void 0, r4._abandonRulesCheck = function(e3) {
@@ -1806,38 +1806,38 @@ var require_hls_min = __commonJS({
             var E2, T2 = g2[c2], S2 = !(null == p2 || !p2.live), A2 = -1 === m2 || -1 === u2, I2 = "SDR", L2 = (null == T2 ? void 0 : T2.frameRate) || 0, R2 = y2.audioPreference, b2 = y2.videoPreference, k2 = this.audioTracksByGroup || (this.audioTracksByGroup = or(v2)), D2 = -1;
             if (A2) {
               if (-1 !== this.firstSelection) return this.firstSelection;
-              var P2 = this.codecTiers || (this.codecTiers = function(e4, t4, r5, i4) {
-                return e4.slice(r5, i4 + 1).reduce(function(e5, r6, i5) {
+              var P2 = this.codecTiers || (this.codecTiers = (function(e4, t4, r5, i4) {
+                return e4.slice(r5, i4 + 1).reduce((function(e5, r6, i5) {
                   if (!r6.codecSet) return e5;
                   var n3 = r6.audioGroups, a3 = e5[r6.codecSet];
                   a3 || (e5[r6.codecSet] = a3 = { minBitrate: 1 / 0, minHeight: 1 / 0, minFramerate: 1 / 0, minIndex: i5, maxScore: 0, videoRanges: { SDR: 0 }, channels: { 2: 0 }, hasDefaultAudio: !n3, fragmentError: 0 }), a3.minBitrate = Math.min(a3.minBitrate, r6.bitrate);
                   var s3 = Math.min(r6.height, r6.width);
-                  return a3.minHeight = Math.min(a3.minHeight, s3), a3.minFramerate = Math.min(a3.minFramerate, r6.frameRate), a3.minIndex = Math.min(a3.minIndex, i5), a3.maxScore = Math.max(a3.maxScore, r6.score), a3.fragmentError += r6.fragmentError, a3.videoRanges[r6.videoRange] = (a3.videoRanges[r6.videoRange] || 0) + 1, n3 && n3.forEach(function(e6) {
+                  return a3.minHeight = Math.min(a3.minHeight, s3), a3.minFramerate = Math.min(a3.minFramerate, r6.frameRate), a3.minIndex = Math.min(a3.minIndex, i5), a3.maxScore = Math.max(a3.maxScore, r6.score), a3.fragmentError += r6.fragmentError, a3.videoRanges[r6.videoRange] = (a3.videoRanges[r6.videoRange] || 0) + 1, n3 && n3.forEach((function(e6) {
                     if (e6) {
                       var r7 = t4.groups[e6];
-                      r7 && (a3.hasDefaultAudio = a3.hasDefaultAudio || t4.hasDefaultAudio ? r7.hasDefault : r7.hasAutoSelect || !t4.hasDefaultAudio && !t4.hasAutoSelectAudio, Object.keys(r7.channels).forEach(function(e7) {
+                      r7 && (a3.hasDefaultAudio = a3.hasDefaultAudio || t4.hasDefaultAudio ? r7.hasDefault : r7.hasAutoSelect || !t4.hasDefaultAudio && !t4.hasAutoSelectAudio, Object.keys(r7.channels).forEach((function(e7) {
                         a3.channels[e7] = (a3.channels[e7] || 0) + r7.channels[e7];
-                      }));
+                      })));
                     }
-                  }), e5;
-                }, {});
-              }(g2, k2, t3, r4)), _2 = function(e4, t4, r5, i4, n3) {
+                  })), e5;
+                }), {});
+              })(g2, k2, t3, r4)), _2 = (function(e4, t4, r5, i4, n3) {
                 for (var a3 = Object.keys(e4), s3 = null == i4 ? void 0 : i4.channels, o3 = null == i4 ? void 0 : i4.audioCodec, l3 = null == n3 ? void 0 : n3.videoCodec, u3 = s3 && 2 === parseInt(s3), d3 = false, h3 = false, f3 = 1 / 0, c3 = 1 / 0, g3 = 1 / 0, v3 = 1 / 0, m3 = 0, p3 = [], y3 = nr(t4, n3), E3 = y3.preferHDR, T3 = y3.allowedVideoRanges, S3 = function() {
                   var t5 = e4[a3[A3]];
-                  d3 || (d3 = t5.channels[2] > 0), f3 = Math.min(f3, t5.minHeight), c3 = Math.min(c3, t5.minFramerate), g3 = Math.min(g3, t5.minBitrate), T3.filter(function(e5) {
+                  d3 || (d3 = t5.channels[2] > 0), f3 = Math.min(f3, t5.minHeight), c3 = Math.min(c3, t5.minFramerate), g3 = Math.min(g3, t5.minBitrate), T3.filter((function(e5) {
                     return t5.videoRanges[e5] > 0;
-                  }).length > 0 && (h3 = true);
+                  })).length > 0 && (h3 = true);
                 }, A3 = a3.length; A3--; ) S3();
                 f3 = x(f3) ? f3 : 0, c3 = x(c3) ? c3 : 0;
                 var I3 = Math.max(1080, f3), L3 = Math.max(30, c3);
                 g3 = x(g3) ? g3 : r5, r5 = Math.max(g3, r5), h3 || (t4 = void 0);
                 var R3 = a3.length > 1;
-                return { codecSet: a3.reduce(function(t5, i5) {
+                return { codecSet: a3.reduce((function(t5, i5) {
                   var n4 = e4[i5];
                   if (i5 === t5) return t5;
-                  if (p3 = h3 ? T3.filter(function(e5) {
+                  if (p3 = h3 ? T3.filter((function(e5) {
                     return n4.videoRanges[e5] > 0;
-                  }) : [], R3) {
+                  })) : [], R3) {
                     if (n4.minBitrate > r5) return sr(i5, "min bitrate of " + n4.minBitrate + " > current estimate of " + r5), t5;
                     if (!n4.hasDefaultAudio) return sr(i5, "no renditions with default or auto-select sound found"), t5;
                     if (o3 && i5.indexOf(o3.substring(0, 4)) % 5 != 0) return sr(i5, 'audio codec preference "' + o3 + '" not found'), t5;
@@ -1846,15 +1846,15 @@ var require_hls_min = __commonJS({
                     } else if ((!o3 || u3) && d3 && 0 === n4.channels[2]) return sr(i5, "no renditions with stereo sound found"), t5;
                     if (n4.minHeight > I3) return sr(i5, "min resolution of " + n4.minHeight + " > maximum of " + I3), t5;
                     if (n4.minFramerate > L3) return sr(i5, "min framerate of " + n4.minFramerate + " > maximum of " + L3), t5;
-                    if (!p3.some(function(e5) {
+                    if (!p3.some((function(e5) {
                       return n4.videoRanges[e5] > 0;
-                    })) return sr(i5, "no variants with VIDEO-RANGE of " + ar(p3) + " found"), t5;
+                    }))) return sr(i5, "no variants with VIDEO-RANGE of " + ar(p3) + " found"), t5;
                     if (l3 && i5.indexOf(l3.substring(0, 4)) % 5 != 0) return sr(i5, 'video codec preference "' + l3 + '" not found'), t5;
                     if (n4.maxScore < m3) return sr(i5, "max score of " + n4.maxScore + " < selected max of " + m3), t5;
                   }
                   return t5 && (Ot(i5) >= Ot(t5) || n4.fragmentError > e4[t5].fragmentError) ? t5 : (v3 = n4.minIndex, m3 = n4.maxScore, i5);
-                }, void 0), videoRanges: p3, preferHDR: E3, minFramerate: c3, minBitrate: g3, minIndex: v3 };
-              }(P2, I2, e3, R2, b2), C2 = _2.codecSet, w2 = _2.videoRanges, O2 = _2.minFramerate, M2 = _2.minBitrate, F2 = _2.minIndex, N2 = _2.preferHDR;
+                }), void 0), videoRanges: p3, preferHDR: E3, minFramerate: c3, minBitrate: g3, minIndex: v3 };
+              })(P2, I2, e3, R2, b2), C2 = _2.codecSet, w2 = _2.videoRanges, O2 = _2.minFramerate, M2 = _2.minBitrate, F2 = _2.minIndex, N2 = _2.preferHDR;
               D2 = F2, E2 = C2, I2 = N2 ? w2[w2.length - 1] : w2[0], L2 = O2, e3 = Math.max(e3, M2), this.log("picked start tier " + ar(_2));
             } else E2 = null == T2 ? void 0 : T2.codecSet, I2 = null == T2 ? void 0 : T2.videoRange;
             for (var U2, B2 = h2 ? h2.duration : d2 ? d2.duration : 0, G2 = this.bwEstimator.getEstimateTTFB() / 1e3, K2 = [], V2 = function() {
@@ -1862,42 +1862,42 @@ var require_hls_min = __commonJS({
               if (!l3) return 0;
               if (y2.useMediaCapabilities && !l3.supportedResult && !l3.supportedPromise) {
                 var v3 = navigator.mediaCapabilities;
-                "function" == typeof (null == v3 ? void 0 : v3.decodingInfo) && function(e4, t5, r5, i4, n3, a3) {
+                "function" == typeof (null == v3 ? void 0 : v3.decodingInfo) && (function(e4, t5, r5, i4, n3, a3) {
                   var s3 = e4.videoCodec, o3 = e4.audioCodec ? e4.audioGroups : null, l4 = null == a3 ? void 0 : a3.audioCodec, u3 = null == a3 ? void 0 : a3.channels, d4 = u3 ? parseInt(u3) : l4 ? 1 / 0 : 2, h3 = null;
                   if (null != o3 && o3.length) try {
-                    h3 = 1 === o3.length && o3[0] ? t5.groups[o3[0]].channels : o3.reduce(function(e5, r6) {
+                    h3 = 1 === o3.length && o3[0] ? t5.groups[o3[0]].channels : o3.reduce((function(e5, r6) {
                       if (r6) {
                         var i5 = t5.groups[r6];
                         if (!i5) throw new Error("Audio track group " + r6 + " not found");
-                        Object.keys(i5.channels).forEach(function(t6) {
+                        Object.keys(i5.channels).forEach((function(t6) {
                           e5[t6] = (e5[t6] || 0) + i5.channels[t6];
-                        });
+                        }));
                       }
                       return e5;
-                    }, { 2: 0 });
+                    }), { 2: 0 });
                   } catch (e5) {
                     return true;
                   }
-                  return void 0 !== s3 && (s3.split(",").some(function(e5) {
+                  return void 0 !== s3 && (s3.split(",").some((function(e5) {
                     return ft(e5);
-                  }) || e4.width > 1920 && e4.height > 1088 || e4.height > 1920 && e4.width > 1088 || e4.frameRate > Math.max(i4, 30) || "SDR" !== e4.videoRange && e4.videoRange !== r5 || e4.bitrate > Math.max(n3, 8e6)) || !!h3 && x(d4) && Object.keys(h3).some(function(e5) {
+                  })) || e4.width > 1920 && e4.height > 1088 || e4.height > 1920 && e4.width > 1088 || e4.frameRate > Math.max(i4, 30) || "SDR" !== e4.videoRange && e4.videoRange !== r5 || e4.bitrate > Math.max(n3, 8e6)) || !!h3 && x(d4) && Object.keys(h3).some((function(e5) {
                     return parseInt(e5) > d4;
-                  });
-                }(l3, k2, I2, L2, e3, R2) ? (l3.supportedPromise = jt(l3, k2, v3, o2.supportedCache), l3.supportedPromise.then(function(e4) {
+                  }));
+                })(l3, k2, I2, L2, e3, R2) ? (l3.supportedPromise = jt(l3, k2, v3, o2.supportedCache), l3.supportedPromise.then((function(e4) {
                   if (o2.hls) {
                     l3.supportedResult = e4;
                     var t5 = o2.hls.levels, r5 = t5.indexOf(l3);
-                    e4.error ? o2.warn('MediaCapabilities decodingInfo error: "' + e4.error + '" for level ' + r5 + " " + ar(e4)) : e4.supported ? e4.decodingInfoResults.some(function(e5) {
+                    e4.error ? o2.warn('MediaCapabilities decodingInfo error: "' + e4.error + '" for level ' + r5 + " " + ar(e4)) : e4.supported ? e4.decodingInfoResults.some((function(e5) {
                       return false === e5.smooth || false === e5.powerEfficient;
-                    }) && o2.log("MediaCapabilities decodingInfo for level " + r5 + " not smooth or powerEfficient: " + ar(e4)) : (o2.warn("Unsupported MediaCapabilities decodingInfo result for level " + r5 + " " + ar(e4)), r5 > -1 && t5.length > 1 && (o2.log("Removing unsupported level " + r5), o2.hls.removeLevel(r5), -1 === o2.hls.loadLevel && (o2.hls.nextLoadLevel = 0)));
+                    })) && o2.log("MediaCapabilities decodingInfo for level " + r5 + " not smooth or powerEfficient: " + ar(e4)) : (o2.warn("Unsupported MediaCapabilities decodingInfo result for level " + r5 + " " + ar(e4)), r5 > -1 && t5.length > 1 && (o2.log("Removing unsupported level " + r5), o2.hls.removeLevel(r5), -1 === o2.hls.loadLevel && (o2.hls.nextLoadLevel = 0)));
                   }
-                }).catch(function(e4) {
+                })).catch((function(e4) {
                   o2.warn("Error handling MediaCapabilities decodingInfo: " + e4);
-                })) : l3.supportedResult = Ht;
+                }))) : l3.supportedResult = Ht;
               }
-              if ((E2 && l3.codecSet !== E2 || I2 && l3.videoRange !== I2 || d3 && L2 > l3.frameRate || !d3 && L2 > 0 && L2 < l3.frameRate || null != (t4 = l3.supportedResult) && null != (t4 = t4.decodingInfoResults) && t4.some(function(e4) {
+              if ((E2 && l3.codecSet !== E2 || I2 && l3.videoRange !== I2 || d3 && L2 > l3.frameRate || !d3 && L2 > 0 && L2 < l3.frameRate || null != (t4 = l3.supportedResult) && null != (t4 = t4.decodingInfoResults) && t4.some((function(e4) {
                 return false === e4.smooth;
-              })) && (!A2 || H2 !== D2)) return K2.push(H2), 0;
+              }))) && (!A2 || H2 !== D2)) return K2.push(H2), 0;
               var p3, T3 = l3.details, b3 = (h2 ? null == T3 ? void 0 : T3.partTarget : null == T3 ? void 0 : T3.averagetargetduration) || B2 || 1;
               p3 = d3 ? s2 * e3 : a2 * e3;
               var P3 = B2 && i3 >= 2 * B2 && 0 === n2 ? l3.averageBitrate : l3.maxBitrate, _3 = o2.getTimeToLoadFrag(G2, p3, P3 * b3, !T3 || T3.live);
@@ -1934,7 +1934,7 @@ var require_hls_min = __commonJS({
             var t3 = this.deriveNextAutoLevel(e3);
             this._nextAutoLevel !== t3 && (this.nextAutoLevelKey = "", this._nextAutoLevel = t3);
           } }]);
-        }(ue), pr = function() {
+        })(ue), pr = (function() {
           function e2(e3) {
             this.tracks = void 0, this.queues = { video: [], audio: [], audiovideo: [] }, this.tracks = e3;
           }
@@ -1948,16 +1948,16 @@ var require_hls_min = __commonJS({
             }
           }, t2.appendBlocker = function(e3) {
             var t3 = this;
-            return new Promise(function(r3) {
+            return new Promise((function(r3) {
               var i3 = { label: "async-blocker", execute: r3, onStart: function() {
               }, onComplete: function() {
               }, onError: function() {
               } };
               t3.append(i3, e3);
-            });
+            }));
           }, t2.prependBlocker = function(e3) {
             var t3 = this;
-            return new Promise(function(r3) {
+            return new Promise((function(r3) {
               if (t3.queues) {
                 var i3 = { label: "async-blocker-prepend", execute: r3, onStart: function() {
                 }, onComplete: function() {
@@ -1965,12 +1965,12 @@ var require_hls_min = __commonJS({
                 } };
                 t3.queues[e3].unshift(i3);
               }
-            });
+            }));
           }, t2.removeBlockers = function() {
-            null !== this.queues && [this.queues.video, this.queues.audio, this.queues.audiovideo].forEach(function(e3) {
+            null !== this.queues && [this.queues.video, this.queues.audio, this.queues.audiovideo].forEach((function(e3) {
               var t3, r3 = null == (t3 = e3[0]) ? void 0 : t3.label;
               "async-blocker" === r3 || "async-blocker-prepend" === r3 ? (e3[0].execute(), e3.splice(0, 1)) : "block-audio" === r3 && e3.splice(0, 1);
-            });
+            }));
           }, t2.insertNext = function(e3, t3) {
             var r3;
             null !== this.queues && (r3 = this.queues[t3]).splice.apply(r3, [1, 0].concat(e3));
@@ -1978,9 +1978,9 @@ var require_hls_min = __commonJS({
             var e3;
             null !== this.queues && "block-audio" === (null == (e3 = this.current("audio")) ? void 0 : e3.label) && this.shiftAndExecuteNext("audio");
           }, t2.audioBlocking = function() {
-            return null !== this.queues && this.queues.audio.some(function(e3) {
+            return null !== this.queues && this.queues.audio.some((function(e3) {
               return "block-audio" === e3.label;
-            });
+            }));
           }, t2.executeNext = function(e3) {
             if (null !== this.queues && null !== this.tracks) {
               var t3 = this.queues[e3];
@@ -2012,11 +2012,11 @@ var require_hls_min = __commonJS({
             return i3 ? "SourceBuffer" + (i3.updating ? " updating" : "") + (r3.ended ? " ended" : "") + (r3.ending ? " ending" : "") : "none";
           }, t2.listOps = function(e3) {
             var t3;
-            return (null == (t3 = this.queues) ? void 0 : t3[e3].map(function(e4) {
+            return (null == (t3 = this.queues) ? void 0 : t3[e3].map((function(e4) {
               return e4.label;
-            }).join(", ")) || "";
+            })).join(", ")) || "";
           }, e2;
-        }(), yr = function(e2, t2) {
+        })(), yr = function(e2, t2) {
           for (var r3 = 0, i3 = e2.length - 1, n2 = null, a2 = null; r3 <= i3; ) {
             var s2 = t2(a2 = e2[n2 = (r3 + i3) / 2 | 0]);
             if (s2 > 0) r3 = n2 + 1;
@@ -2035,15 +2035,15 @@ var require_hls_min = __commonJS({
             var s2 = e2.endDTS - r3;
             s2 > 0 && s2 < 15e-7 && (r3 += 15e-7), a2 && e2.level !== a2.level && a2.end <= e2.end && (a2 = t2[2 + e2.sn - t2[0].sn] || null);
           } else 0 === r3 && 0 === t2[0].start && (a2 = t2[0]);
-          if (a2 && ((!e2 || e2.level === a2.level) && 0 === Tr(r3, i3, a2) || function(e3, t3, r4) {
+          if (a2 && ((!e2 || e2.level === a2.level) && 0 === Tr(r3, i3, a2) || (function(e3, t3, r4) {
             if (0 === (null == t3 ? void 0 : t3.start) && t3.level < e3.level && (t3.endPTS || 0) > 0) {
-              var i4 = t3.tagList.reduce(function(e4, t4) {
+              var i4 = t3.tagList.reduce((function(e4, t4) {
                 return "INF" === t4[0] && (e4 += parseFloat(t4[1])), e4;
-              }, r4);
+              }), r4);
               return e3.start <= i4;
             }
             return false;
-          }(a2, e2, Math.min(n2, i3)))) return a2;
+          })(a2, e2, Math.min(n2, i3)))) return a2;
           var o2 = yr(t2, Tr.bind(null, r3, i3));
           return !o2 || o2 === e2 && a2 ? a2 : o2;
         }
@@ -2059,16 +2059,16 @@ var require_hls_min = __commonJS({
         function Ar(e2, t2, r3) {
           if (e2 && e2.startCC <= t2 && e2.endCC >= t2) {
             var i3, n2 = e2.fragments, a2 = e2.fragmentHint;
-            return a2 && (n2 = n2.concat(a2)), yr(n2, function(e3) {
+            return a2 && (n2 = n2.concat(a2)), yr(n2, (function(e3) {
               return e3.cc < t2 ? 1 : e3.cc > t2 ? -1 : (i3 = e3, e3.end <= r3 ? 1 : e3.start > r3 ? -1 : 0);
-            }), i3 || null;
+            })), i3 || null;
           }
           return null;
         }
         function Ir(e2, t2) {
           return t2 === e2.endSN && e2.fragmentHint ? e2.fragmentHint : e2.fragments[1 + t2 - e2.startSN] || null;
         }
-        var Lr = 0, Rr = 2, br = 3, kr = 5, Dr = 0, Pr = 1, _r = 2, Cr = 4, wr = 8, Or = 16, Mr = function(e2) {
+        var Lr = 0, Rr = 2, br = 3, kr = 5, Dr = 0, Pr = 1, _r = 2, Cr = 4, wr = 8, Or = 16, Mr = (function(e2) {
           function t2(t3) {
             var r4;
             return (r4 = e2.call(this, "error-controller", t3.logger) || this).hls = void 0, r4.playlistError = 0, r4.hls = t3, r4.registerListeners(), r4;
@@ -2096,12 +2096,12 @@ var require_hls_min = __commonJS({
               var r4;
               if (null != (r4 = e3.details) && r4.hasKey(t3)) return true;
               var i3 = e3.audioGroups;
-              if (i3) return this.hls.allAudioTracks.filter(function(e4) {
+              if (i3) return this.hls.allAudioTracks.filter((function(e4) {
                 return i3.indexOf(e4.groupId) >= 0;
-              }).some(function(e4) {
+              })).some((function(e4) {
                 var r5;
                 return null == (r5 = e4.details) ? void 0 : r5.hasKey(t3);
-              });
+              }));
             }
             return false;
           }, r3.onManifestLoading = function() {
@@ -2170,9 +2170,9 @@ var require_hls_min = __commonJS({
             var n2 = this.getLevelSwitchAction(e3, t3);
             return r4 && (n2.retryConfig = r4, n2.retryCount = i3), n2;
           }, r3.getFragRetryOrSwitchAction = function(e3) {
-            var t3 = this.hls, r4 = this.getVariantLevelIndex(e3.frag), i3 = t3.levels[r4], n2 = t3.config, a2 = n2.fragLoadPolicy, s2 = n2.keyLoadPolicy, o2 = te(Z(e3) ? s2 : a2, e3), l2 = t3.levels.reduce(function(e4, t4) {
+            var t3 = this.hls, r4 = this.getVariantLevelIndex(e3.frag), i3 = t3.levels[r4], n2 = t3.config, a2 = n2.fragLoadPolicy, s2 = n2.keyLoadPolicy, o2 = te(Z(e3) ? s2 : a2, e3), l2 = t3.levels.reduce((function(e4, t4) {
               return e4 + t4.fragmentError;
-            }, 0);
+            }), 0);
             if (i3 && (e3.details !== B.FRAG_GAP && i3.fragmentError++, !ee(e3) && ne(o2, l2, J(e3), e3.response))) return { action: kr, flags: Dr, retryConfig: o2, retryCount: l2 };
             var u2 = this.getLevelSwitchAction(e3, r4);
             return o2 && (u2.retryConfig = o2, u2.retryCount = l2), u2;
@@ -2185,13 +2185,13 @@ var require_hls_min = __commonJS({
               i3.loadError++, i3.loadErrorTime = self.performance.now(), s2 === B.BUFFER_APPEND_ERROR && i3.fragmentError++;
               var o2 = -1, l2 = r4.levels, u2 = r4.loadLevel, d2 = r4.minAutoLevel, h2 = r4.maxAutoLevel;
               r4.autoLevelEnabled || r4.config.preserveManualLevelOnError || (r4.loadLevel = -1);
-              for (var f2, c2 = null == (n2 = e3.frag) ? void 0 : n2.type, g2 = (c2 === H.AUDIO && s2 === B.FRAG_PARSING_ERROR || "audio" === e3.sourceBufferName && xr(e3)) && l2.some(function(e4) {
+              for (var f2, c2 = null == (n2 = e3.frag) ? void 0 : n2.type, g2 = (c2 === H.AUDIO && s2 === B.FRAG_PARSING_ERROR || "audio" === e3.sourceBufferName && xr(e3)) && l2.some((function(e4) {
                 var t4 = e4.audioCodec;
                 return i3.audioCodec !== t4;
-              }), v2 = "video" === e3.sourceBufferName && xr(e3) && l2.some(function(e4) {
+              })), v2 = "video" === e3.sourceBufferName && xr(e3) && l2.some((function(e4) {
                 var t4 = e4.codecSet, r5 = e4.audioCodec;
                 return i3.codecSet !== t4 && i3.audioCodec === r5;
-              }), m2 = null != (a2 = e3.context) ? a2 : {}, p2 = m2.type, y2 = m2.groupId, E2 = function() {
+              })), m2 = null != (a2 = e3.context) ? a2 : {}, p2 = m2.type, y2 = m2.groupId, E2 = function() {
                 var t4 = (T2 + u2) % l2.length;
                 if (t4 !== u2 && t4 >= d2 && t4 <= h2 && (0 === l2[t4].loadError || se(l2[t4], r4.config.errorPenaltyExpireMs))) {
                   var n3, a3, f3 = l2[t4];
@@ -2203,11 +2203,11 @@ var require_hls_min = __commonJS({
                     }
                   } else {
                     if (p2 === V.AUDIO_TRACK && f3.hasAudioGroup(y2) || p2 === V.SUBTITLE_TRACK && f3.hasSubtitleGroup(y2)) return 0;
-                    if (c2 === H.AUDIO && null != (n3 = i3.audioGroups) && n3.some(function(e4) {
+                    if (c2 === H.AUDIO && null != (n3 = i3.audioGroups) && n3.some((function(e4) {
                       return f3.hasAudioGroup(e4);
-                    }) || c2 === H.SUBTITLE && null != (a3 = i3.subtitleGroups) && a3.some(function(e4) {
+                    })) || c2 === H.SUBTITLE && null != (a3 = i3.subtitleGroups) && a3.some((function(e4) {
                       return f3.hasSubtitleGroup(e4);
-                    }) || g2 && i3.audioCodec === f3.audioCodec || v2 && i3.codecSet === f3.codecSet || !g2 && i3.audioCodec !== f3.audioCodec) return 0;
+                    })) || g2 && i3.audioCodec === f3.audioCodec || v2 && i3.codecSet === f3.codecSet || !g2 && i3.audioCodec !== f3.audioCodec) return 0;
                   }
                   return o2 = t4, 1;
                 }
@@ -2256,7 +2256,7 @@ var require_hls_min = __commonJS({
           }, r3.switchLevel = function(e3, t3) {
             if (void 0 !== t3 && e3.errorAction && (this.warn("switching to level " + t3 + " after " + e3.details), this.hls.nextAutoLevel = t3, e3.errorAction.resolved = true, this.hls.nextLoadLevel = this.hls.nextAutoLevel, e3.details === B.BUFFER_ADD_CODEC_ERROR && e3.mimeType && "audiovideo" !== e3.sourceBufferName)) for (var r4 = Kt(e3.mimeType), i3 = this.hls.levels, n2 = i3.length; n2--; ) i3[n2][e3.sourceBufferName + "Codec"] === r4 && (this.log("Removing level " + n2 + " for " + e3.details + ' ("' + r4 + '" not supported)'), this.hls.removeLevel(n2));
           }, t2;
-        }(ue);
+        })(ue);
         function xr(e2) {
           var t2 = e2.details;
           return t2 === B.BUFFER_ADD_CODEC_ERROR || t2 === B.MEDIA_SOURCE_REQUIRES_RESET || t2 === B.BUFFER_APPEND_ERROR && !Fr(e2);
@@ -2268,7 +2268,7 @@ var require_hls_min = __commonJS({
           var t2 = { action: Lr, flags: Dr };
           return e2 && (t2.resolved = true), t2;
         }
-        var Ur = function() {
+        var Ur = (function() {
           function e2(e3) {
             this.PTSKnown = false, this.alignedSliding = false, this.averagetargetduration = void 0, this.endCC = 0, this.endSN = 0, this.fragments = void 0, this.fragmentHint = void 0, this.partList = null, this.dateRanges = void 0, this.dateRangeTagCount = 0, this.live = true, this.iframesOnly = false, this.requestScheduled = -1, this.ageHeader = 0, this.advancedDateTime = void 0, this.updated = true, this.advanced = true, this.misses = 0, this.startCC = 0, this.startSN = 0, this.startTimeOffset = null, this.targetduration = 0, this.totalduration = 0, this.type = null, this.url = void 0, this.m3u8 = "", this.version = null, this.canBlockReload = false, this.canSkipUntil = 0, this.canSkipDateRanges = false, this.skippedSegments = 0, this.recentlyRemovedDateranges = void 0, this.partHoldBack = 0, this.holdBack = 0, this.partTarget = 0, this.preloadHint = void 0, this.renditionReports = void 0, this.tuneInGoal = 0, this.deltaUpdateFailed = void 0, this.driftStartTime = 0, this.driftEndTime = 0, this.driftStart = 0, this.driftEnd = 0, this.encryptedFragments = void 0, this.playlistParsingError = null, this.variableList = null, this.hasVariableRefs = false, this.appliedTimelineOffset = void 0, this.fragments = [], this.encryptedFragments = [], this.dateRanges = {}, this.url = e3;
           }
@@ -2278,10 +2278,10 @@ var require_hls_min = __commonJS({
             var t3 = this.lastPartSn - e3.lastPartSn, r3 = this.lastPartIndex - e3.lastPartIndex;
             this.updated = this.endSN !== e3.endSN || !!r3 || !!t3 || !this.live, this.advanced = this.endSN > e3.endSN || t3 > 0 || 0 === t3 && r3 > 0, this.updated || this.advanced ? this.misses = 0 : this.misses = e3.misses + 1;
           }, t2.hasKey = function(e3) {
-            return this.encryptedFragments.some(function(t3) {
+            return this.encryptedFragments.some((function(t3) {
               var r3 = t3.decryptdata;
               return r3 || (t3.setKeyFormat(e3.keyFormat), r3 = t3.decryptdata), !!r3 && e3.matches(r3);
-            });
+            }));
           }, a(e2, [{ key: "hasProgramDateTime", get: function() {
             return !!this.fragments.length && x(this.fragments[this.fragments.length - 1].programDateTime);
           } }, { key: "levelTargetDuration", get: function() {
@@ -2325,11 +2325,11 @@ var require_hls_min = __commonJS({
           } }, { key: "partsExpired", get: function() {
             return !!(this.live && this.partTarget && void 0 !== this.advancedDateTime && this.misses < 3) && this.age > 1.5 * (this.partHoldBack || 3 * this.partTarget);
           } }]);
-        }(), Br = { length: 0, start: function() {
+        })(), Br = { length: 0, start: function() {
           return 0;
         }, end: function() {
           return 0;
-        } }, Gr = function() {
+        } }, Gr = (function() {
           function e2() {
           }
           return e2.isBuffered = function(t2, r3) {
@@ -2353,9 +2353,9 @@ var require_hls_min = __commonJS({
             }
             return { len: 0, start: r3, end: r3, bufferedIndex: -1 };
           }, e2.bufferedInfo = function(e3, t2, r3) {
-            t2 = Math.max(0, t2), e3.length > 1 && e3.sort(function(e4, t3) {
+            t2 = Math.max(0, t2), e3.length > 1 && e3.sort((function(e4, t3) {
               return e4.start - t3.start || t3.end - e4.end;
-            });
+            }));
             var i3 = -1, n2 = [];
             if (r3) for (var a2 = 0; a2 < e3.length; a2++) {
               t2 >= e3[a2].start && t2 <= e3[a2].end && (i3 = a2);
@@ -2382,7 +2382,7 @@ var require_hls_min = __commonJS({
               return me.log("failed to get media.buffered", e4), Br;
             }
           }, e2;
-        }();
+        })();
         function Kr(e2, t2, r3) {
           Vr(e2, t2, r3), e2.addEventListener(t2, r3);
         }
@@ -2393,13 +2393,13 @@ var require_hls_min = __commonJS({
           for (var t2 = "", r3 = e2.length, i3 = 0; i3 < r3; i3++) t2 += "[" + e2.start(i3).toFixed(3) + "-" + e2.end(i3).toFixed(3) + "]";
           return t2;
         }
-        var Yr = /(avc[1234]|hvc1|hev1|dvh[1e]|vp09|av01)(?:\.[^.,]+)+/, jr = "HlsJsTrackRemovedError", Wr = "HlsJsSourceBufferError", qr = function(e2) {
+        var Yr = /(avc[1234]|hvc1|hev1|dvh[1e]|vp09|av01)(?:\.[^.,]+)+/, jr = "HlsJsTrackRemovedError", Wr = "HlsJsSourceBufferError", qr = (function(e2) {
           function t2(t3) {
             var r3;
             return (r3 = e2.call(this, t3) || this).name = jr, r3;
           }
           return d(t2, e2), t2;
-        }(E(Error)), Xr = function(e2) {
+        })(E(Error)), Xr = (function(e2) {
           function t2(t3, r4) {
             var i3, n2;
             return (i3 = e2.call(this, "buffer-controller", t3.logger) || this).hls = void 0, i3.fragmentTracker = void 0, i3.fragmentAppendProgress = /* @__PURE__ */ Object.create(null), i3.appendsWithoutProgress = /* @__PURE__ */ Object.create(null), i3.details = null, i3._objectUrl = null, i3.operationQueue = null, i3.bufferCodecEventsTotal = 0, i3.media = null, i3.mediaSource = null, i3.lastMpegAudioChunk = null, i3.lastVideoAppendEnd = 0, i3.appendSource = void 0, i3.transferData = void 0, i3.overrides = void 0, i3.appendErrors = { audio: 0, video: 0, audiovideo: 0 }, i3.appendError = void 0, i3._quotaEvictionPending = {}, i3.tracks = {}, i3.sourceBuffers = [[null, null], [null, null]], i3._onEndStreaming = function(e3) {
@@ -2454,10 +2454,10 @@ var require_hls_min = __commonJS({
               (n2 || a2) && this.warn("Transfering MediaSource with" + (a2 ? " operations in queue" : "") + (n2 ? " updating SourceBuffer(s)" : "") + " " + this.operationQueue), this.operationQueue.destroy();
             }
             var s2 = this.transferData;
-            return s2 && !this.sourceBufferCount && s2.mediaSource === r4 ? l(i3, s2.tracks) : this.sourceBuffers.forEach(function(t4) {
+            return s2 && !this.sourceBufferCount && s2.mediaSource === r4 ? l(i3, s2.tracks) : this.sourceBuffers.forEach((function(t4) {
               var r5 = t4[0];
               r5 && (i3[r5] = l({}, e3.tracks[r5]), e3.removeBuffer(r5)), t4[0] = t4[1] = null;
-            }), { media: t3, mediaSource: r4, tracks: i3 };
+            })), { media: t3, mediaSource: r4, tracks: i3 };
           }, r3.initTracks = function() {
             this.resetAppendProgress(), this.sourceBuffers = [[null, null], [null, null]], this.tracks = {}, this.resetQueue(), this.lastMpegAudioChunk = null, this.lastVideoAppendEnd = 0;
           }, r3.onManifestLoading = function() {
@@ -2476,10 +2476,10 @@ var require_hls_min = __commonJS({
               if (this.assignMediaSource(s2), a2) this._objectUrl = i3.src, this.attachTransferred();
               else {
                 var o2, l2 = this._objectUrl = self.URL.createObjectURL(s2), u2 = this.hls.config, d2 = u2.emeEnabled && i3.mediaKeys ? null == (o2 = u2.emeController) ? void 0 : o2.CDMCleanupPromise : null;
-                d2 ? d2.then(function() {
+                d2 ? d2.then((function() {
                   r4.hls && r4.setSource(i3, s2, l2);
-                }).catch(function() {
-                }) : this.setSource(i3, s2, l2);
+                })).catch((function() {
+                })) : this.setSource(i3, s2, l2);
               }
               Kr(i3, "emptied", this._onMediaEmptied), Kr(i3, "error", this._onMediaError), this.appendSource && Kr(i3, "seeking", this._onStartStreaming);
             }
@@ -2487,10 +2487,10 @@ var require_hls_min = __commonJS({
             if (this.appendSource) try {
               e3.removeAttribute("src");
               var i3 = self.ManagedMediaSource;
-              e3.disableRemotePlayback = e3.disableRemotePlayback || i3 && t3 instanceof i3, zr(e3), function(e4, t4) {
+              e3.disableRemotePlayback = e3.disableRemotePlayback || i3 && t3 instanceof i3, zr(e3), (function(e4, t4) {
                 var r5 = self.document.createElement("source");
                 r5.type = "video/mp4", r5.src = t4, e4.appendChild(r5);
-              }(e3, r4), e3.load();
+              })(e3, r4), e3.load();
             } catch (t4) {
               e3.src = r4;
             }
@@ -2502,22 +2502,22 @@ var require_hls_min = __commonJS({
             var e3 = this, t3 = this.media, r4 = this.transferData;
             if (r4 && t3) {
               var i3 = this.tracks, n2 = r4.tracks, a2 = n2 ? Object.keys(n2) : null, s2 = a2 ? a2.length : 0, o2 = function() {
-                Promise.resolve().then(function() {
+                Promise.resolve().then((function() {
                   e3.media && e3.mediaSourceOpenOrEnded && e3._onMediaSourceOpen();
-                });
+                }));
               };
               if (n2 && a2 && s2) {
                 if (!this.tracksReady) return this.hls.config.startFragPrefetch = true, void this.log("attachTransferred: waiting for SourceBuffer track info");
-                if (this.log("attachTransferred: (bufferCodecEventsTotal " + this.bufferCodecEventsTotal + ")\nrequired tracks: " + ar(i3, function(e4, t4) {
+                if (this.log("attachTransferred: (bufferCodecEventsTotal " + this.bufferCodecEventsTotal + ")\nrequired tracks: " + ar(i3, (function(e4, t4) {
                   return "initSegment" === e4 ? void 0 : t4;
-                }) + ";\ntransfer tracks: " + ar(n2, function(e4, t4) {
+                })) + ";\ntransfer tracks: " + ar(n2, (function(e4, t4) {
                   return "initSegment" === e4 ? void 0 : t4;
-                }) + "}"), !ye(n2, i3)) {
+                })) + "}"), !ye(n2, i3)) {
                   r4.mediaSource = null, r4.tracks = void 0;
                   var l2 = t3.currentTime, u2 = this.details, d2 = Math.max(l2, (null == u2 ? void 0 : u2.fragments[0].start) || 0);
                   return d2 - l2 > 1 ? void this.log("attachTransferred: waiting for playback to reach new tracks start time " + l2 + " -> " + d2) : (this.warn('attachTransferred: resetting MediaSource for incompatible tracks ("' + Object.keys(n2) + '"->"' + Object.keys(i3) + '") start time: ' + d2 + " currentTime: " + l2), this.onMediaDetaching(G.MEDIA_DETACHING, {}), this.onMediaAttaching(G.MEDIA_ATTACHING, r4), void (t3.currentTime = d2));
                 }
-                this.transferData = void 0, a2.forEach(function(t4) {
+                this.transferData = void 0, a2.forEach((function(t4) {
                   var r5 = t4, i4 = n2[r5];
                   if (i4) {
                     var a3 = i4.buffer;
@@ -2531,7 +2531,7 @@ var require_hls_min = __commonJS({
                       e3.sourceBuffers[u3] = d3, a3.updating && e3.operationQueue && e3.operationQueue.prependBlocker(r5), e3.trackSourceBuffer(r5, i4);
                     }
                   }
-                }), o2(), this.bufferCreated();
+                })), o2(), this.bufferCreated();
               } else this.log("attachTransferred: MediaSource w/o SourceBuffers"), o2();
             }
           }, r3.onMediaDetaching = function(e3, t3) {
@@ -2539,10 +2539,10 @@ var require_hls_min = __commonJS({
             this.transferData = this.overrides = void 0;
             var n2 = this.media, a2 = this.mediaSource, s2 = this._objectUrl;
             if (a2) {
-              if (this.log("media source " + (i3 ? "transferring" : "detaching")), i3) this.sourceBuffers.forEach(function(e4) {
+              if (this.log("media source " + (i3 ? "transferring" : "detaching")), i3) this.sourceBuffers.forEach((function(e4) {
                 var t4 = e4[0];
                 t4 && r4.removeBuffer(t4);
-              }), this.resetQueue();
+              })), this.resetQueue();
               else {
                 if (this.mediaSourceOpenOrEnded) {
                   var o2 = "open" === a2.readyState;
@@ -2560,10 +2560,10 @@ var require_hls_min = __commonJS({
             n2 && (Vr(n2, "emptied", this._onMediaEmptied), Vr(n2, "error", this._onMediaError), Vr(n2, "seeking", this._onStartStreaming), i3 || (s2 && self.URL.revokeObjectURL(s2), this.mediaSrc !== s2 || this.isMediaSourceReplaced(s2) ? this.warn("media|source.src was changed by a third party - skip cleanup") : (n2.removeAttribute("src"), this.appendSource && zr(n2), n2.load())), this.media = null);
           }, r3.onBufferReset = function() {
             var e3 = this;
-            this.sourceBuffers.forEach(function(t3) {
+            this.sourceBuffers.forEach((function(t3) {
               var r4 = t3[0];
               r4 && e3.resetBuffer(r4);
-            }), this.initTracks();
+            })), this.initTracks();
           }, r3.resetBuffer = function(e3) {
             var t3, r4 = null == (t3 = this.tracks[e3]) ? void 0 : t3.buffer;
             if (this.removeBuffer(e3), r4) try {
@@ -2582,15 +2582,15 @@ var require_hls_min = __commonJS({
           }, r3.onBufferCodecs = function(e3, t3) {
             var r4, i3 = this, n2 = this.tracks, a2 = Object.keys(t3);
             this.log('BUFFER_CODECS: "' + a2 + '" (current SB count ' + this.sourceBufferCount + ")");
-            var s2 = "audiovideo" in t3 && (n2.audio || n2.video) || n2.audiovideo && ("audio" in t3 || "video" in t3), o2 = !s2 && this.sourceBufferCount && this.media && a2.some(function(e4) {
+            var s2 = "audiovideo" in t3 && (n2.audio || n2.video) || n2.audiovideo && ("audio" in t3 || "video" in t3), o2 = !s2 && this.sourceBufferCount && this.media && a2.some((function(e4) {
               return !n2[e4];
-            });
-            s2 || o2 ? this.warn('Unsupported transition between "' + Object.keys(n2) + '" and "' + a2 + '" SourceBuffers') : (a2.forEach(function(e4) {
+            }));
+            s2 || o2 ? this.warn('Unsupported transition between "' + Object.keys(n2) + '" and "' + a2 + '" SourceBuffers') : (a2.forEach((function(e4) {
               var r5, a3, s3 = t3[e4], o3 = s3.id, l2 = s3.codec, u2 = s3.levelCodec, d2 = s3.container, h2 = s3.metadata, f2 = s3.supplemental, c2 = n2[e4], g2 = null == (r5 = i3.transferData) || null == (r5 = r5.tracks) ? void 0 : r5[e4], v2 = null != g2 && g2.buffer ? g2 : c2, m2 = (null == v2 ? void 0 : v2.pendingCodec) || (null == v2 ? void 0 : v2.codec), p2 = null == v2 ? void 0 : v2.levelCodec;
               c2 || (c2 = n2[e4] = { buffer: void 0, listeners: [], codec: l2, supplemental: f2, container: d2, levelCodec: u2, metadata: h2, id: o3 });
               var y2 = Nt(m2, p2), E2 = null == y2 ? void 0 : y2.replace(Yr, "$1"), T2 = Nt(l2, u2), S2 = null == (a3 = T2) ? void 0 : a3.replace(Yr, "$1");
               T2 && y2 && E2 !== S2 && ("audio" === e4.slice(0, 5) && (T2 = Ft(T2, i3.appendSource)), i3.log("switching codec " + m2 + " to " + T2), T2 !== (c2.pendingCodec || c2.codec) && (c2.pendingCodec = T2), c2.container = d2, i3.appendChangeType(e4, d2, T2));
-            }), (this.tracksReady || this.sourceBufferCount) && (t3.tracks = this.sourceBufferTracks), this.sourceBufferCount || (this.bufferCodecEventsTotal > 1 && !this.tracks.video && !t3.video && "main" === (null == (r4 = t3.audio) ? void 0 : r4.id) && (this.log("Main audio-only"), this.bufferCodecEventsTotal = 1), this.mediaSourceOpenOrEnded && this.checkPendingTracks()));
+            })), (this.tracksReady || this.sourceBufferCount) && (t3.tracks = this.sourceBufferTracks), this.sourceBufferCount || (this.bufferCodecEventsTotal > 1 && !this.tracks.video && !t3.video && "main" === (null == (r4 = t3.audio) ? void 0 : r4.id) && (this.log("Main audio-only"), this.bufferCodecEventsTotal = 1), this.mediaSourceOpenOrEnded && this.checkPendingTracks()));
           }, r3.appendChangeType = function(e3, t3, r4) {
             var i3 = this, n2 = t3 + ";codecs=" + r4, a2 = { label: "change-type=" + n2, execute: function() {
               var a3 = i3.tracks[e3];
@@ -2649,10 +2649,10 @@ var require_hls_min = __commonJS({
               var e4 = self.performance.now();
               h2.executeEnd = h2.end = e4, 0 === y2.first && (y2.first = e4), 0 === (null == E2 ? void 0 : E2.first) && (E2.first = e4);
               var t4 = {};
-              if (r4.sourceBuffers.forEach(function(e5) {
+              if (r4.sourceBuffers.forEach((function(e5) {
                 var r5 = e5[0], i5 = e5[1];
                 r5 && (t4[r5] = Gr.getBuffered(i5));
-              }), f2) {
+              })), f2) {
                 var i4 = r4.getFragmentAppendProgress(o2), n3 = t4[a2];
                 if (n3 && c2) {
                   var d3 = Zr(Gr.timeRangesToArray(n3), o2);
@@ -2709,64 +2709,64 @@ var require_hls_min = __commonJS({
             } };
           }, r3.onBufferFlushing = function(e3, t3) {
             var r4 = this, i3 = t3.type, n2 = t3.startOffset, a2 = t3.endOffset;
-            i3 && "audio" !== i3 || this.unblockAudio(), i3 ? this.append(this.getFlushOp(i3, n2, a2), i3) : this.sourceBuffers.forEach(function(e4) {
+            i3 && "audio" !== i3 || this.unblockAudio(), i3 ? this.append(this.getFlushOp(i3, n2, a2), i3) : this.sourceBuffers.forEach((function(e4) {
               var t4 = e4[0];
               t4 && r4.append(r4.getFlushOp(t4, n2, a2), t4);
-            });
+            }));
           }, r3.onFragParsed = function(e3, t3) {
             var r4 = this, i3 = t3.frag, n2 = t3.part, a2 = t3.chunkMeta, s2 = [], o2 = n2 ? n2.elementaryStreams : i3.elementaryStreams;
-            o2[Y.AUDIOVIDEO] ? s2.push("audiovideo") : (o2[Y.AUDIO] && s2.push("audio"), o2[Y.VIDEO] && s2.push("video")), 0 === s2.length && this.log("Fragments must have at least one ElementaryStreamType set. " + i3.type + " " + i3.level + " " + (n2 ? "part: " + n2.index + " of " : "") + "sn: " + i3.sn), this.blockBuffers(function() {
+            o2[Y.AUDIOVIDEO] ? s2.push("audiovideo") : (o2[Y.AUDIO] && s2.push("audio"), o2[Y.VIDEO] && s2.push("video")), 0 === s2.length && this.log("Fragments must have at least one ElementaryStreamType set. " + i3.type + " " + i3.level + " " + (n2 ? "part: " + n2.index + " of " : "") + "sn: " + i3.sn), this.blockBuffers((function() {
               var e4 = self.performance.now();
               i3.stats.buffering.end = e4, n2 && (n2.stats.buffering.end = e4);
               var t4 = n2 ? n2.stats : i3.stats;
               r4.checkAppendProgress(i3, n2, a2, s2), r4.hls && (r4.hls.trigger(G.FRAG_BUFFERED, { frag: i3, part: n2, stats: t4, id: i3.type, chunkMeta: a2 }), !n2 && i3.gap && t4.retry && r4.log("Nothing buffered for " + i3.type + " level: " + i3.level + " sn: " + i3.sn + " retries " + t4.retry));
-            }, s2).catch(function(e4) {
+            }), s2).catch((function(e4) {
               r4.warn("Fragment buffered callback " + e4.message), r4.stepOperationQueue(r4.sourceBufferTypes);
-            });
+            }));
           }, r3.onFragChanged = function(e3, t3) {
             var r4, i3, n2 = this, a2 = null == (r4 = this.hls) ? void 0 : r4.config;
             if (a2) {
               var s2 = a2.backBufferLength, o2 = a2.frontBufferFlushThreshold;
               this.trimBuffers(o2, s2, t3.frag, t3.previousFrag);
               var l2 = t3.frag.elementaryStreams, u2 = this.appendErrors, d2 = null == (i3 = this.appendError) ? void 0 : i3.sourceBufferName;
-              Object.keys(l2).forEach(function(e4) {
+              Object.keys(l2).forEach((function(e4) {
                 l2[e4] && (u2[e4] = 0, e4 === d2 && (n2.appendError = void 0), "audio" === e4 || "video" === e4 ? (u2.audiovideo = 0, "audiovideo" === d2 && (n2.appendError = void 0)) : (u2.audio = 0, u2.video = 0, "audiovideo" !== d2 && (n2.appendError = void 0)));
-              });
+              }));
             }
           }, r3.onBufferEos = function(e3, t3) {
             var r4, i3 = this;
-            this.sourceBuffers.forEach(function(e4) {
+            this.sourceBuffers.forEach((function(e4) {
               var r5 = e4[0];
               if (r5) {
                 var n3 = i3.tracks[r5];
                 t3.type && t3.type !== r5 || (n3.ending = true, n3.ended || (n3.ended = true, i3.log(r5 + " buffer reached EOS")));
               }
-            });
+            }));
             var n2 = false !== (null == (r4 = this.overrides) ? void 0 : r4.endOfStream);
-            this.allTracksEnding ? (this.unblockAudio(), n2 ? (this.log("Queueing EOS"), this.blockUntilOpen(function() {
+            this.allTracksEnding ? (this.unblockAudio(), n2 ? (this.log("Queueing EOS"), this.blockUntilOpen((function() {
               if (i3.tracksEnded(), i3.allTracksEnding) {
                 var e4 = i3.mediaSource;
                 "open" === (null == e4 ? void 0 : e4.readyState) ? (i3.log("Calling mediaSource.endOfStream()"), e4.endOfStream(), i3.hls.trigger(G.BUFFERED_TO_END, void 0)) : e4 && i3.log("Could not call mediaSource.endOfStream(). mediaSource.readyState: " + e4.readyState);
               } else i3.log("EOS cancelled");
-            })) : (this.tracksEnded(), this.hls.trigger(G.BUFFERED_TO_END, void 0))) : "video" === t3.type && this.unblockAudio();
+            }))) : (this.tracksEnded(), this.hls.trigger(G.BUFFERED_TO_END, void 0))) : "video" === t3.type && this.unblockAudio();
           }, r3.tracksEnded = function() {
             var e3 = this;
-            this.sourceBuffers.forEach(function(t3) {
+            this.sourceBuffers.forEach((function(t3) {
               var r4 = t3[0];
               if (null !== r4) {
                 var i3 = e3.tracks[r4];
                 i3 && (i3.ending = false);
               }
-            });
+            }));
           }, r3.onLevelUpdated = function(e3, t3) {
             var r4 = t3.details;
             r4.fragments.length && (this.details = r4, this.updateDuration());
           }, r3.updateDuration = function() {
             var e3 = this;
-            this.blockUntilOpen(function() {
+            this.blockUntilOpen((function() {
               var t3 = e3.getDurationAndRange();
               t3 && e3.updateMediaSource(t3);
-            });
+            }));
           }, r3.onError = function(e3, t3) {
             if (t3.details === B.BUFFER_APPEND_ERROR && t3.frag) {
               var r4, i3 = null == (r4 = t3.errorAction) ? void 0 : r4.nextAutoLevel;
@@ -2786,9 +2786,9 @@ var require_hls_min = __commonJS({
               if (!s2.start || s2.first) {
                 var o2 = (null == a2 ? void 0 : a2.stats) === e3.stats ? a2 : void 0;
                 if (null == o2 || !o2.errored) {
-                  var l2 = i3.length > 0 && i3.every(function(e4) {
+                  var l2 = i3.length > 0 && i3.every((function(e4) {
                     return true === (null == o2 ? void 0 : o2.fullyBuffered[e4]);
-                  });
+                  }));
                   if (null != o2 && o2.progressed || l2) delete this.appendsWithoutProgress[n2];
                   else if (o2 || 0 !== i3.length) {
                     var u2 = (this.appendsWithoutProgress[n2] || 0) + 1, d2 = this.hls;
@@ -2832,7 +2832,7 @@ var require_hls_min = __commonJS({
             return n2 ? a2 = Math.min(a2, n2.startDTS) : (r4 && (a2 = Math.min(a2, r4.startDTS)), i3 && (a2 = Math.min(a2, i3.startDTS))), a2;
           }, r3.flushBackBuffer = function(e3, t3, r4) {
             var i3 = this;
-            this.sourceBuffers.forEach(function(e4) {
+            this.sourceBuffers.forEach((function(e4) {
               var t4 = e4[0], n2 = e4[1];
               if (n2) {
                 var a2 = Gr.getBuffered(n2);
@@ -2845,10 +2845,10 @@ var require_hls_min = __commonJS({
                   i3.hls.trigger(G.BUFFER_FLUSHING, { startOffset: 0, endOffset: r4, type: t4 });
                 }
               }
-            });
+            }));
           }, r3.flushFrontBuffer = function(e3, t3, r4) {
             var i3 = this;
-            this.sourceBuffers.forEach(function(t4) {
+            this.sourceBuffers.forEach((function(t4) {
               var n2 = t4[0], a2 = t4[1];
               if (a2) {
                 var s2 = Gr.getBuffered(a2), o2 = s2.length;
@@ -2857,7 +2857,7 @@ var require_hls_min = __commonJS({
                 if (r4 > l2 || e3 >= l2 && e3 <= u2) return;
                 i3.hls.trigger(G.BUFFER_FLUSHING, { startOffset: l2, endOffset: 1 / 0, type: n2 });
               }
-            });
+            }));
           }, r3.getDurationAndRange = function() {
             var e3, t3 = this.details, r4 = this.mediaSource;
             if (!t3 || !this.media || "open" !== (null == r4 ? void 0 : r4.readyState)) return null;
@@ -2886,16 +2886,16 @@ var require_hls_min = __commonJS({
             var e3 = this;
             if (this.sourceBufferCount) {
               var t3 = {};
-              this.sourceBuffers.forEach(function(r5) {
+              this.sourceBuffers.forEach((function(r5) {
                 var i3 = r5[0], n2 = r5[1];
                 if (i3) {
                   var a2 = e3.tracks[i3];
                   t3[i3] = { buffer: n2, container: a2.container, codec: a2.codec, supplemental: a2.supplemental, levelCodec: a2.levelCodec, id: a2.id, metadata: a2.metadata };
                 }
-              }), this.hls.trigger(G.BUFFER_CREATED, { tracks: t3 }), this.log("SourceBuffers created. Running queue: " + this.operationQueue), this.sourceBuffers.forEach(function(t4) {
+              })), this.hls.trigger(G.BUFFER_CREATED, { tracks: t3 }), this.log("SourceBuffers created. Running queue: " + this.operationQueue), this.sourceBuffers.forEach((function(t4) {
                 var r5 = t4[0];
                 e3.executeNext(r5);
-              });
+              }));
             } else {
               var r4 = new Error("could not create source buffer for media codec(s)");
               this.hls.trigger(G.ERROR, { type: U.MEDIA_ERROR, details: B.BUFFER_INCOMPATIBLE_CODECS_ERROR, fatal: true, error: r4, reason: r4.message });
@@ -2923,21 +2923,21 @@ var require_hls_min = __commonJS({
             e3 && (self.clearTimeout(e3.bufferAppendTimeoutId), e3.bufferAppendTimeoutId = void 0);
           }, r3.getTrackCodec = function(e3, t3) {
             var r4 = e3.supplemental, i3 = e3.codec;
-            r4 && ("video" === t3 || "audiovideo" === t3) && Pt(r4, "video") && (i3 = function(e4, t4) {
+            r4 && ("video" === t3 || "audiovideo" === t3) && Pt(r4, "video") && (i3 = (function(e4, t4) {
               var r5 = [];
               if (e4) for (var i4 = e4.split(","), n3 = 0; n3 < i4.length; n3++) Dt(i4[n3], "video") || r5.push(i4[n3]);
               return t4 && r5.push(t4), r5.join(",");
-            }(i3, r4));
+            })(i3, r4));
             var n2 = Nt(i3, e3.levelCodec);
             return n2 ? "audio" === t3.slice(0, 5) ? Ft(n2, this.appendSource) : n2 : "";
           }, r3.trackSourceBuffer = function(e3, t3) {
             var r4 = this, i3 = t3.buffer;
             if (i3) {
               var n2 = this.getTrackCodec(t3, e3);
-              this.tracks[e3] = { buffer: i3, codec: n2, container: t3.container, levelCodec: t3.levelCodec, supplemental: t3.supplemental, metadata: t3.metadata, id: t3.id, listeners: [] }, this.removeBufferListeners(e3), this.addBufferListener(e3, "updatestart", this.onSBUpdateStart), this.addBufferListener(e3, "updateend", this.onSBUpdateEnd), this.addBufferListener(e3, "error", this.onSBUpdateError), this.appendSource && this.addBufferListener(e3, "bufferedchange", function(e4, t4) {
+              this.tracks[e3] = { buffer: i3, codec: n2, container: t3.container, levelCodec: t3.levelCodec, supplemental: t3.supplemental, metadata: t3.metadata, id: t3.id, listeners: [] }, this.removeBufferListeners(e3), this.addBufferListener(e3, "updatestart", this.onSBUpdateStart), this.addBufferListener(e3, "updateend", this.onSBUpdateEnd), this.addBufferListener(e3, "error", this.onSBUpdateError), this.appendSource && this.addBufferListener(e3, "bufferedchange", (function(e4, t4) {
                 var i4 = t4.removedRanges;
                 null != i4 && i4.length && (r4.log(e4 + " buffer removed " + Hr(i4)), r4.hls.trigger(G.BUFFER_FLUSHED, { type: e4, start: i4.start(0), end: i4.end(i4.length - 1) }));
-              });
+              }));
             }
           }, r3.isMediaSourceReplaced = function(e3) {
             var t3;
@@ -2952,9 +2952,9 @@ var require_hls_min = __commonJS({
             if ("closed" !== (null == (t3 = this.mediaSource) ? void 0 : t3.readyState)) {
               var n2 = this.currentOp(e3);
               if (n2) {
-                if (n2.onComplete(), null == (r4 = this.tracks[e3]) || null == (r4 = r4.buffer) ? void 0 : r4.updating) return this.log(e3 + ' SourceBuffer updating on "updateend"'), void this.blockUntilOpen(function() {
+                if (n2.onComplete(), null == (r4 = this.tracks[e3]) || null == (r4 = r4.buffer) ? void 0 : r4.updating) return this.log(e3 + ' SourceBuffer updating on "updateend"'), void this.blockUntilOpen((function() {
                   i3.shiftAndExecuteNext(e3);
-                });
+                }));
                 this.shiftAndExecuteNext(e3);
               }
             } else this.resetBuffer(e3);
@@ -2979,9 +2979,9 @@ var require_hls_min = __commonJS({
             if (!n2) throw new qr("Attempting to append to the " + t3 + " SourceBuffer, but it does not exist");
             if (i3.ending = false, i3.ended = false, this.hls.config.appendTimeout !== 1 / 0) {
               var a2 = this.calculateAppendTimeoutTime(n2);
-              i3.bufferAppendTimeoutId = self.setTimeout(function() {
+              i3.bufferAppendTimeoutId = self.setTimeout((function() {
                 return r4.appendTimeoutHandler(t3, n2, a2);
-              }, a2);
+              }), a2);
             }
             n2.appendBuffer(e3);
           }, r3.appendTimeoutHandler = function(e3, t3, r4) {
@@ -3002,25 +3002,25 @@ var require_hls_min = __commonJS({
             return i3.len ? (r4 = Math.max(1e3 * i3.len, r4), Math.max(this.hls.config.appendTimeout, r4)) : r4;
           }, r3.blockUntilOpen = function(e3) {
             var t3 = this;
-            if (this.isUpdating() || this.isQueued()) this.blockBuffers(e3).catch(function(e4) {
+            if (this.isUpdating() || this.isQueued()) this.blockBuffers(e3).catch((function(e4) {
               t3.warn("SourceBuffer blocked callback " + e4), t3.stepOperationQueue(t3.sourceBufferTypes);
-            });
+            }));
             else try {
               e3();
             } catch (e4) {
               this.warn("Callback run without blocking " + this.operationQueue + " " + e4);
             }
           }, r3.isUpdating = function() {
-            return this.sourceBuffers.some(function(e3) {
+            return this.sourceBuffers.some((function(e3) {
               var t3 = e3[0], r4 = e3[1];
               return t3 && r4.updating;
-            });
+            }));
           }, r3.isQueued = function() {
             var e3 = this;
-            return this.sourceBuffers.some(function(t3) {
+            return this.sourceBuffers.some((function(t3) {
               var r4 = t3[0];
               return r4 && !!e3.currentOp(r4);
-            });
+            }));
           }, r3.isPending = function(e3) {
             return !!e3 && !e3.buffer;
           }, r3.isAudioBlocked = function() {
@@ -3031,18 +3031,18 @@ var require_hls_min = __commonJS({
           }, r3.blockBuffers = function(e3, t3) {
             var r4 = this;
             if (void 0 === t3 && (t3 = this.sourceBufferTypes), !t3.length) return this.log("Blocking operation requested, but no SourceBuffers exist"), Promise.resolve().then(e3);
-            var i3 = this.operationQueue, n2 = 2 === t3.length && this.isAudioBlocking() ? [this.appendBlocker("video")] : t3.map(function(e4) {
+            var i3 = this.operationQueue, n2 = 2 === t3.length && this.isAudioBlocking() ? [this.appendBlocker("video")] : t3.map((function(e4) {
               return r4.appendBlocker(e4);
-            });
-            return Promise.all(n2).then(function(t4) {
+            }));
+            return Promise.all(n2).then((function(t4) {
               i3 === r4.operationQueue && (e3(), r4.stepOperationQueue(r4.sourceBufferTypes));
-            });
+            }));
           }, r3.stepOperationQueue = function(e3) {
             var t3 = this;
-            e3.forEach(function(e4) {
+            e3.forEach((function(e4) {
               var r4, i3 = null == (r4 = t3.tracks[e4]) ? void 0 : r4.buffer;
               !i3 || i3.updating || "audio" === e4 && t3.isAudioBlocked() || t3.shiftAndExecuteNext(e4);
-            });
+            }));
           }, r3.append = function(e3, t3, r4) {
             this.operationQueue && this.operationQueue.append(e3, t3, r4);
           }, r3.insertNext = function(e3, t3) {
@@ -3068,35 +3068,35 @@ var require_hls_min = __commonJS({
             var t3 = this.tracks[e3];
             if (t3) {
               var r4 = t3.buffer;
-              r4 && (t3.listeners.forEach(function(e4) {
+              r4 && (t3.listeners.forEach((function(e4) {
                 Vr(r4, e4.event, e4.listener);
-              }), t3.listeners.length = 0);
+              })), t3.listeners.length = 0);
             }
           }, a(t2, [{ key: "mediaSourceOpenOrEnded", get: function() {
             var e3, t3 = null == (e3 = this.mediaSource) ? void 0 : e3.readyState;
             return "open" === t3 || "ended" === t3;
           } }, { key: "sourceBufferTracks", get: function() {
             var e3 = this;
-            return Object.keys(this.tracks).reduce(function(t3, r4) {
+            return Object.keys(this.tracks).reduce((function(t3, r4) {
               var i3 = e3.tracks[r4];
               return t3[r4] = { id: i3.id, container: i3.container, codec: i3.codec, levelCodec: i3.levelCodec }, t3;
-            }, {});
+            }), {});
           } }, { key: "bufferedToEnd", get: function() {
             var e3 = this;
-            return this.sourceBufferCount > 0 && !this.sourceBuffers.some(function(t3) {
+            return this.sourceBufferCount > 0 && !this.sourceBuffers.some((function(t3) {
               var r4 = t3[0];
               if (r4) {
                 var i3 = e3.tracks[r4];
                 if (i3) return !i3.ended || i3.ending;
               }
               return false;
-            });
+            }));
           } }, { key: "allTracksEnding", get: function() {
             var e3 = this;
-            return this.sourceBufferCount > 0 && !this.sourceBuffers.some(function(t3) {
+            return this.sourceBufferCount > 0 && !this.sourceBuffers.some((function(t3) {
               var r4, i3 = t3[0];
               return i3 && !(null != (r4 = e3.tracks[i3]) && r4.ended);
-            });
+            }));
           } }, { key: "tracksReady", get: function() {
             var e3 = this.pendingTrackCount;
             return e3 > 0 && (e3 >= this.bufferCodecEventsTotal || this.isPending(this.tracks.audiovideo));
@@ -3105,26 +3105,26 @@ var require_hls_min = __commonJS({
             if (t3) return (t3.src ? t3 : (null == (e3 = t3.querySelector) ? void 0 : e3.call(t3, "source")) || t3).src;
           } }, { key: "pendingTrackCount", get: function() {
             var e3 = this;
-            return Object.keys(this.tracks).reduce(function(t3, r4) {
+            return Object.keys(this.tracks).reduce((function(t3, r4) {
               return t3 + (e3.isPending(e3.tracks[r4]) ? 1 : 0);
-            }, 0);
+            }), 0);
           } }, { key: "sourceBufferCount", get: function() {
-            return this.sourceBuffers.reduce(function(e3, t3) {
+            return this.sourceBuffers.reduce((function(e3, t3) {
               return e3 + (t3[0] ? 1 : 0);
-            }, 0);
+            }), 0);
           } }, { key: "sourceBufferTypes", get: function() {
-            return this.sourceBuffers.map(function(e3) {
+            return this.sourceBuffers.map((function(e3) {
               return e3[0];
-            }).filter(function(e3) {
+            })).filter((function(e3) {
               return !!e3;
-            });
+            }));
           } }]);
-        }(ue);
+        })(ue);
         function zr(e2) {
           var t2 = e2.querySelectorAll("source");
-          [].slice.call(t2).forEach(function(t3) {
+          [].slice.call(t2).forEach((function(t3) {
             e2.removeChild(t3);
-          });
+          }));
         }
         function Qr(e2) {
           return "audio" === e2 ? 1 : 0;
@@ -3147,7 +3147,7 @@ var require_hls_min = __commonJS({
         function ei(e2, t2) {
           return t2.duration - e2 <= 0.05;
         }
-        var ti = "NOT_LOADED", ri = "APPENDING", ii = "PARTIAL", ni = "OK", ai = function() {
+        var ti = "NOT_LOADED", ri = "APPENDING", ii = "PARTIAL", ni = "OK", ai = (function() {
           function e2(e3) {
             this.activePartLists = /* @__PURE__ */ Object.create(null), this.endListFragments = /* @__PURE__ */ Object.create(null), this.fragments = /* @__PURE__ */ Object.create(null), this.timeRanges = /* @__PURE__ */ Object.create(null), this.bufferPadding = 0.2, this.hls = void 0, this.hasGaps = false, this.hls = e3, this._registerListeners();
           }
@@ -3183,17 +3183,17 @@ var require_hls_min = __commonJS({
             var s2 = this;
             this.timeRanges && (this.timeRanges[e3] = t3);
             var o2 = (null == n2 ? void 0 : n2.fragment.sn) || -1;
-            Object.keys(this.fragments).forEach(function(n3) {
+            Object.keys(this.fragments).forEach((function(n3) {
               var l2 = s2.fragments[n3];
               if (l2 && s2.hls) {
                 var u2 = l2.body;
                 if (!(o2 >= u2.sn)) if (l2.buffered || l2.loaded && !a2) {
                   var d2 = l2.range[e3];
                   if (d2) if (0 !== d2.time.length) {
-                    if (d2.time.some(function(e4) {
+                    if (d2.time.some((function(e4) {
                       var r4 = !s2.isTimeBuffered(e4.startPTS, e4.endPTS, t3);
                       return r4 && s2.removeFragment(u2), r4;
-                    }), i3 && i3 !== u2 && Rt()) {
+                    })), i3 && i3 !== u2 && Rt()) {
                       var h2 = i3.endPTS, f2 = u2.startPTS;
                       if (h2 && f2 && l2.range.video) {
                         var c2 = f2 - h2;
@@ -3203,28 +3203,28 @@ var require_hls_min = __commonJS({
                   } else s2.removeFragment(u2);
                 } else u2.type === r3 && s2.removeFragment(u2);
               }
-            });
+            }));
           }, t2.detectPartialFragments = function(e3) {
             var t3 = this, r3 = this.timeRanges, i3 = e3.frag, n2 = e3.part, a2 = e3.id;
             if (r3 && W(i3)) {
               var s2 = oi(i3), o2 = this.fragments[s2];
               if (!(!o2 || o2.buffered && i3.gap)) {
                 var l2 = !i3.relurl;
-                Object.keys(r3).forEach(function(e4) {
+                Object.keys(r3).forEach((function(e4) {
                   var s3 = i3.elementaryStreams[e4];
                   if (s3) {
                     var u3 = r3[e4], d3 = l2 || true === s3.partial;
                     o2.range[e4] = t3.getBufferedTimes(i3, n2, d3, u3), t3.detectEvictedFragments(e4, u3, a2, i3, n2);
                   }
-                }), o2.loaded = null;
+                })), o2.loaded = null;
                 var u2 = Object.keys(o2.range);
                 if (u2.length) {
                   if (this.bufferedEnd(o2, i3), si(o2) || this.removeParts(i3.sn - 1, i3.type), !n2) {
                     var d2 = Math.min(4e-3, i3.duration);
-                    u2.some(function(e4) {
+                    u2.some((function(e4) {
                       var r4, n3 = null == (r4 = o2.range[e4]) ? void 0 : r4.time, a3 = 0 === n3.length || 1 === n3.length && n3[0].endPTS - n3[0].startPTS < d2;
                       return a3 && t3.addAsGap(i3), a3;
-                    });
+                    }));
                   }
                 } else this.removeFragment(i3);
               }
@@ -3235,9 +3235,9 @@ var require_hls_min = __commonJS({
             e3.buffered = true, (e3.body.endList = t3.endList || e3.body.endList) && !t3.gap && (this.endListFragments[e3.body.type] = e3);
           }, t2.removeParts = function(e3, t3) {
             var r3 = this.activePartLists[t3];
-            r3 && (this.activePartLists[t3] = li(r3, function(t4) {
+            r3 && (this.activePartLists[t3] = li(r3, (function(t4) {
               return t4.fragment.sn >= e3;
-            }));
+            })));
           }, t2.fragBuffered = function(e3, t3) {
             var r3 = oi(e3), i3 = this.fragments[r3];
             return !i3 && t3 && (i3 = this.fragments[r3] = { body: e3, appendedPTS: null, loaded: null, buffered: false, range: /* @__PURE__ */ Object.create(null) }, e3.gap && (this.hasGaps = true)), i3 && (i3.loaded = null, this.bufferedEnd(i3, e3)), i3;
@@ -3256,10 +3256,10 @@ var require_hls_min = __commonJS({
             return n2;
           }, t2.getPartialFragment = function(e3) {
             var t3, r3, i3, n2 = null, a2 = 0, s2 = this.bufferPadding, o2 = this.fragments;
-            return Object.keys(o2).forEach(function(l2) {
+            return Object.keys(o2).forEach((function(l2) {
               var u2 = o2[l2];
               u2 && si(u2) && (r3 = u2.body.start - s2, i3 = u2.body.end + s2, e3 >= r3 && e3 <= i3 && (t3 = Math.min(e3 - r3, i3 - e3), a2 <= t3 && (n2 = u2.body, a2 = t3)));
-            }), n2;
+            })), n2;
           }, t2.isEndListAppended = function(e3) {
             var t3 = this.endListFragments[e3];
             return void 0 !== t3 && (t3.buffered || si(t3));
@@ -3318,41 +3318,41 @@ var require_hls_min = __commonJS({
             return a2 > 0 ? a2 : 0;
           }, t2.removeFragmentsInRange = function(e3, t3, r3, i3, n2) {
             var a2 = this;
-            i3 && !this.hasGaps || Object.keys(this.fragments).forEach(function(s2) {
+            i3 && !this.hasGaps || Object.keys(this.fragments).forEach((function(s2) {
               var o2 = a2.fragments[s2];
               if (o2) {
                 var l2 = o2.body;
                 l2.type !== r3 || i3 && !l2.gap || l2.start < t3 && l2.end > e3 && (o2.buffered || n2) && a2.removeFragment(l2);
               }
-            });
+            }));
           }, t2.removeFragment = function(e3) {
             var t3 = oi(e3);
             e3.clearElementaryStreamInfo();
             var r3 = this.activePartLists[e3.type];
             if (r3) {
               var i3 = e3.sn;
-              this.activePartLists[e3.type] = li(r3, function(e4) {
+              this.activePartLists[e3.type] = li(r3, (function(e4) {
                 return e4.fragment.sn !== i3;
-              });
+              }));
             }
             delete this.fragments[t3], e3.endList && delete this.endListFragments[e3.type];
           }, t2.gapFragments = function() {
             var e3 = this;
-            return this.hasGaps ? Object.keys(this.fragments).map(function(t3) {
+            return this.hasGaps ? Object.keys(this.fragments).map((function(t3) {
               var r3;
               return null == (r3 = e3.fragments[t3]) ? void 0 : r3.body;
-            }).filter(function(e4) {
+            })).filter((function(e4) {
               return !(null == e4 || !e4.gap);
-            }) : [];
+            })) : [];
           }, t2.removeAllFragments = function() {
             var e3;
             this.fragments = /* @__PURE__ */ Object.create(null), this.endListFragments = /* @__PURE__ */ Object.create(null), this.activePartLists = /* @__PURE__ */ Object.create(null), this.hasGaps = false;
             var t3 = null == (e3 = this.hls) || null == (e3 = e3.latestLevelDetails) ? void 0 : e3.partList;
-            t3 && t3.forEach(function(e4) {
+            t3 && t3.forEach((function(e4) {
               return e4.clearElementaryStreamInfo();
-            });
+            }));
           }, e2;
-        }();
+        })();
         function si(e2) {
           var t2, r3, i3, n2;
           return e2.buffered && !!(e2.body.gap || null != (t2 = e2.range.video) && t2.partial || null != (r3 = e2.range.audio) && r3.partial || null != (i3 = e2.range.audiovideo) && i3.partial || null != (n2 = e2.range.subs) && n2.partial);
@@ -3361,12 +3361,12 @@ var require_hls_min = __commonJS({
           return e2.type + "_" + e2.level + "_" + e2.sn;
         }
         function li(e2, t2) {
-          return e2.filter(function(e3) {
+          return e2.filter((function(e3) {
             var r3 = t2(e3);
             return r3 || e3.clearElementaryStreamInfo(), r3;
-          });
+          }));
         }
-        var ui = 0, di = 1, hi = function() {
+        var ui = 0, di = 1, hi = (function() {
           function e2(e3, t2, r3) {
             this.subtle = void 0, this.aesIV = void 0, this.aesMode = void 0, this.subtle = e3, this.aesIV = t2, this.aesMode = r3;
           }
@@ -3380,7 +3380,7 @@ var require_hls_min = __commonJS({
                 throw new Error("[AESCrypto] invalid aes mode " + this.aesMode);
             }
           }, e2;
-        }(), fi = function() {
+        })(), fi = (function() {
           function e2() {
             this.rcon = [0, 1, 2, 4, 8, 16, 32, 64, 128, 27, 54], this.subMix = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)], this.invSubMix = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)], this.sBox = new Uint32Array(256), this.invSBox = new Uint32Array(256), this.key = new Uint32Array(0), this.ksRows = 0, this.keySize = 0, this.keySchedule = void 0, this.invKeySchedule = void 0, this.initTable();
           }
@@ -3416,12 +3416,12 @@ var require_hls_min = __commonJS({
             }
             return C2.buffer;
           }, e2;
-        }(), ci = function() {
+        })(), ci = (function() {
           function e2(e3, t2, r3) {
             this.subtle = void 0, this.key = void 0, this.aesMode = void 0, this.subtle = e3, this.key = t2, this.aesMode = r3;
           }
           return e2.prototype.expandKey = function() {
-            var e3 = function(e4) {
+            var e3 = (function(e4) {
               switch (e4) {
                 case ui:
                   return "AES-CBC";
@@ -3430,10 +3430,10 @@ var require_hls_min = __commonJS({
                 default:
                   throw new Error("[FastAESKey] invalid aes mode " + e4);
               }
-            }(this.aesMode);
+            })(this.aesMode);
             return this.subtle.importKey("raw", this.key, { name: e3 }, false, ["encrypt", "decrypt"]);
           }, e2;
-        }(), gi = function() {
+        })(), gi = (function() {
           function e2(e3, t3) {
             if (this.logEnabled = true, this.decryptRange = void 0, this.subtle = null, this.softwareDecrypter = null, this.key = null, this.fastAesKey = null, this.remainderData = null, this.currentIV = null, this.currentResult = null, this.useSoftware = void 0, this.enableSoftwareAES = void 0, this.enableSoftwareAES = e3.enableSoftwareAES, true !== t3) try {
               var r3 = self.crypto;
@@ -3458,12 +3458,12 @@ var require_hls_min = __commonJS({
             this.currentResult = null, this.currentIV = null, this.remainderData = null, this.softwareDecrypter && (this.softwareDecrypter = null);
           }, t2.decrypt = function(e3, t3, r3, i3, n2) {
             var a2 = this;
-            return this.decryptRange = n2, this.useSoftware || n2 ? new Promise(function(n3, s2) {
+            return this.decryptRange = n2, this.useSoftware || n2 ? new Promise((function(n3, s2) {
               var o2 = ArrayBuffer.isView(e3) ? e3 : new Uint8Array(e3);
               a2.softwareDecrypt(o2, t3, r3, i3);
               var l2 = a2.flush();
               l2 ? n3(l2.buffer) : s2(new Error("[softwareDecrypt] Failed to decrypt data"));
-            }) : this.webCryptoDecrypt(new Uint8Array(e3), t3, r3, i3);
+            })) : this.webCryptoDecrypt(new Uint8Array(e3), t3, r3, i3);
           }, t2.softwareDecrypt = function(e3, t3, r3, i3) {
             var n2 = this.currentIV, a2 = this.currentResult, s2 = this.remainderData;
             if (i3 !== ui || 16 !== t3.byteLength) return me.warn("SoftwareDecrypt: can only handle AES-128-CBC"), null;
@@ -3481,11 +3481,11 @@ var require_hls_min = __commonJS({
               if (!this.subtle) return Promise.resolve(this.onWebCryptoError(e3, t3, r3, i3));
               this.key = t3, this.fastAesKey = new ci(this.subtle, t3, i3);
             }
-            return this.fastAesKey.expandKey().then(function(t4) {
+            return this.fastAesKey.expandKey().then((function(t4) {
               return n2.subtle ? (n2.logOnce("WebCrypto AES decrypt"), new hi(n2.subtle, new Uint8Array(r3), i3).decrypt(e3.buffer, t4)) : Promise.reject(new Error("web crypto not initialized"));
-            }).catch(function(a2) {
+            })).catch((function(a2) {
               return me.warn("[decrypter]: WebCrypto Error, disable WebCrypto API, " + a2.name + ": " + a2.message), n2.onWebCryptoError(e3, t3, r3, i3);
-            });
+            }));
           }, t2.onWebCryptoError = function(e3, t3, r3, i3) {
             var n2 = this.enableSoftwareAES;
             if (n2) {
@@ -3500,7 +3500,7 @@ var require_hls_min = __commonJS({
           }, t2.logOnce = function(e3) {
             this.logEnabled && (me.log("[decrypter]: " + e3), this.logEnabled = false);
           }, e2;
-        }(), vi = Math.pow(2, 17), mi = function() {
+        })(), vi = Math.pow(2, 17), mi = (function() {
           function e2(e3) {
             this.config = void 0, this.loader = null, this.partLoadTimeout = -1, this.config = e3;
           }
@@ -3514,11 +3514,11 @@ var require_hls_min = __commonJS({
             if (!a2) return Promise.reject(new Ti({ type: U.NETWORK_ERROR, details: B.FRAG_LOAD_ERROR, fatal: false, frag: e3, error: new Error("Fragment does not have a " + (a2 ? "part list" : "url")), networkDetails: null }));
             this.abort();
             var s2 = this.config, o2 = s2.fLoader, l2 = s2.loader;
-            return new Promise(function(u2, d2) {
+            return new Promise((function(u2, d2) {
               if (n2.loader && n2.loader.destroy(), e3.gap) {
-                if (e3.tagList.some(function(e4) {
+                if (e3.tagList.some((function(e4) {
                   return "GAP" === e4[0];
-                })) return void d2(Ei(e3));
+                }))) return void d2(Ei(e3));
                 e3.gap = false;
               }
               var h2 = n2.loader = o2 ? new o2(s2) : new l2(s2), f2 = pi(e3, null, t3);
@@ -3543,17 +3543,17 @@ var require_hls_min = __commonJS({
                 };
               }
               h2.load(f2, v2, m2);
-            });
+            }));
           }, t2.gateProgress = function(e3, t3) {
             var r3 = e3;
             if (t3) {
               var i3 = [], n2 = false;
-              t3.then(function() {
-                n2 = true, i3.forEach(function(t4) {
+              t3.then((function() {
+                n2 = true, i3.forEach((function(t4) {
                   return e3(t4);
-                }), i3.length = 0;
-              }).catch(function() {
-              }), r3 = function(t4) {
+                })), i3.length = 0;
+              })).catch((function() {
+              })), r3 = function(t4) {
                 n2 ? e3(t4) : i3.push(t4);
               };
             }
@@ -3562,7 +3562,7 @@ var require_hls_min = __commonJS({
             var i3 = this;
             this.abort();
             var n2 = this.config, a2 = n2.fLoader, s2 = n2.loader;
-            return new Promise(function(o2, l2) {
+            return new Promise((function(o2, l2) {
               if (i3.loader && i3.loader.destroy(), e3.gap || t3.gap) l2(Ei(e3, t3));
               else {
                 var u2 = i3.loader = a2 ? new a2(n2) : new s2(n2), d2 = pi(e3, t3);
@@ -3580,7 +3580,7 @@ var require_hls_min = __commonJS({
                   i3.resetLoader(e3, u2), l2(new Ti({ type: U.NETWORK_ERROR, details: B.FRAG_LOAD_TIMEOUT, fatal: false, frag: e3, part: t3, error: new Error("Timeout after " + f2.timeout + "ms"), networkDetails: a3, stats: r4 }));
                 } });
               }
-            });
+            }));
           }, t2.updateStatsFromPart = function(e3, t3) {
             var r3 = e3.stats, i3 = t3.stats, n2 = i3.total;
             if (r3.loaded += i3.loaded, n2) {
@@ -3592,7 +3592,7 @@ var require_hls_min = __commonJS({
           }, t2.resetLoader = function(e3, t3) {
             e3.loader = null, e3.url = null, this.loader === t3 && (self.clearTimeout(this.partLoadTimeout), this.loader = null), t3.destroy();
           }, e2;
-        }();
+        })();
         function pi(e2, t2, r3) {
           void 0 === t2 && (t2 = null);
           var i3 = t2 || e2, n2 = { type: V.MEDIA_FRAGMENT, frag: e2, part: t2, responseType: "arraybuffer", url: i3.url, headers: {}, rangeStart: 0, rangeEnd: 0 }, a2 = yi(e2, t2, r3);
@@ -3612,13 +3612,13 @@ var require_hls_min = __commonJS({
           var r3 = new Error("GAP " + (e2.gap ? "tag" : "attribute") + " found"), i3 = { type: U.MEDIA_ERROR, details: B.FRAG_GAP, fatal: false, frag: e2, error: r3, networkDetails: null };
           return t2 && (i3.part = t2), (t2 || e2).stats.aborted = true, new Ti(i3);
         }
-        var Ti = function(e2) {
+        var Ti = (function(e2) {
           function t2(t3) {
             var r3;
             return (r3 = e2.call(this, t3.error.message) || this).data = void 0, r3.data = t3, r3;
           }
           return d(t2, e2), t2;
-        }(E(Error)), Si = function(e2) {
+        })(E(Error)), Si = (function(e2) {
           function t2(t3, r4) {
             var i3;
             return (i3 = e2.call(this, t3, r4) || this)._boundTick = void 0, i3._tickTimer = null, i3._tickInterval = null, i3._tickCallCount = 0, i3._boundTick = i3.tick.bind(i3), i3;
@@ -3646,7 +3646,7 @@ var require_hls_min = __commonJS({
             this.clearNextTick(), this._tickTimer = self.setTimeout(this._boundTick, 0);
           }, r3.doTick = function() {
           }, t2;
-        }(ue), Ai = function(e2, t2, r3, i3, n2, a2, s2, o2, l2) {
+        })(ue), Ai = function(e2, t2, r3, i3, n2, a2, s2, o2, l2) {
           void 0 === i3 && (i3 = 0), void 0 === n2 && (n2 = -1), void 0 === a2 && (a2 = false), this.level = void 0, this.sn = void 0, this.part = void 0, this.id = void 0, this.size = void 0, this.partial = void 0, this.iframe = void 0, this.duration = void 0, this.decryptRange = void 0, this.transmuxing = { start: 0, executeStart: 0, executeEnd: 0, end: 0 }, this.buffering = { audio: { start: 0, executeStart: 0, executeEnd: 0, end: 0 }, video: { start: 0, executeStart: 0, executeEnd: 0, end: 0 }, audiovideo: { start: 0, executeStart: 0, executeEnd: 0, end: 0 } }, this.level = e2, this.sn = t2, this.id = r3, this.size = i3, this.part = n2, this.partial = a2, this.duration = s2 || 0, this.decryptRange = l2, this.iframe = o2 || false;
         }, Ii = /\{\$([a-zA-Z0-9-_]+)\}/g;
         function Li(e2) {
@@ -3655,10 +3655,10 @@ var require_hls_min = __commonJS({
         function Ri(e2, t2) {
           if (null !== e2.variableList || e2.hasVariableRefs) {
             var r3 = e2.variableList;
-            return t2.replace(Ii, function(t3) {
+            return t2.replace(Ii, (function(t3) {
               var i3 = t3.substring(2, t3.length - 1), n2 = null == r3 ? void 0 : r3[i3];
               return void 0 === n2 ? (e2.playlistParsingError || (e2.playlistParsingError = new Error('Missing preceding EXT-X-DEFINE tag for Variable Reference: "' + i3 + '"')), t3) : n2;
-            });
+            }));
           }
           return t2;
         }
@@ -3683,7 +3683,7 @@ var require_hls_min = __commonJS({
             n2 || (e2.variableList = n2 = {}), n2[i3] = r3[i3];
           } else e2.playlistParsingError || (e2.playlistParsingError = new Error('EXT-X-DEFINE IMPORT attribute not found in Multivariant Playlist: "' + i3 + '"'));
         }
-        var Di = /^(\d+)x(\d+)$/, Pi = /(.+?)=(".*?"|.*?)(?:,|$)/g, _i = function() {
+        var Di = /^(\d+)x(\d+)$/, Pi = /(.+?)=(".*?"|.*?)(?:,|$)/g, _i = (function() {
           function e2(t3, r3) {
             "string" == typeof t3 && (t3 = e2.parseAttrList(t3, r3)), l(this, t3);
           }
@@ -3711,9 +3711,9 @@ var require_hls_min = __commonJS({
             return this[e3];
           }, t2.enumeratedStringList = function(e3, t3) {
             var r3 = this[e3];
-            return (r3 ? r3.split(/[ ,]+/) : []).reduce(function(e4, t4) {
+            return (r3 ? r3.split(/[ ,]+/) : []).reduce((function(e4, t4) {
               return e4[t4.toLowerCase()] = true, e4;
-            }, t3);
+            }), t3);
           }, t2.bool = function(e3) {
             return "YES" === this[e3];
           }, t2.decimalResolution = function(e3) {
@@ -3773,16 +3773,16 @@ var require_hls_min = __commonJS({
             }
             return i3;
           }, a(e2, [{ key: "clientAttrs", get: function() {
-            return Object.keys(this).filter(function(e3) {
+            return Object.keys(this).filter((function(e3) {
               return "X-" === e3.substring(0, 2);
-            });
+            }));
           } }]);
-        }();
+        })();
         function Ci(e2) {
           return "SCTE35-OUT" === e2 || "SCTE35-IN" === e2 || "SCTE35-CMD" === e2;
         }
-        var wi = function() {
-          return a(function(e2, t2, r3) {
+        var wi = (function() {
+          return a((function(e2, t2, r3) {
             var i3;
             if (void 0 === r3 && (r3 = 0), this.attr = void 0, this.tagAnchor = void 0, this.tagOrder = void 0, this._startDate = void 0, this._endDate = void 0, this._dateAtEnd = void 0, this._cue = void 0, this._badValueForSameId = void 0, this.tagAnchor = (null == t2 ? void 0 : t2.tagAnchor) || null, this.tagOrder = null != (i3 = null == t2 ? void 0 : t2.tagOrder) ? i3 : r3, t2) {
               var n2 = t2.attr;
@@ -3796,7 +3796,7 @@ var require_hls_min = __commonJS({
               var s2 = (null == t2 ? void 0 : t2.endDate) || new Date(e2["END-DATE"]);
               x(s2.getTime()) && (this._endDate = s2);
             }
-          }, [{ key: "id", get: function() {
+          }), [{ key: "id", get: function() {
             return this.attr.ID;
           } }, { key: "class", get: function() {
             return this.attr.CLASS;
@@ -3830,11 +3830,11 @@ var require_hls_min = __commonJS({
           } }, { key: "invalidReason", get: function() {
             return this.id ? this._badValueForSameId ? "Date range " + this._badValueForSameId + " mismatch" : x(this.startDate.getTime()) ? !this.isInterstitial || "X-ASSET-URI" in this.attr || "X-ASSET-LIST" in this.attr ? this.isValid ? null : "Unknown (check DURATION(|END|NEXT), CLASS, and CUE)" : "Interstitial Date range missing X-ASSET-(LIST|URI)" : "Date range invalid start date" : "Missing ID";
           } }]);
-        }();
+        })();
         function Oi(e2, t2) {
-          return e2.length === t2.length && !e2.some(function(e3, r3) {
+          return e2.length === t2.length && !e2.some((function(e3, r3) {
             return e3 !== t2[r3];
-          });
+          }));
         }
         function Mi(e2, t2) {
           return !e2 && !t2 || !(!e2 || !t2) && Oi(e2, t2);
@@ -3854,9 +3854,9 @@ var require_hls_min = __commonJS({
           }
         }
         function Ni(e2) {
-          return Uint8Array.from(unescape(encodeURIComponent(e2)), function(e3) {
+          return Uint8Array.from(unescape(encodeURIComponent(e2)), (function(e3) {
             return e3.charCodeAt(0);
-          });
+          }));
         }
         function Ui(e2) {
           var t2 = function(e3, t3, r3) {
@@ -3903,9 +3903,9 @@ var require_hls_min = __commonJS({
           }
         }
         function zi(e2) {
-          var t2 = e2.drmSystems, r3 = e2.widevineLicenseUrl, i3 = t2 ? [Ki.FAIRPLAY, Ki.WIDEVINE, Ki.PLAYREADY, Ki.CLEARKEY].filter(function(e3) {
+          var t2 = e2.drmSystems, r3 = e2.widevineLicenseUrl, i3 = t2 ? [Ki.FAIRPLAY, Ki.WIDEVINE, Ki.PLAYREADY, Ki.CLEARKEY].filter((function(e3) {
             return !!t2[e3];
-          }) : [];
+          })) : [];
           return !i3[Ki.WIDEVINE] && r3 && i3.push(Ki.WIDEVINE), i3;
         }
         var Qi, $i = null != Gi && null != (Qi = Gi.navigator) && Qi.requestMediaKeySystemAccess ? self.navigator.requestMediaKeySystemAccess.bind(self.navigator) : null;
@@ -3920,7 +3920,7 @@ var require_hls_min = __commonJS({
           }
           return null;
         }
-        var Zi = {}, en = function() {
+        var Zi = {}, en = (function() {
           function e2(e3, t3, r3, i3, n2, a2) {
             void 0 === i3 && (i3 = [1]), void 0 === n2 && (n2 = null), this.uri = void 0, this.method = void 0, this.keyFormat = void 0, this.keyFormatVersions = void 0, this.encrypted = void 0, this.isCommonEncryption = void 0, this.iv = null, this.key = null, this.keyId = null, this.pssh = null, this.scheme = void 0, this.method = e3, this.uri = t3, this.keyFormat = r3, this.keyFormatVersions = i3, this.iv = n2, this.encrypted = !!e3 && "NONE" !== e3, this.isCommonEncryption = this.encrypted && !xi(e3), null != a2 && a2.startsWith("0x") && (this.keyId = new Uint8Array(Fe(a2)));
           }
@@ -3953,10 +3953,10 @@ var require_hls_min = __commonJS({
             if (!this.encrypted || !this.uri) return null;
             if (xi(this.method)) {
               var n2 = this.iv;
-              return n2 || ("number" != typeof t3 && (me.warn('missing IV for initialization segment with method="' + this.method + '" - compliance issue'), t3 = 0), n2 = function(e3) {
+              return n2 || ("number" != typeof t3 && (me.warn('missing IV for initialization segment with method="' + this.method + '" - compliance issue'), t3 = 0), n2 = (function(e3) {
                 for (var t4 = new Uint8Array(16), r4 = 12; r4 < 16; r4++) t4[r4] = e3 >> 8 * (15 - r4) & 255;
                 return t4;
-              }(t3)), new e2(this.method, this.uri, "identity", this.keyFormatVersions, n2);
+              })(t3)), new e2(this.method, this.uri, "identity", this.keyFormatVersions, n2);
             }
             if (this.keyId) {
               var a2 = Zi[this.uri];
@@ -3966,9 +3966,9 @@ var require_hls_min = __commonJS({
             if (o2) switch (this.keyFormat) {
               case ji:
                 if (this.pssh = o2, !this.keyId) {
-                  var l2 = pt(o2.buffer).filter(function(e3) {
+                  var l2 = pt(o2.buffer).filter((function(e3) {
                     return e3.systemId === qi;
-                  });
+                  }));
                   if (l2.length) {
                     var u2, d2 = l2[0];
                     this.keyId = null != (u2 = d2.kids) && u2.length ? d2.kids[0] : null;
@@ -3988,12 +3988,12 @@ var require_hls_min = __commonJS({
                 }
                 this.keyId = f2;
             }
-            return 16 !== (null == (i3 = this.keyId) ? void 0 : i3.byteLength) && (s2 = function(e3) {
+            return 16 !== (null == (i3 = this.keyId) ? void 0 : i3.byteLength) && (s2 = (function(e3) {
               var t4 = null == e3 ? void 0 : e3[ji];
               return t4 ? t4.keyId : null;
-            }(r3), s2 || (s2 = tn(r3)) || (s2 = Zi[this.uri]), s2 && (this.keyId = s2, e2.setKeyIdForUri(this.uri, s2))), this;
+            })(r3), s2 || (s2 = tn(r3)) || (s2 = Zi[this.uri]), s2 && (this.keyId = s2, e2.setKeyIdForUri(this.uri, s2))), this;
           }, e2;
-        }();
+        })();
         function tn(e2) {
           var t2 = null == e2 ? void 0 : e2[Yi];
           if (t2) {
@@ -4002,7 +4002,7 @@ var require_hls_min = __commonJS({
           }
           return null;
         }
-        var rn = /#EXT-X-STREAM-INF:([^\r\n]*)(?:[\r\n](?:#[^\r\n]*)?)*([^\r\n]+)|#EXT-X-(I-FRAME-STREAM-INF|SESSION-DATA|SESSION-KEY|DEFINE|CONTENT-STEERING|START):([^\r\n]*)(?:[\r\n]+|$)/g, nn = /#EXT-X-MEDIA:(.*)/g, an = /^#EXT(?:INF|-X-TARGETDURATION):/m, sn = new RegExp([/#EXTINF:\s*(\d+(?:\.\d*)?|\.\d+)?(?:,(.*)\s+)?/.source, /(?!#) *(\S[^\r\n]*)/.source, /#.*/.source].join("|"), "g"), on = new RegExp([/#EXT-X-(PROGRAM-DATE-TIME|BYTERANGE|DATERANGE|DEFINE|KEY|MAP|PART|PART-INF|PLAYLIST-TYPE|PRELOAD-HINT|RENDITION-REPORT|SERVER-CONTROL|SKIP|START):(.+)/.source, /#EXT-X-(BITRATE|DISCONTINUITY-SEQUENCE|MEDIA-SEQUENCE|TARGETDURATION|VERSION): *(\d+)/.source, /#EXT-X-(DISCONTINUITY|ENDLIST|GAP|INDEPENDENT-SEGMENTS|I-FRAMES-ONLY)/.source, /(#)([^:]*):(.*)/.source, /(#)(.*)(?:.*)\r?\n?/.source].join("|")), ln = function() {
+        var rn = /#EXT-X-STREAM-INF:([^\r\n]*)(?:[\r\n](?:#[^\r\n]*)?)*([^\r\n]+)|#EXT-X-(I-FRAME-STREAM-INF|SESSION-DATA|SESSION-KEY|DEFINE|CONTENT-STEERING|START):([^\r\n]*)(?:[\r\n]+|$)/g, nn = /#EXT-X-MEDIA:(.*)/g, an = /^#EXT(?:INF|-X-TARGETDURATION):/m, sn = new RegExp([/#EXTINF:\s*(\d+(?:\.\d*)?|\.\d+)?(?:,(.*)\s+)?/.source, /(?!#) *(\S[^\r\n]*)/.source, /#.*/.source].join("|"), "g"), on = new RegExp([/#EXT-X-(PROGRAM-DATE-TIME|BYTERANGE|DATERANGE|DEFINE|KEY|MAP|PART|PART-INF|PLAYLIST-TYPE|PRELOAD-HINT|RENDITION-REPORT|SERVER-CONTROL|SKIP|START):(.+)/.source, /#EXT-X-(BITRATE|DISCONTINUITY-SEQUENCE|MEDIA-SEQUENCE|TARGETDURATION|VERSION): *(\d+)/.source, /#EXT-X-(DISCONTINUITY|ENDLIST|GAP|INDEPENDENT-SEGMENTS|I-FRAMES-ONLY)/.source, /(#)([^:]*):(.*)/.source, /(#)(.*)(?:.*)\r?\n?/.source].join("|")), ln = (function() {
           function e2() {
           }
           return e2.findGroup = function(e3, t2) {
@@ -4049,11 +4049,11 @@ var require_hls_min = __commonJS({
             var v2 = a2.length > 0 && a2.length < n2.levels.length;
             return n2.levels = v2 ? a2 : n2.levels, 0 === n2.levels.length && (n2.playlistParsingError = new Error("no levels found in manifest")), n2;
           }, e2.parseMasterPlaylistMedia = function(t2, r3, i3) {
-            var n2, a2 = {}, s2 = i3.levels, o2 = { AUDIO: s2.map(function(e3) {
+            var n2, a2 = {}, s2 = i3.levels, o2 = { AUDIO: s2.map((function(e3) {
               return { id: e3.attrs.AUDIO, audioCodec: e3.audioCodec };
-            }), SUBTITLES: s2.map(function(e3) {
+            })), SUBTITLES: s2.map((function(e3) {
               return { id: e3.attrs.SUBTITLES, textCodec: e3.textCodec };
-            }), "CLOSED-CAPTIONS": [] }, l2 = 0;
+            })), "CLOSED-CAPTIONS": [] }, l2 = 0;
             for (nn.lastIndex = 0; null !== (n2 = nn.exec(t2)); ) {
               var u2 = new _i(n2[1], i3), d2 = u2.TYPE;
               if (d2) {
@@ -4157,9 +4157,9 @@ var require_hls_min = __commonJS({
                     "IMPORT" in H2 ? ki(c2, H2, a2) : bi(c2, H2, t2);
                     break;
                   case "DISCONTINUITY-SEQUENCE":
-                    0 !== c2.startCC && En(c2, O2, o2), c2.startCC = T2 = parseInt(M2), g2.forEach(function(e4) {
+                    0 !== c2.startCC && En(c2, O2, o2), c2.startCC = T2 = parseInt(M2), g2.forEach((function(e4) {
                       return e4 && (e4.cc = T2);
-                    });
+                    }));
                     break;
                   case "KEY":
                     var Y2 = fn(M2, t2, c2);
@@ -4223,17 +4223,17 @@ var require_hls_min = __commonJS({
             if ((E2 += c2.skippedSegments * c2.targetduration) > 0 && se2 && le2) {
               c2.averagetargetduration = E2 / se2;
               var ue2 = le2.sn;
-              c2.endSN = "initSegment" !== ue2 ? ue2 : 0, c2.live || (le2.endList = true), L2 > 0 && (function(e4, t3, r4) {
+              c2.endSN = "initSegment" !== ue2 ? ue2 : 0, c2.live || (le2.endList = true), L2 > 0 && ((function(e4, t3, r4) {
                 if (r4 || (r4 = e4[t3]), r4) for (var i4 = t3; i4--; ) {
                   var n3 = e4[i4];
                   if (!n3) return;
                   n3.programDateTime = r4.programDateTime - 1e3 * n3.duration, r4 = n3;
                 }
-              }(g2, L2, L2 > se2 - 1 ? I2 : null), oe2 && v2.unshift(oe2));
+              })(g2, L2, L2 > se2 - 1 ? I2 : null), oe2 && v2.unshift(oe2));
             }
             return c2.fragmentHint && (E2 += c2.fragmentHint.duration), c2.totalduration = E2, v2.length && c2.dateRangeTagCount && oe2 && dn(v2, c2), c2.endCC = T2, c2;
           }, e2;
-        }();
+        })();
         function un(e2, t2, r3, i3, n2, a2) {
           var s2;
           if (void 0 === t2) return null;
@@ -4291,19 +4291,19 @@ var require_hls_min = __commonJS({
           return x(t2) ? t2 : null;
         }
         function gn(e2, t2) {
-          var r3 = (e2 || "").split(/[ ,]+/).filter(function(e3) {
+          var r3 = (e2 || "").split(/[ ,]+/).filter((function(e3) {
             return e3;
-          });
-          ["video", "audio", "text", "image"].forEach(function(e3) {
-            var i3 = r3.filter(function(t3) {
+          }));
+          ["video", "audio", "text", "image"].forEach((function(e3) {
+            var i3 = r3.filter((function(t3) {
               return Dt(t3, e3);
-            });
-            i3.length && (t2[e3 + "Codec"] = i3.map(function(e4) {
-              return e4.split("/")[0];
-            }).join(","), r3 = r3.filter(function(e4) {
-              return -1 === i3.indexOf(e4);
             }));
-          }), t2.unknownCodecs = r3;
+            i3.length && (t2[e3 + "Codec"] = i3.map((function(e4) {
+              return e4.split("/")[0];
+            })).join(","), r3 = r3.filter((function(e4) {
+              return -1 === i3.indexOf(e4);
+            })));
+          })), t2.unknownCodecs = r3;
         }
         function vn(e2, t2, r3) {
           var i3 = t2[r3];
@@ -4318,9 +4318,9 @@ var require_hls_min = __commonJS({
         function yn(e2, t2, r3) {
           e2.levelkeys = t2;
           var i3 = r3.encryptedFragments;
-          i3.length && i3[i3.length - 1].levelkeys === t2 || !Object.keys(t2).some(function(e3) {
+          i3.length && i3[i3.length - 1].levelkeys === t2 || !Object.keys(t2).some((function(e3) {
             return t2[e3].isCommonEncryption;
-          }) || i3.push(e2);
+          })) || i3.push(e2);
         }
         function En(e2, t2, r3) {
           e2.playlistParsingError = new Error("#EXT-X-" + t2 + " must not appear more than once (" + r3[0] + ")");
@@ -4362,7 +4362,7 @@ var require_hls_min = __commonJS({
                 break;
               }
             }
-            e2.fragmentHint && delete e2.fragmentHint.endPTS, function(e3, t3, r4) {
+            e2.fragmentHint && delete e2.fragmentHint.endPTS, (function(e3, t3, r4) {
               for (var i4, n3 = t3.skippedSegments, a3 = Math.max(e3.startSN, t3.startSN) - t3.startSN, s3 = (e3.fragmentHint ? 1 : 0) + (n3 ? t3.endSN : Math.min(e3.endSN, t3.endSN)) - t3.startSN, o3 = t3.startSN - e3.startSN, l2 = t3.fragmentHint ? t3.fragments.concat(t3.fragmentHint) : t3.fragments, u3 = null != (i4 = e3.fragmentHint) && i4.duration ? e3.fragments.concat(e3.fragmentHint) : e3.fragments, d3 = a3; d3 <= s3; d3++) {
                 var h3 = u3[o3 + d3], f3 = l2[d3];
                 if (n3 && !f3 && h3 && (f3 = t3.fragments[d3] = h3), h3 && f3) {
@@ -4372,48 +4372,48 @@ var require_hls_min = __commonJS({
                   if (h3.cc !== f3.cc) return void (t3.playlistParsingError = Rn("discontinuity sequence mismatch (" + h3.cc + "!=" + f3.cc + ")", e3, t3, 0, f3));
                 }
               }
-            }(e2, t2, function(e3, r4, a3, s3) {
+            })(e2, t2, (function(e3, r4, a3, s3) {
               if (r4.cc !== e3.cc && (e3.cc > r4.cc || t2.skippedSegments)) {
                 for (var o3 = e3.cc - r4.cc, l2 = a3; l2 < s3.length; l2++) s3[l2].cc += o3;
                 t2.endCC = s3[s3.length - 1].cc;
               }
               x(e3.startPTS) && x(e3.endPTS) && (r4.setStart(r4.startPTS = e3.startPTS), r4.startDTS = e3.startDTS, r4.maxStartPTS = e3.maxStartPTS, r4.endPTS = e3.endPTS, r4.endDTS = e3.endDTS, r4.minEndPTS = e3.minEndPTS, r4.setDuration(e3.endPTS - e3.startPTS), r4.duration && (i3 = r4), t2.PTSKnown = t2.alignedSliding = true), e3.hasStreams && (r4.elementaryStreams = e3.elementaryStreams), r4.loader = e3.loader, r4.gap = e3.gap || r4.gap, e3.hasStats && (r4.stats = e3.stats), e3.initSegment && (r4.initSegment = e3.initSegment, n2 = e3.initSegment);
-            });
+            }));
             var u2 = t2.fragments, d2 = t2.fragmentHint ? u2.concat(t2.fragmentHint) : u2;
-            if (n2 && d2.forEach(function(e3) {
+            if (n2 && d2.forEach((function(e3) {
               var t3;
               !e3 || e3.initSegment && e3.initSegment.relurl !== (null == (t3 = n2) ? void 0 : t3.relurl) || (e3.initSegment = n2);
-            }), t2.skippedSegments) {
-              if (t2.deltaUpdateFailed = u2.some(function(e3) {
+            })), t2.skippedSegments) {
+              if (t2.deltaUpdateFailed = u2.some((function(e3) {
                 return !e3;
-              }), t2.deltaUpdateFailed) {
+              })), t2.deltaUpdateFailed) {
                 r3.warn("[level-helper] Previous playlist missing segments skipped in delta playlist");
                 for (var h2 = t2.skippedSegments; h2--; ) u2.shift();
                 t2.startSN = u2[0].sn;
               } else {
-                t2.canSkipDateRanges && (t2.dateRanges = function(e3, t3, r4) {
+                t2.canSkipDateRanges && (t2.dateRanges = (function(e3, t3, r4) {
                   var i4 = t3.dateRanges, n3 = t3.recentlyRemovedDateranges, a3 = l({}, e3);
-                  n3 && n3.forEach(function(e4) {
+                  n3 && n3.forEach((function(e4) {
                     delete a3[e4];
-                  });
+                  }));
                   var s3 = Object.keys(a3).length;
-                  return s3 ? (Object.keys(i4).forEach(function(e4) {
+                  return s3 ? (Object.keys(i4).forEach((function(e4) {
                     var t4 = a3[e4], n4 = new wi(i4[e4].attr, t4);
                     n4.isValid ? (a3[e4] = n4, t4 || (n4.tagOrder += s3)) : r4.warn('Ignoring invalid Playlist Delta Update DATERANGE tag: "' + ar(i4[e4].attr) + '"');
-                  }), a3) : i4;
-                }(e2.dateRanges, t2, r3));
-                var f2 = e2.fragments.filter(function(e3) {
+                  })), a3) : i4;
+                })(e2.dateRanges, t2, r3));
+                var f2 = e2.fragments.filter((function(e3) {
                   return e3.rawProgramDateTime;
-                });
+                }));
                 if (e2.hasProgramDateTime && !t2.hasProgramDateTime) for (var c2 = 1; c2 < d2.length; c2++) null === d2[c2].programDateTime && mn(d2[c2], d2[c2 - 1], f2);
                 dn(f2, t2);
               }
               t2.endCC = u2[u2.length - 1].cc;
             } else if (t2.startSN > e2.endSN && u2[0].cc < e2.endCC) {
               var g2 = e2.endCC - u2[0].cc;
-              d2.forEach(function(e3) {
+              d2.forEach((function(e3) {
                 e3.cc += g2;
-              }), t2.endCC += g2;
+              })), t2.endCC += g2;
             }
             if (!t2.startCC) {
               var v2, m2 = Dn(e2, t2.startSN - 1);
@@ -4424,9 +4424,9 @@ var require_hls_min = __commonJS({
                 var s3 = e3[n3], o3 = t3[n3 + i4];
                 s3 && o3 && s3.index === o3.index && s3.fragment.sn === o3.fragment.sn ? r4(s3, o3) : i4--;
               }
-            })(e2.partList, t2.partList, function(e3, t3) {
+            })(e2.partList, t2.partList, (function(e3, t3) {
               t3.elementaryStreams = e3.elementaryStreams, t3.stats = e3.stats, t3.gap = e3.gap || t3.gap;
-            }), i3 ? (t2.iframesOnly && (i3.type, H.MAIN), An(t2, i3, i3.startPTS, i3.endPTS, i3.startDTS, i3.endDTS, 0, r3)) : bn(e2, t2), u2.length && (t2.totalduration = t2.edge - u2[0].start), t2.driftStartTime = e2.driftStartTime, t2.driftStart = e2.driftStart;
+            })), i3 ? (t2.iframesOnly && (i3.type, H.MAIN), An(t2, i3, i3.startPTS, i3.endPTS, i3.startDTS, i3.endDTS, 0, r3)) : bn(e2, t2), u2.length && (t2.totalduration = t2.edge - u2[0].start), t2.driftStartTime = e2.driftStartTime, t2.driftStart = e2.driftStart;
             var p2 = t2.advancedDateTime;
             if (t2.advanced && p2) {
               var y2 = t2.edge;
@@ -4448,12 +4448,12 @@ var require_hls_min = __commonJS({
             if (t2.skippedSegments || 0 !== t2.fragmentStart) return o2;
             o2 = e2.fragmentStart, null == i3 || i3.log("Aligning playlists based on first SN " + t2.startSN + " (diff: " + o2 + ")");
           }
-          return function(e3, t3) {
+          return (function(e3, t3) {
             if (t3) {
               for (var r4 = e3.fragments, i4 = e3.skippedSegments; i4 < r4.length; i4++) r4[i4].addStart(t3);
               e3.fragmentHint && e3.fragmentHint.addStart(t3);
             }
-          }(t2, o2), o2;
+          })(t2, o2), o2;
         }
         function kn(e2, t2) {
           void 0 === t2 && (t2 = 1 / 0);
@@ -4484,12 +4484,12 @@ var require_hls_min = __commonJS({
           return null;
         }
         function Cn(e2) {
-          e2.forEach(function(e3, t2) {
+          e2.forEach((function(e3, t2) {
             var r3;
-            null == (r3 = e3.details) || r3.fragments.forEach(function(e4) {
+            null == (r3 = e3.details) || r3.fragments.forEach((function(e4) {
               e4.level = t2, e4.initSegment && (e4.initSegment.level = t2);
-            });
-          });
+            }));
+          }));
         }
         function wn(e2, t2) {
           return !(e2 === t2 || !t2) && On(e2) !== On(t2);
@@ -4513,24 +4513,24 @@ var require_hls_min = __commonJS({
           t2.fragmentHint && xn(t2.fragmentHint, e2), t2.alignedSliding = true;
         }
         function Nn(e2, t2, r3) {
-          e2 && (function(e3, t3, r4) {
-            if (function(e4, t4) {
+          e2 && ((function(e3, t3, r4) {
+            if ((function(e4, t4) {
               return !!(e4 && t4.startCC < e4.endCC && t4.endCC > e4.startCC);
-            }(t3, e3)) {
+            })(t3, e3)) {
               var i3 = Math.min(t3.endCC, e3.endCC), n2 = Mn(t3.fragments, i3), a2 = Mn(e3.fragments, i3);
               if (n2 && a2) {
                 var s2 = n2.start - a2.start;
                 r4.log("Aligning playlists using dicontinuity sequence " + i3 + " (diff: " + s2 + ")"), Fn(s2, e3);
               }
             }
-          }(t2, e2, r3), t2.alignedSliding || function(e3, t3, r4) {
+          })(t2, e2, r3), t2.alignedSliding || (function(e3, t3, r4) {
             if (e3.hasProgramDateTime && t3.hasProgramDateTime) {
               var i3, n2, a2 = e3.fragments, s2 = t3.fragments;
               if (a2.length && s2.length) {
                 var o2 = Math.min(t3.endCC, e3.endCC);
-                t3.startCC < o2 && e3.startCC < o2 && (i3 = Mn(s2, o2), n2 = Mn(a2, o2)), i3 && n2 || (n2 = Mn(a2, (i3 = s2[Math.floor(s2.length / 2)] || s2.filter(function(e4) {
+                t3.startCC < o2 && e3.startCC < o2 && (i3 = Mn(s2, o2), n2 = Mn(a2, o2)), i3 && n2 || (n2 = Mn(a2, (i3 = s2[Math.floor(s2.length / 2)] || s2.filter((function(e4) {
                   return !!e4;
-                })[0]).cc) || a2[Math.floor(a2.length / 2)]);
+                }))[0]).cc) || a2[Math.floor(a2.length / 2)]);
                 var l2 = i3.programDateTime, u2 = n2.programDateTime;
                 if (l2 && u2) {
                   var d2 = (u2 - l2) / 1e3;
@@ -4542,9 +4542,9 @@ var require_hls_min = __commonJS({
                 }
               }
             }
-          }(t2, e2, r3), t2.alignedSliding || t2.skippedSegments || bn(e2, t2, false, r3));
+          })(t2, e2, r3), t2.alignedSliding || t2.skippedSegments || bn(e2, t2, false, r3));
         }
-        var Un = { STOPPED: "STOPPED", IDLE: "IDLE", KEY_LOADING: "KEY_LOADING", FRAG_LOADING: "FRAG_LOADING", FRAG_LOADING_WAITING_RETRY: "FRAG_LOADING_WAITING_RETRY", WAITING_TRACK: "WAITING_TRACK", PARSING: "PARSING", PARSED: "PARSED", ENDED: "ENDED", ERROR: "ERROR", WAITING_INIT_PTS: "WAITING_INIT_PTS", WAITING_LEVEL: "WAITING_LEVEL" }, Bn = function(e2) {
+        var Un = { STOPPED: "STOPPED", IDLE: "IDLE", KEY_LOADING: "KEY_LOADING", FRAG_LOADING: "FRAG_LOADING", FRAG_LOADING_WAITING_RETRY: "FRAG_LOADING_WAITING_RETRY", WAITING_TRACK: "WAITING_TRACK", PARSING: "PARSING", PARSED: "PARSED", ENDED: "ENDED", ERROR: "ERROR", WAITING_INIT_PTS: "WAITING_INIT_PTS", WAITING_LEVEL: "WAITING_LEVEL" }, Bn = (function(e2) {
           function t2(t3, r4, i3, n2, a2) {
             var s2;
             return (s2 = e2.call(this, n2, t3.logger) || this).hls = void 0, s2.fragPrevious = null, s2.fragCurrent = null, s2.fragPlaying = null, s2.fragmentTracker = void 0, s2.transmuxer = null, s2._state = Un.STOPPED, s2.playlistType = void 0, s2.media = null, s2.mediaBuffer = null, s2.config = void 0, s2.bitrateTest = false, s2.lastCurrentTime = 0, s2.nextLoadPosition = 0, s2.startPosition = -1, s2.startTimeOffset = null, s2.retryDate = 0, s2.levels = null, s2.fragmentLoader = void 0, s2.initFragmentLoader = void 0, s2.keyLoader = void 0, s2.levelLastLoaded = null, s2.startFragRequested = false, s2.decrypter = void 0, s2.initPTS = [], s2.buffering = true, s2.loadingParts = false, s2.loopSn = void 0, s2.onMediaSeeking = function() {
@@ -4620,9 +4620,9 @@ var require_hls_min = __commonJS({
               if (i3.ended && (this.log("MSE detaching and video ended, reset startPosition"), this.startPosition = this.lastCurrentTime = 0), Vr(i3, "seeking", this.onMediaSeeking), Vr(i3, "ended", this.onMediaEnded), this.media = this.mediaBuffer = null, this.loopSn = void 0, r4) return this.resetLoadingState(), void this.resetTransmuxer();
               this.loadingParts = false;
               var n2 = this.fragmentTracker, a2 = n2.gapFragments();
-              n2.removeAllFragments(), a2.forEach(function(e4) {
+              n2.removeAllFragments(), a2.forEach((function(e4) {
                 return n2.addAsGap(e4);
-              }), this.stopLoad();
+              })), this.stopLoad();
             }
           }, r3.onManifestLoading = function() {
             this.initPTS = [], this.fragPlaying = this.levels = this.levelLastLoaded = this.fragCurrent = null, this.lastCurrentTime = this.nextLoadPosition = 0, this.startPosition = -1, this.startFragRequested = false;
@@ -4637,19 +4637,19 @@ var require_hls_min = __commonJS({
             this.startFragRequested = true, this._loadFragForPlayback(e3, t3, r4);
           }, r3._loadFragForPlayback = function(e3, t3, r4) {
             var i3 = this;
-            this._doFragLoad(e3, t3, r4, function(e4) {
+            this._doFragLoad(e3, t3, r4, (function(e4) {
               var t4 = e4.frag;
               if (i3.fragContextChanged(t4)) return i3.warn(t4.type + " sn: " + t4.sn + (e4.part ? " part: " + e4.part.index : "") + " of " + i3.fragInfo(t4, false, e4.part) + " was dropped during download."), void i3.fragmentTracker.removeFragment(t4);
               var r5 = ++t4.stats.chunkCount;
               i3.log("load progress " + t4.type + " sn: " + t4.sn + (e4.part ? " part: " + e4.part.index : "") + " of " + i3.fragInfo(t4, false, e4.part) + " chunk: " + r5), i3._handleFragmentLoadProgress(e4);
-            }).then(function(e4) {
+            })).then((function(e4) {
               if (e4) {
                 var t4 = i3.state, r5 = e4.frag;
                 i3.fragContextChanged(r5) ? (t4 === Un.FRAG_LOADING || !i3.fragCurrent && t4 === Un.PARSING) && (i3.fragmentTracker.removeFragment(r5), i3.state = Un.IDLE) : ("payload" in e4 && (i3.log("Loaded " + r5.type + " sn: " + r5.sn + " of " + i3.playlistLabel() + " " + r5.level + " (bytes " + r5.stats.loaded + ")"), i3.hls.trigger(G.FRAG_LOADED, e4)), i3._handleFragmentLoadComplete(e4));
               }
-            }).catch(function(t4) {
+            })).catch((function(t4) {
               i3.state !== Un.STOPPED && i3.state !== Un.ERROR && (i3.log("Frag error " + e3.type + " sn:" + e3.sn + " cc:" + e3.cc + ": " + ((null == t4 ? void 0 : t4.message) || t4)), i3.resetFragmentLoading(e3));
-            });
+            }));
           }, r3.clearTrackerIfNeeded = function(e3) {
             var t3, r4 = this.fragmentTracker;
             if (r4.getState(e3) === ri) {
@@ -4676,34 +4676,34 @@ var require_hls_min = __commonJS({
             }
           }, r3._loadInitSegment = function(e3) {
             var t3 = this, r4 = this.hls;
-            return this.initFragmentLoader.abort(), r4.trigger(G.FRAG_LOADING, { frag: e3, targetBufferTime: 0 }), this.initFragmentLoader.load(e3).then(function(e4) {
+            return this.initFragmentLoader.abort(), r4.trigger(G.FRAG_LOADING, { frag: e3, targetBufferTime: 0 }), this.initFragmentLoader.load(e3).then((function(e4) {
               var r5, i3 = e4.frag;
               if (!t3.levels || !X(i3, null == (r5 = t3.fragCurrent) ? void 0 : r5.initSegment)) throw new Ti({ type: U.NETWORK_ERROR, details: B.INTERNAL_ABORTED, error: new Error("init load aborted"), fatal: false, frag: i3, networkDetails: null });
               return e4;
-            }).then(function(e4) {
+            })).then((function(e4) {
               var i3 = e4.frag, n2 = e4.payload, a2 = i3.decryptdata;
               if (n2 && n2.byteLength > 0 && null != a2 && a2.key && a2.iv && xi(a2.method)) {
                 var s2 = self.performance.now(), o2 = yi(i3, null, t3.iframesOnly).decryptRange;
-                return t3.decrypter.decrypt(new Uint8Array(n2), a2.key.buffer, a2.iv.buffer, Fi(a2.method), o2).catch(function(e5) {
+                return t3.decrypter.decrypt(new Uint8Array(n2), a2.key.buffer, a2.iv.buffer, Fi(a2.method), o2).catch((function(e5) {
                   throw r4.trigger(G.ERROR, { type: U.MEDIA_ERROR, details: B.FRAG_DECRYPT_ERROR, fatal: false, error: e5, reason: e5.message, frag: i3 }), t3.fragmentLoader.abort(), e5;
-                }).then(function(n3) {
+                })).then((function(n3) {
                   var a3 = self.performance.now();
                   return r4.trigger(G.FRAG_DECRYPTED, { frag: i3, part: null, payload: n3, stats: { tstart: s2, tdecrypt: a3 } }), e4.payload = n3, t3.completeInitSegmentLoad(e4);
-                });
+                }));
               }
               return t3.completeInitSegmentLoad(e4);
-            });
+            }));
           }, r3.completeInitSegmentLoad = function(e3) {
             var t3 = e3.frag.stats;
             e3.frag.data = new Uint8Array(e3.payload), t3.parsing.start = t3.buffering.start = self.performance.now(), t3.parsing.end = t3.buffering.end = self.performance.now();
           }, r3.loadInitSegmentIfNeeded = function(e3) {
             var t3, r4 = this, i3 = e3.initSegment;
-            if (!this.bitrateTest && W(e3) && i3 && !i3.data) return (!i3.encrypted || null != (t3 = i3.decryptdata) && t3.key ? this._loadInitSegment(i3) : this.keyLoader.load(i3).then(function() {
+            if (!this.bitrateTest && W(e3) && i3 && !i3.data) return (!i3.encrypted || null != (t3 = i3.decryptdata) && t3.key ? this._loadInitSegment(i3) : this.keyLoader.load(i3).then((function() {
               return r4._loadInitSegment(i3);
-            })).catch(function(t4) {
+            }))).catch((function(t4) {
               if (r4.state === Un.STOPPED || r4.state === Un.ERROR) throw t4;
               throw "data" in t4 && (r4.fragmentLoader.abort(), r4.handleFragLoadError(t4, e3)), r4.resetFragmentLoading(e3), t4;
-            });
+            }));
           }, r3.unhandledEncryptionError = function(e3, t3) {
             var r4, i3, n2 = e3.tracks;
             if (n2 && !t3.encrypted && (null != (r4 = n2.audio) && r4.encrypted || null != (i3 = n2.video) && i3.encrypted) && (!this.config.emeEnabled || !this.keyLoader.emeController)) {
@@ -4720,9 +4720,9 @@ var require_hls_min = __commonJS({
               var i3;
               if (e3.type !== H.SUBTITLE) {
                 var n2 = e3.elementaryStreams;
-                if (!Object.keys(n2).some(function(e4) {
+                if (!Object.keys(n2).some((function(e4) {
                   return !!n2[e4];
-                })) return void (this.state = Un.IDLE);
+                }))) return void (this.state = Un.IDLE);
               }
               var a2 = null == (i3 = this.levels) ? void 0 : i3[e3.level];
               null != a2 && a2.fragmentError && (t3 || this.fragmentTracker.getState(e3) !== ii) && (this.log("Resetting level fragment error count of " + a2.fragmentError + " on frag buffered"), a2.fragmentError = 0, e3.stats.retry = 0);
@@ -4731,17 +4731,17 @@ var require_hls_min = __commonJS({
           }, r3._handleFragmentLoadComplete = function(e3) {
             var t3 = this.transmuxer;
             if (t3) {
-              var r4 = e3.frag, i3 = e3.part, n2 = e3.partsLoaded, a2 = !n2 || 0 === n2.length || n2.some(function(e4) {
+              var r4 = e3.frag, i3 = e3.part, n2 = e3.partsLoaded, a2 = !n2 || 0 === n2.length || n2.some((function(e4) {
                 return !e4;
-              }), s2 = yi(r4, i3).decryptRange, o2 = new Ai(r4.level, r4.sn, r4.stats.chunkCount + 1, 0, i3 ? i3.index : -1, !a2, r4.duration, this.iframesOnly, s2);
+              })), s2 = yi(r4, i3).decryptRange, o2 = new Ai(r4.level, r4.sn, r4.stats.chunkCount + 1, 0, i3 ? i3.index : -1, !a2, r4.duration, this.iframesOnly, s2);
               this.log("load complete " + r4.type + " sn: " + r4.sn + (i3 ? " part: " + i3.index : "") + " of " + this.fragInfo(r4, false, i3)), t3.flush(o2);
             }
           }, r3._handleFragmentLoadProgress = function(e3) {
           }, r3.loadKeyFor = function(e3, t3, r4) {
             var i3, n2 = this, a2 = null;
-            return !e3.encrypted || null != (i3 = e3.decryptdata) && i3.key ? e3.encrypted || (a2 = this.keyLoader.loadClear(e3, t3.encryptedFragments, this.startFragRequested)) && this.log("[eme] blocking frag sn: " + e3.sn + " load until media-keys acquired") : (this.log("Loading key for " + e3.sn + " of [" + t3.startSN + "-" + t3.endSN + "], " + this.playlistLabel() + " " + e3.level), this.state = Un.KEY_LOADING, a2 = this.keyLoader.load(e3, r4).then(function(e4) {
+            return !e3.encrypted || null != (i3 = e3.decryptdata) && i3.key ? e3.encrypted || (a2 = this.keyLoader.loadClear(e3, t3.encryptedFragments, this.startFragRequested)) && this.log("[eme] blocking frag sn: " + e3.sn + " load until media-keys acquired") : (this.log("Loading key for " + e3.sn + " of [" + t3.startSN + "-" + t3.endSN + "], " + this.playlistLabel() + " " + e3.level), this.state = Un.KEY_LOADING, a2 = this.keyLoader.load(e3, r4).then((function(e4) {
               if (!n2.fragContextChanged(e4.frag)) return n2.hls.trigger(G.KEY_LOADED, e4), n2.state === Un.KEY_LOADING && (n2.state = Un.IDLE), e4;
-            }), this.hls.trigger(G.KEY_LOADING, { frag: e3 })), a2;
+            })), this.hls.trigger(G.KEY_LOADING, { frag: e3 })), a2;
           }, r3._doFragLoad = function(e3, t3, r4, i3) {
             var n2 = this;
             void 0 === r4 && (r4 = null), this.fragCurrent = e3;
@@ -4767,62 +4767,62 @@ var require_hls_min = __commonJS({
                   var g2 = this.loadInitSegmentIfNeeded(e3);
                   if (c2 || g2) {
                     var v2 = !!c2;
-                    f2 = Promise.all([c2, g2]).then(function(r5) {
+                    f2 = Promise.all([c2, g2]).then((function(r5) {
                       var a3 = r5[0];
                       return !v2 || a3 && !n2.fragContextChanged(a3.frag) ? n2.doFragPartsLoad(e3, h2, t3, i3) : null;
-                    }).catch(function(t4) {
+                    })).catch((function(t4) {
                       return n2.handleFragLoadError(t4, e3);
-                    });
-                  } else f2 = this.doFragPartsLoad(e3, h2, t3, i3).catch(function(t4) {
+                    }));
+                  } else f2 = this.doFragPartsLoad(e3, h2, t3, i3).catch((function(t4) {
                     return n2.handleFragLoadError(t4, e3);
-                  });
+                  }));
                   return this.hls.trigger(G.FRAG_LOADING, { frag: e3, part: h2, targetBufferTime: r4 }), null === this.fragCurrent ? Promise.reject(new Error("frag load aborted, context changed in FRAG_LOADING parts")) : f2;
                 }
                 if (!e3.url || this.loadedEndOfParts(u2, r4)) return Promise.resolve(null);
               }
             }
-            if (this.loadingParts) this.log("LL-Part loading OFF after next part miss @" + r4 + " Check buffer at sn: " + e3.sn + " loaded parts: " + (null == (s2 = a2.partList) ? void 0 : s2.filter(function(e4) {
+            if (this.loadingParts) this.log("LL-Part loading OFF after next part miss @" + r4 + " Check buffer at sn: " + e3.sn + " loaded parts: " + (null == (s2 = a2.partList) ? void 0 : s2.filter((function(e4) {
               return e4.loaded;
-            }).map(function(e4) {
+            })).map((function(e4) {
               return "[" + e4.start + "-" + e4.end + "]";
-            }))), this.loadingParts = false;
+            })))), this.loadingParts = false;
             else if (!e3.url) return Promise.resolve(null);
             if (!this.filterReplacedPrimary(e3, t3.details)) return Promise.resolve(null);
             var m2, p2 = this.loadInitSegmentIfNeeded(e3), y2 = this.loadKeyFor(e3, a2, p2);
-            if (this.fragContextChanged(e3)) return this.log("Context changed in KEY_LOADING sn: " + e3.sn + " " + e3.relurl + " > " + (null == (m2 = this.fragCurrent) ? void 0 : m2.relurl)), null == p2 || p2.catch(function() {
+            if (this.fragContextChanged(e3)) return this.log("Context changed in KEY_LOADING sn: " + e3.sn + " " + e3.relurl + " > " + (null == (m2 = this.fragCurrent) ? void 0 : m2.relurl)), null == p2 || p2.catch((function() {
               return null;
-            }), null == y2 || y2.catch(function() {
+            })), null == y2 || y2.catch((function() {
               return null;
-            }), Promise.resolve(null);
+            })), Promise.resolve(null);
             this.log("Loading " + e3.type + " sn: " + e3.sn + " of " + this.fragInfo(e3, false) + " cc: " + e3.cc + " [" + a2.startSN + "-" + a2.endSN + "], target: " + r4 + (e3.byteRange.length ? " range:" + e3.byteRange.join("-") : "")), x(e3.sn) && !this.bitrateTest && (this.nextLoadPosition = e3.start + e3.duration), this.state = Un.FRAG_LOADING;
             var E2, T2 = this.config.progressive && e3.type !== H.SUBTITLE;
-            return E2 = T2 && y2 ? y2.then(function(t4) {
+            return E2 = T2 && y2 ? y2.then((function(t4) {
               return !t4 || n2.fragContextChanged(t4.frag) ? null : n2.fragmentLoader.load(e3, n2.iframesOnly, i3, p2);
-            }).catch(function(t4) {
+            })).catch((function(t4) {
               return n2.handleFragLoadError(t4, e3);
-            }) : Promise.all([this.fragmentLoader.load(e3, this.iframesOnly, T2 ? i3 : void 0, T2 ? p2 : void 0), y2, p2]).then(function(e4) {
+            })) : Promise.all([this.fragmentLoader.load(e3, this.iframesOnly, T2 ? i3 : void 0, T2 ? p2 : void 0), y2, p2]).then((function(e4) {
               var t4 = e4[0];
               return !T2 && i3 && i3(t4), t4;
-            }).catch(function(t4) {
+            })).catch((function(t4) {
               return n2.handleFragLoadError(t4, e3);
-            }), this.hls.trigger(G.FRAG_LOADING, { frag: e3, targetBufferTime: r4 }), null === this.fragCurrent ? Promise.reject(new Error("frag load aborted, context changed in FRAG_LOADING")) : Promise.all([E2, p2]).then(function(e4) {
+            })), this.hls.trigger(G.FRAG_LOADING, { frag: e3, targetBufferTime: r4 }), null === this.fragCurrent ? Promise.reject(new Error("frag load aborted, context changed in FRAG_LOADING")) : Promise.all([E2, p2]).then((function(e4) {
               return e4[0];
-            });
+            }));
           }, r3.doFragPartsLoad = function(e3, t3, r4, i3) {
             var n2 = this;
-            return new Promise(function(a2, s2) {
+            return new Promise((function(a2, s2) {
               var o2, l2 = [], u2 = null == (o2 = r4.details) ? void 0 : o2.partList, d2 = function(t4) {
-                n2.fragmentLoader.loadPart(e3, t4, i3).then(function(i4) {
+                n2.fragmentLoader.loadPart(e3, t4, i3).then((function(i4) {
                   l2[t4.index] = i4;
                   var s3 = i4.part;
                   n2.hls.trigger(G.FRAG_LOADED, i4);
                   var o3 = Pn(r4.details, e3.sn, t4.index + 1) || _n(u2, e3.sn, t4.index + 1);
                   if (!o3) return a2({ frag: e3, part: s3, partsLoaded: l2 });
                   d2(o3);
-                }).catch(s2);
+                })).catch(s2);
               };
               d2(t3);
-            });
+            }));
           }, r3.handleFragLoadError = function(e3, t3) {
             if ("data" in e3) {
               var r4 = e3.data;
@@ -4977,7 +4977,7 @@ var require_hls_min = __commonJS({
           }, r3.getInitialLiveFragment = function(e3) {
             var t3 = e3.fragments, r4 = this.fragPrevious, i3 = null;
             if (r4) {
-              if (e3.hasProgramDateTime && (i3 = function(e4, t4, r5) {
+              if (e3.hasProgramDateTime && (i3 = (function(e4, t4, r5) {
                 if (null === t4 || !Array.isArray(e4) || !e4.length || !x(t4)) return null;
                 if (t4 < (e4[0].programDateTime || 0)) return null;
                 if (t4 >= (e4[e4.length - 1].endProgramDateTime || 0)) return null;
@@ -4986,7 +4986,7 @@ var require_hls_min = __commonJS({
                   if (Sr(t4, r5, n3)) return n3;
                 }
                 return null;
-              }(t3, r4.endProgramDateTime, this.config.maxFragLookUpTolerance), i3 && this.log("Live playlist, switching playlist, load frag with same PDT: " + r4.programDateTime)), !i3) {
+              })(t3, r4.endProgramDateTime, this.config.maxFragLookUpTolerance), i3 && this.log("Live playlist, switching playlist, load frag with same PDT: " + r4.programDateTime)), !i3) {
                 var n2 = r4.sn + 1;
                 if (n2 >= e3.startSN && n2 <= e3.endSN) {
                   var a2 = t3[n2 - e3.startSN];
@@ -5003,9 +5003,9 @@ var require_hls_min = __commonJS({
             var i3, n2, a2 = this.config, s2 = this.fragPrevious, o2 = r4.fragments, l2 = r4.endSN, u2 = r4.fragmentHint, d2 = a2.maxFragLookUpTolerance, h2 = r4.partList, f2 = !!(this.loadingParts && null != h2 && h2.length && u2);
             if (f2 && !this.bitrateTest && h2[h2.length - 1].fragment.sn === u2.sn && (o2 = o2.concat(u2), l2 = u2.sn), s2 && this.fragmentTracker.getState(s2) === ti && (s2 = null), i3 = e3 < t3 ? Er(s2, o2, e3, e3 < this.lastCurrentTime || e3 > t3 - d2 || null != (n2 = this.media) && n2.paused || this.loadingParts || !this.startFragRequested ? 0 : d2) : o2[o2.length - 1]) {
               var c2 = i3.sn, g2 = c2 - r4.startSN, v2 = this.fragmentTracker.getState(i3);
-              if ((v2 === ni || v2 === ii && i3.gap) && (s2 = i3), q(i3, s2) && (!f2 || h2[0].fragment.sn > c2 || !r4.live || !h2.some(function(e4) {
+              if ((v2 === ni || v2 === ii && i3.gap) && (s2 = i3), q(i3, s2) && (!f2 || h2[0].fragment.sn > c2 || !r4.live || !h2.some((function(e4) {
                 return e4.fragment.sn === c2 && !e4.loaded && !e4.gap;
-              }))) {
+              })))) {
                 var m2 = o2[g2 + 1];
                 i3 = i3.sn < l2 && this.fragmentTracker.getState(m2) !== ni ? m2 : null;
               }
@@ -5115,7 +5115,7 @@ var require_hls_min = __commonJS({
           }, r3.updateLevelTiming = function(e3, t3, r4, i3) {
             var n2 = this, a2 = r4.details;
             if (a2) {
-              if (this.log("update level timing " + e3.type + " sn: " + e3.sn + (t3 ? " part: " + t3.index : "") + " of " + this.fragInfo(e3, false, t3)), !Object.keys(e3.elementaryStreams).reduce(function(s3, o3) {
+              if (this.log("update level timing " + e3.type + " sn: " + e3.sn + (t3 ? " part: " + t3.index : "") + " of " + this.fragInfo(e3, false, t3)), !Object.keys(e3.elementaryStreams).reduce((function(s3, o3) {
                 var l3 = e3.elementaryStreams[o3];
                 if (l3) {
                   var u3 = l3.endPTS - l3.startPTS;
@@ -5124,7 +5124,7 @@ var require_hls_min = __commonJS({
                   return i3.partial ? t3 && 0 === i3.part && (d3 = t3.start - l3.startPTS, e3.startPTS = e3.maxStartPTS = l3.startPTS, e3.startDTS = l3.startDTS, 0 !== e3.start && e3.setStart(l3.startPTS), In(a2, e3, d3)) : d3 = An(a2, e3, l3.startPTS, l3.endPTS, l3.startDTS, l3.endDTS, n2.iframesOnly, n2), n2.hls.trigger(G.LEVEL_PTS_UPDATED, { details: a2, level: r4, drift: d3, type: o3, frag: e3, part: t3, start: l3.startPTS, end: l3.endPTS }), true;
                 }
                 return s3;
-              }, false)) {
+              }), false)) {
                 var s2, o2, l2, u2, d2 = null === (null == (s2 = this.transmuxer) ? void 0 : s2.error), h2 = null != (null == (o2 = this.transmuxer) ? void 0 : o2.error), f2 = (null != (l2 = null == (u2 = this.levels) ? void 0 : u2.length) ? l2 : 0) > 1;
                 if ((0 === r4.fragmentError || d2 && (r4.fragmentError < 2 || e3.endList) || h2 && f2) && this.treatAsGap(e3, r4), d2) {
                   var c2 = new Error("Found no media in " + this.playlistLabel() + " " + e3.level + " " + (t3 ? "part: " + t3.index + " of " : "") + "sn: " + e3.sn + " at playlist time: " + e3.start + ". Resetting transmuxer to fallback to playlist timing");
@@ -5258,7 +5258,7 @@ var require_hls_min = __commonJS({
             var t3 = this._state;
             t3 !== e3 && (this._state = e3, this.log(t3 + "->" + e3));
           } }]);
-        }(Si);
+        })(Si);
         function Gn(e2, t2, r3) {
           if (t2) for (var i3 = t2.length; i3--; ) {
             var n2 = t2[i3].interstitial, a2 = n2.startTime, s2 = Math.min(a2 + n2.duration, n2.resumeTime);
@@ -5272,7 +5272,7 @@ var require_hls_min = __commonJS({
         function Kn(e2) {
           return !!e2.interstitialsController && false !== e2.enableInterstitialPlayback;
         }
-        var Vn = function() {
+        var Vn = (function() {
           function e2() {
             this.chunks = [], this.dataLength = 0;
           }
@@ -5281,17 +5281,17 @@ var require_hls_min = __commonJS({
             this.chunks.push(e3), this.dataLength += e3.length;
           }, t2.flush = function() {
             var e3, t3 = this.chunks, r3 = this.dataLength;
-            return t3.length ? (e3 = 1 === t3.length ? t3[0] : function(e4, t4) {
+            return t3.length ? (e3 = 1 === t3.length ? t3[0] : (function(e4, t4) {
               for (var r4 = new Uint8Array(t4), i3 = 0, n2 = 0; n2 < e4.length; n2++) {
                 var a2 = e4[n2];
                 r4.set(a2, i3), i3 += a2.length;
               }
               return r4;
-            }(t3, r3), this.reset(), e3) : new Uint8Array(0);
+            })(t3, r3), this.reset(), e3) : new Uint8Array(0);
           }, t2.reset = function() {
             this.chunks.length = 0, this.dataLength = 0;
           }, e2;
-        }();
+        })();
         function Hn(e2, t2) {
           return 255 === e2[t2] && 240 == (246 & e2[t2 + 1]);
         }
@@ -5317,7 +5317,7 @@ var require_hls_min = __commonJS({
         }
         function Xn(e2, t2, r3, i3, n2) {
           if (!e2.samplerate) {
-            var a2 = function(e3, t3, r4, i4) {
+            var a2 = (function(e3, t3, r4, i4) {
               var n3 = t3[r4 + 2], a3 = n3 >> 2 & 15;
               if (!(a3 > 12)) {
                 var s2, o2 = 1 + (n3 >> 6 & 3), l2 = t3[r4 + 3] >> 6 & 3 | (1 & n3) << 2, u2 = [96e3, 88200, 64e3, 48e3, 44100, 32e3, 24e3, 22050, 16e3, 12e3, 11025, 8e3, 7350][a3], d2 = a3;
@@ -5332,7 +5332,7 @@ var require_hls_min = __commonJS({
               }
               var m2 = new Error("invalid ADTS sampling index:" + a3);
               e3.emit(G.ERROR, G.ERROR, { type: U.MEDIA_ERROR, details: B.FRAG_PARSING_ERROR, fatal: true, error: m2, reason: m2.message });
-            }(t2, r3, i3, n2);
+            })(t2, r3, i3, n2);
             if (!a2) return;
             l(e2, a2);
           }
@@ -5341,13 +5341,13 @@ var require_hls_min = __commonJS({
           return 9216e4 / e2;
         }
         function Qn(e2, t2, r3, i3, n2) {
-          var a2, s2 = i3 + n2 * zn(e2.samplerate), o2 = function(e3, t3) {
+          var a2, s2 = i3 + n2 * zn(e2.samplerate), o2 = (function(e3, t3) {
             var r4 = Yn(e3, t3);
             if (t3 + r4 <= e3.length) {
               var i4 = jn(e3, t3) - r4;
               if (i4 > 0) return { headerLength: r4, frameLength: i4 };
             }
-          }(t2, r3);
+          })(t2, r3);
           if (o2) {
             var l2 = o2.frameLength, u2 = o2.headerLength, d2 = u2 + l2, h2 = Math.max(0, r3 + d2 - t2.length);
             h2 ? (a2 = new Uint8Array(d2 - u2)).set(t2.subarray(r3 + u2, t2.length), 0) : a2 = t2.subarray(r3 + u2, r3 + d2);
@@ -5357,13 +5357,13 @@ var require_hls_min = __commonJS({
           var c2 = t2.length - r3;
           return (a2 = new Uint8Array(c2)).set(t2.subarray(r3, t2.length), 0), { sample: { unit: a2, pts: s2 }, length: c2, missing: -1 };
         }
-        var $n = function(e2) {
+        var $n = (function(e2) {
           return e2.audioId3 = "org.id3", e2.dateRange = "com.apple.quicktime.HLS", e2.emsg = "https://aomedia.org/emsg/ID3", e2.misbklv = "urn:misb:KLV:bin:1910.1", e2;
-        }({});
+        })({});
         function Jn(e2, t2) {
           return void 0 === e2 && (e2 = ""), void 0 === t2 && (t2 = 9e4), { type: e2, id: -1, pid: -1, inputTimeScale: t2, sequenceNumber: -1, samples: [], dropped: 0 };
         }
-        var Zn = function() {
+        var Zn = (function() {
           function e2() {
             this._audioTrack = void 0, this._id3Track = void 0, this.frameIndex = 0, this.cachedData = null, this.basePTS = null, this.initPTS = null, this.lastPTS = null;
           }
@@ -5399,7 +5399,7 @@ var require_hls_min = __commonJS({
           }, t2.destroy = function() {
             this.cachedData = null, this._audioTrack = this._id3Track = void 0;
           }, e2;
-        }(), ea = function(e2, t2, r3) {
+        })(), ea = function(e2, t2, r3) {
           return x(e2) ? 90 * e2 : 9e4 * t2 + (r3 ? 9e4 * r3.baseTime / r3.timescale : 0);
         }, ta = [32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160], ra = [44100, 48e3, 32e3, 22050, 24e3, 16e3, 11025, 12e3, 8e3], ia = [[0, 72, 144, 12], [0, 0, 0, 0], [0, 72, 144, 12], [0, 144, 144, 12]], na = [0, 1, 1, 4];
         function aa(e2, t2, r3, i3, n2) {
@@ -5433,7 +5433,7 @@ var require_hls_min = __commonJS({
           }
           return false;
         }
-        var da = function() {
+        var da = (function() {
           function e2(e3, t3, r3) {
             this.keyData = void 0, this.decrypter = void 0, this.keyData = r3, this.decrypter = new gi(t3, true);
           }
@@ -5444,10 +5444,10 @@ var require_hls_min = __commonJS({
             var i3 = this, n2 = e3[t3].unit;
             if (!(n2.length <= 16)) {
               var a2 = n2.subarray(16, n2.length - n2.length % 16), s2 = a2.buffer.slice(a2.byteOffset, a2.byteOffset + a2.length);
-              this.decryptBuffer(s2).then(function(a3) {
+              this.decryptBuffer(s2).then((function(a3) {
                 var s3 = new Uint8Array(a3);
                 n2.set(s3, 16), i3.decrypter.isSync() || i3.decryptAacSamples(e3, t3 + 1, r3);
-              }).catch(r3);
+              })).catch(r3);
             }
           }, t2.decryptAacSamples = function(e3, t3, r3) {
             for (; ; t3++) {
@@ -5462,9 +5462,9 @@ var require_hls_min = __commonJS({
             return e3;
           }, t2.decryptAvcSample = function(e3, t3, r3, i3, n2) {
             var a2 = this, s2 = vt(n2.data), o2 = this.getAvcEncryptedData(s2);
-            this.decryptBuffer(o2.buffer).then(function(o3) {
+            this.decryptBuffer(o2.buffer).then((function(o3) {
               n2.data = a2.getAvcDecryptedUnit(s2, o3), a2.decrypter.isSync() || a2.decryptAvcSamples(e3, t3, r3 + 1, i3);
-            }).catch(i3);
+            })).catch(i3);
           }, t2.decryptAvcSamples = function(e3, t3, r3, i3) {
             if (e3 instanceof Uint8Array) throw new Error("Cannot decrypt samples of type Uint8Array");
             for (; ; t3++, r3 = 0) {
@@ -5475,7 +5475,7 @@ var require_hls_min = __commonJS({
               }
             }
           }, e2;
-        }(), ha = function(e2) {
+        })(), ha = (function(e2) {
           function t2(t3, r4) {
             var i3;
             return (i3 = e2.call(this) || this).observer = void 0, i3.config = void 0, i3.sampleAes = null, i3.observer = t3, i3.config = r4, i3;
@@ -5491,24 +5491,24 @@ var require_hls_min = __commonJS({
             for (var n2 = e3.length; i3 < n2; i3++) if (qn(e3, i3)) return t3.log("ADTS sync word found !"), true;
             return false;
           }, r3.canParse = function(e3, t3) {
-            return function(e4, t4) {
-              return function(e5, t5) {
+            return (function(e4, t4) {
+              return (function(e5, t5) {
                 return t5 + 5 < e5.length;
-              }(e4, t4) && Hn(e4, t4) && jn(e4, t4) <= e4.length - t4;
-            }(e3, t3);
+              })(e4, t4) && Hn(e4, t4) && jn(e4, t4) <= e4.length - t4;
+            })(e3, t3);
           }, r3.appendFrame = function(e3, t3, r4) {
             Xn(e3, this.observer, t3, r4, e3.manifestCodec);
             var i3 = Qn(e3, t3, r4, this.basePTS, this.frameIndex);
             if (0 === (null == i3 ? void 0 : i3.missing)) return i3;
           }, r3.demuxSampleAes = function(e3, t3, r4) {
             var i3 = this.demux(e3, r4), n2 = this.sampleAes = new da(this.observer, this.config, t3);
-            return new Promise(function(e4) {
-              n2.decryptAacSamples(i3.audioTrack.samples, 0, function() {
+            return new Promise((function(e4) {
+              n2.decryptAacSamples(i3.audioTrack.samples, 0, (function() {
                 e4(i3);
-              });
-            });
+              }));
+            }));
           }, t2;
-        }(Zn), fa = function(e2, t2) {
+        })(Zn), fa = function(e2, t2) {
           var r3 = 0, i3 = 5;
           t2 += i3;
           for (var n2 = new Uint32Array(1), a2 = new Uint32Array(1), s2 = new Uint8Array(1); i3 > 0; ) {
@@ -5517,7 +5517,7 @@ var require_hls_min = __commonJS({
             a2[0] = 4278190080 >>> 24 + l2 << l2, n2[0] = (s2[0] & a2[0]) >> l2, r3 = r3 ? r3 << o2 | n2[0] : n2[0], t2 += 1, i3 -= o2;
           }
           return r3;
-        }, ca = function(e2) {
+        }, ca = (function(e2) {
           function t2(t3) {
             var r4;
             return (r4 = e2.call(this) || this).observer = void 0, r4.observer = t3, r4;
@@ -5542,7 +5542,7 @@ var require_hls_min = __commonJS({
             }
             return false;
           }, t2;
-        }(Zn);
+        })(Zn);
         function ga(e2, t2, r3, i3, n2) {
           if (r3 + 8 > t2.length) return -1;
           if (11 !== t2[r3] || 119 !== t2[r3 + 1]) return -1;
@@ -5555,7 +5555,7 @@ var require_hls_min = __commonJS({
           var h2 = (t2[r3 + 6] << 8 | t2[r3 + 7]) >> 12 - d2 & 1, f2 = [2, 1, 2, 3, 3, 4, 4, 5][u2] + h2, c2 = t2[r3 + 5] >> 3, g2 = 7 & t2[r3 + 5], v2 = new Uint8Array([a2 << 6 | c2 << 1 | g2 >> 2, (3 & g2) << 6 | u2 << 3 | h2 << 2 | o2 >> 4, o2 << 4 & 224]), m2 = i3 + n2 * (1536 / s2 * 9e4), p2 = t2.subarray(r3, r3 + l2);
           return e2.config = v2, e2.channelCount = f2, e2.samplerate = s2, e2.samples.push({ unit: p2, pts: m2 }), l2;
         }
-        var va = function(e2) {
+        var va = (function(e2) {
           function t2() {
             return e2.apply(this, arguments) || this;
           }
@@ -5570,13 +5570,13 @@ var require_hls_min = __commonJS({
             for (var i3 = e3.length; r4 < i3; r4++) if (ua(e3, r4)) return me.log("MPEG Audio sync word found !"), true;
             return false;
           }, r3.canParse = function(e3, t3) {
-            return function(e4, t4) {
+            return (function(e4, t4) {
               return oa(e4, t4) && 4 <= e4.length - t4;
-            }(e3, t3);
+            })(e3, t3);
           }, r3.appendFrame = function(e3, t3, r4) {
             if (null !== this.basePTS) return aa(e3, t3, r4, this.basePTS, this.frameIndex);
           }, t2;
-        }(Zn), ma = /\/emsg[-/]ID3/i, pa = function() {
+        })(Zn), ma = /\/emsg[-/]ID3/i, pa = (function() {
           function e2(e3, t3, r3, i3) {
             void 0 === i3 && (i3 = me), this.remainderData = null, this.timeOffset = 0, this.config = void 0, this.videoTrack = void 0, this.audioTrack = void 0, this.id3Track = void 0, this.txtTrack = void 0, this.initData = void 0, this.logger = void 0, this.config = t3, this.logger = i3;
           }
@@ -5599,25 +5599,25 @@ var require_hls_min = __commonJS({
           }, t2.resetContiguity = function() {
             this.remainderData = null;
           }, e2.probe = function(e3) {
-            return function(e4, t3) {
+            return (function(e4, t3) {
               for (var r3 = e4.byteLength, i3 = 0; i3 < r3; ) {
                 var n2 = Ye(e4, i3);
                 if (n2 > 8 && Ye(e4, i3 + 4) === Ke[t3]) return true;
                 i3 = n2 > 1 ? i3 + n2 : r3;
               }
               return false;
-            }(e3, "moof");
+            })(e3, "moof");
           }, t2.demux = function(e3, t3, r3) {
             this.timeOffset = t3;
             var i3 = e3, n2 = this.videoTrack, a2 = this.txtTrack;
             if (this.config.progressive) {
               this.remainderData && (i3 = ht(this.remainderData, e3));
-              var s2 = function(e4) {
+              var s2 = (function(e4) {
                 var t4 = { valid: null, remainder: null }, r4 = Je(e4, ["moof"]);
                 if (r4.length < 2) return t4.remainder = e4, t4;
                 var i4 = r4[r4.length - 1];
                 return t4.valid = e4.slice(0, i4.byteOffset - 8), t4.remainder = e4.slice(i4.byteOffset - 8), t4;
-              }(i3);
+              })(i3);
               this.remainderData = s2.remainder, n2.samples = s2.valid || new Uint8Array();
             } else n2.samples = i3;
             var o2 = this.extractID3Track(n2, t3), l2 = this.parseFragment(n2, a2, t3, r3);
@@ -5630,25 +5630,25 @@ var require_hls_min = __commonJS({
           }, t2.parseFragment = function(e3, t3, r3, i3) {
             var n2 = this.initData;
             if (n2 && i3) {
-              var a2 = function(e4, t4, r4, i4, n3) {
+              var a2 = (function(e4, t4, r4, i4, n3) {
                 void 0 === n3 && (n3 = false);
                 var a3 = [];
                 return { samples: a3, sampleData: { includeSampleDetails: n3, tracks: dt(t4.samples, r4, i4, n3, { isHEVCFlavor: ft(t4.codec), samples: a3, timeOffset: e4, timescale: t4.timescale, trackId: t4.id }) } };
-              }(r3, e3, n2, this.logger, i3.iframe), s2 = a2.samples, o2 = a2.sampleData;
+              })(r3, e3, n2, this.logger, i3.iframe), s2 = a2.samples, o2 = a2.sampleData;
               return t3.samples = s2, o2;
             }
-            t3.samples = function(e4, t4) {
+            t3.samples = (function(e4, t4) {
               var r4 = [], i4 = t4.samples, n3 = t4.timescale, a3 = t4.id, s3 = false;
-              return Je(i4, ["moof"]).map(function(o3) {
+              return Je(i4, ["moof"]).map((function(o3) {
                 var l2 = o3.byteOffset - 8;
-                Je(o3, ["traf"]).map(function(o4) {
-                  var u2 = Je(o4, ["tfdt"]).map(function(e5) {
+                Je(o3, ["traf"]).map((function(o4) {
+                  var u2 = Je(o4, ["tfdt"]).map((function(e5) {
                     var t5 = e5[0], r5 = Ye(e5, 4);
                     return 1 === t5 && (r5 *= Math.pow(2, 32), r5 += Ye(e5, 8)), r5 / n3;
-                  })[0];
-                  return void 0 !== u2 && (e4 = u2), Je(o4, ["tfhd"]).map(function(u3) {
+                  }))[0];
+                  return void 0 !== u2 && (e4 = u2), Je(o4, ["tfhd"]).map((function(u3) {
                     var d2 = Ye(u3, 4), h2 = 16777215 & Ye(u3, 0), f2 = 0 != (1 & h2), c2 = 0, g2 = 0 != (2 & h2), v2 = 0 != (8 & h2), m2 = 0, p2 = 0 != (16 & h2), y2 = 0, E2 = 0 != (32 & h2), T2 = !f2 && 0 != (131072 & h2), S2 = 8;
-                    d2 === a3 && (f2 ? (c2 = Ye(u3, S2), S2 += 4, c2 *= Math.pow(2, 32), c2 += Ye(u3, S2), S2 += 4) : T2 && (c2 = l2), g2 && (S2 += 4), v2 && (m2 = Ye(u3, S2), S2 += 4), p2 && (y2 = Ye(u3, S2), S2 += 4), E2 && (S2 += 4), "video" === t4.type && (s3 = ft(t4.codec)), Je(o4, ["trun"]).map(function(a4) {
+                    d2 === a3 && (f2 ? (c2 = Ye(u3, S2), S2 += 4, c2 *= Math.pow(2, 32), c2 += Ye(u3, S2), S2 += 4) : T2 && (c2 = l2), g2 && (S2 += 4), v2 && (m2 = Ye(u3, S2), S2 += 4), p2 && (y2 = Ye(u3, S2), S2 += 4), E2 && (S2 += 4), "video" === t4.type && (s3 = ft(t4.codec)), Je(o4, ["trun"]).map((function(a4) {
                       var o5 = a4[0], l3 = 16777215 & Ye(a4, 0), u4 = 0 != (1 & l3), d3 = 0, h3 = 0 != (4 & l3), f3 = 0 != (256 & l3), g3 = 0, v3 = 0 != (512 & l3), p3 = 0, E3 = 0 != (1024 & l3), T3 = 0 != (2048 & l3), S3 = 0, A2 = Ye(a4, 4), I2 = 8;
                       u4 && (d3 = Ye(a4, I2), I2 += 4), h3 && (I2 += 4);
                       for (var L2 = c2 + d3, R2 = 0; R2 < A2; R2++) {
@@ -5658,17 +5658,17 @@ var require_hls_min = __commonJS({
                         }
                         e4 += g3 / n3;
                       }
-                    }));
-                  });
-                });
-              }), r4;
-            }(r3, e3);
+                    })));
+                  }));
+                }));
+              })), r4;
+            })(r3, e3);
           }, t2.extractID3Track = function(e3, t3) {
             var r3 = this, i3 = this.id3Track;
             if (e3.samples.length) {
               var n2 = Je(e3.samples, ["emsg"]);
-              n2 && n2.forEach(function(e4) {
-                var n3 = function(e5) {
+              n2 && n2.forEach((function(e4) {
+                var n3 = (function(e5) {
                   var t4, r4 = e5[0], i4 = "", n4 = "", a3 = 0, s3 = 0, o3 = 0, l3 = 0, u3 = 4;
                   if (0 === r4) {
                     var d2 = We(e5, u3), h2 = null !== d2 ? We(e5, u3 + d2.length) : null;
@@ -5681,7 +5681,7 @@ var require_hls_min = __commonJS({
                     null !== g2 && (i4 = g2, u3 += g2.length), null !== v2 ? (n4 = v2, u3 += v2.length) : (me.warn("Unterminated " + (null === g2 ? "scheme_id_uri" : "value") + " in parsing emsg box: version 1 box ends inside a string, dropping its " + (null === g2 ? "strings and payload" : "value and payload")), u3 = e5.length);
                   }
                   return { schemeIdUri: i4, value: n4, timeScale: a3, presentationTime: t4, presentationTimeDelta: s3, eventDuration: o3, id: l3, payload: e5.subarray(u3, e5.byteLength) };
-                }(e4);
+                })(e4);
                 if (ma.test(n3.schemeIdUri)) {
                   var a2 = ya(n3, t3), s2 = 4294967295 === n3.eventDuration ? Number.POSITIVE_INFINITY : n3.eventDuration / n3.timeScale;
                   s2 <= 1e-3 && (s2 = Number.POSITIVE_INFINITY);
@@ -5694,7 +5694,7 @@ var require_hls_min = __commonJS({
                     i3.samples.push({ data: n3.payload, len: n3.payload.byteLength, dts: u2, pts: u2, type: $n.misbklv, duration: Number.POSITIVE_INFINITY });
                   }
                 }
-              });
+              }));
             }
             return i3;
           }, t2.demuxSampleAes = function(e3, t3, r3) {
@@ -5702,11 +5702,11 @@ var require_hls_min = __commonJS({
           }, t2.destroy = function() {
             this.config = null, this.remainderData = null, this.videoTrack = this.audioTrack = this.id3Track = this.txtTrack = void 0, this.initData = void 0;
           }, e2;
-        }();
+        })();
         function ya(e2, t2) {
           return x(e2.presentationTime) ? e2.presentationTime / e2.timeScale : t2 + e2.presentationTimeDelta / e2.timeScale;
         }
-        var Ea = function() {
+        var Ea = (function() {
           function e2() {
             this.VideoSample = null;
           }
@@ -5765,7 +5765,7 @@ var require_hls_min = __commonJS({
             }
             return e3.naluState = o2, s2;
           }, e2;
-        }(), Ta = function() {
+        })(), Ta = (function() {
           function e2(e3) {
             this.data = void 0, this.bytesAvailable = void 0, this.word = void 0, this.bitsAvailable = void 0, this.data = e3, this.bytesAvailable = e3.byteLength, this.word = 0, this.bitsAvailable = 0;
           }
@@ -5804,7 +5804,7 @@ var require_hls_min = __commonJS({
           }, t2.readUByte = function() {
             return this.readBits(8);
           }, e2;
-        }(), Sa = function(e2) {
+        })(), Sa = (function(e2) {
           function t2() {
             return e2.apply(this, arguments) || this;
           }
@@ -5812,7 +5812,7 @@ var require_hls_min = __commonJS({
           var r3 = t2.prototype;
           return r3.parsePES = function(e3, t3, r4, i3, n2) {
             var a2, s2 = this, o2 = n2.iframe, l2 = this.parseNALu(e3, r4.data, i3), u2 = this.VideoSample, d2 = false;
-            r4.data = null, u2 && l2.length && !e3.audFound && (this.pushAccessUnit(u2, e3), u2 = this.VideoSample = this.createVideoSample(false, r4.pts, r4.dts)), l2.forEach(function(i4) {
+            r4.data = null, u2 && l2.length && !e3.audFound && (this.pushAccessUnit(u2, e3), u2 = this.VideoSample = this.createVideoSample(false, r4.pts, r4.dts)), l2.forEach((function(i4) {
               var n3, l3;
               switch (i4.type) {
                 case 1:
@@ -5859,7 +5859,7 @@ var require_hls_min = __commonJS({
                   a2 = false;
               }
               u2 && a2 && u2.units.push(i4);
-            }), i3 && u2 && (this.pushAccessUnit(u2, e3), this.VideoSample = null);
+            })), i3 && u2 && (this.pushAccessUnit(u2, e3), this.VideoSample = null);
           }, r3.getNALuType = function(e3, t3) {
             return 31 & e3[t3];
           }, r3.readSliceType = function(e3) {
@@ -5937,7 +5937,7 @@ var require_hls_min = __commonJS({
             }
             return { width: Math.ceil(16 * (T2 + 1) - 2 * a2 - 2 * s2), height: (2 - A2) * (S2 + 1) * 16 - (A2 ? 2 : 4) * (o2 + l2), pixelRatio: I2 };
           }, t2;
-        }(Ea), Aa = function(e2) {
+        })(Ea), Aa = (function(e2) {
           function t2() {
             for (var t3, r4 = arguments.length, i3 = new Array(r4), n2 = 0; n2 < r4; n2++) i3[n2] = arguments[n2];
             return (t3 = e2.call.apply(e2, [this].concat(i3)) || this).initVPS = null, t3;
@@ -5950,7 +5950,7 @@ var require_hls_min = __commonJS({
             var d2 = function(e4) {
               return o2 = a2.VideoSample = a2.createVideoSample(e4, r4.pts, r4.dts);
             };
-            s2.forEach(function(i4, s3) {
+            s2.forEach((function(i4, s3) {
               var h2, f2;
               if (a2.startsNewAccessUnit(o2, e3, i4, s3)) {
                 a2.pushAccessUnit(o2, e3);
@@ -6013,7 +6013,7 @@ var require_hls_min = __commonJS({
                   n2 = false;
               }
               o2 && n2 && o2.units.push(i4);
-            }), i3 && o2 && (this.pushAccessUnit(o2, e3), this.VideoSample = null);
+            })), i3 && o2 && (this.pushAccessUnit(o2, e3), this.VideoSample = null);
           }, r3.pushParameterSet = function(e3, t3, r4) {
             (r4 && r4[0] === this.initVPS || !r4 && !e3.length) && e3.push(t3);
           }, r3.startsNewAccessUnit = function(e3, t3, r4, i3) {
@@ -6107,7 +6107,7 @@ var require_hls_min = __commonJS({
           }, r3.matchSPS = function(e3, t3) {
             return Ue(e3).substring(3) === Ue(t3).substring(3);
           }, t2;
-        }(Ea), Ia = 188, La = function() {
+        })(Ea), Ia = 188, La = (function() {
           function e2(e3, t3, r3, i3) {
             this.logger = void 0, this.observer = void 0, this.config = void 0, this.typeSupported = void 0, this.sampleAes = null, this.pmtParsed = false, this.audioCodec = void 0, this.videoCodec = void 0, this._pmtId = -1, this._videoTrack = void 0, this._audioTrack = void 0, this._id3Track = void 0, this._txtTrack = void 0, this._klvPid = -1, this.aacOverFlow = null, this.remainderData = null, this.videoParser = void 0, this.videoIntegrityChecker = null, this.observer = e3, this.config = t3, this.typeSupported = r3, this.logger = i3, this.videoParser = null;
           }
@@ -6220,16 +6220,16 @@ var require_hls_min = __commonJS({
           }, t2.readyVideoParser = function(e3) {
             null === this.videoParser && ("avc" === e3 ? this.videoParser = new Sa() : "hevc" === e3 && (this.videoParser = new Aa()));
           }, t2.decrypt = function(e3, t3) {
-            return new Promise(function(r3) {
+            return new Promise((function(r3) {
               var i3 = e3.audioTrack, n2 = e3.videoTrack;
-              i3.samples && "aac" === i3.segmentCodec ? t3.decryptAacSamples(i3.samples, 0, function() {
-                n2.samples ? t3.decryptAvcSamples(n2.samples, 0, 0, function() {
+              i3.samples && "aac" === i3.segmentCodec ? t3.decryptAacSamples(i3.samples, 0, (function() {
+                n2.samples ? t3.decryptAvcSamples(n2.samples, 0, 0, (function() {
                   r3(e3);
-                }) : r3(e3);
-              }) : n2.samples && t3.decryptAvcSamples(n2.samples, 0, 0, function() {
+                })) : r3(e3);
+              })) : n2.samples && t3.decryptAvcSamples(n2.samples, 0, 0, (function() {
                 r3(e3);
-              });
-            });
+              }));
+            }));
           }, t2.destroy = function() {
             this.observer && this.observer.removeAllListeners(), this.config = this.logger = this.observer = null, this.aacOverFlow = this.videoParser = this.remainderData = this.sampleAes = null, this._videoTrack = this._audioTrack = this._id3Track = this._txtTrack = void 0, this.videoIntegrityChecker = null;
           }, t2.parseAACPES = function(e3, t3, r3) {
@@ -6309,7 +6309,7 @@ var require_hls_min = __commonJS({
               }
             } else this.logger.warn("[tsdemuxer]: KLV PES unknown PTS and DTS");
           }, e2;
-        }();
+        })();
         function Ra(e2, t2) {
           return ((31 & e2[t2 + 1]) << 8) + e2[t2 + 2];
         }
@@ -6407,7 +6407,7 @@ var require_hls_min = __commonJS({
           }
           return null;
         }
-        var Ca, wa = function() {
+        var Ca, wa = (function() {
           function e2(e3) {
             this.logger = void 0, this.pid = 0, this.lastContinuityCounter = -1, this.integrityState = "ok", this.logger = e3;
           }
@@ -6433,7 +6433,7 @@ var require_hls_min = __commonJS({
           }, a(e2, [{ key: "isCorrupted", get: function() {
             return "ok" !== this.integrityState;
           } }]);
-        }(), Oa = function() {
+        })(), Oa = (function() {
           function e2() {
           }
           return e2.getSilentFrame = function(e3, t2) {
@@ -6450,7 +6450,7 @@ var require_hls_min = __commonJS({
               if (3 === t2) return new Uint8Array([1, 64, 34, 128, 163, 94, 230, 128, 186, 8, 0, 0, 0, 0, 149, 0, 6, 241, 161, 10, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 94]);
             }
           }, e2;
-        }(), Ma = { video: new Uint8Array([0, 0, 0, 0, 0, 0, 0, 0, 118, 105, 100, 101, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 86, 105, 100, 101, 111, 72, 97, 110, 100, 108, 101, 114, 0]), audio: new Uint8Array([0, 0, 0, 0, 0, 0, 0, 0, 115, 111, 117, 110, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 83, 111, 117, 110, 100, 72, 97, 110, 100, 108, 101, 114, 0]) }, xa = new Uint8Array([0, 0, 0, 0, 0, 0, 0, 0]), Fa = new Uint8Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), Na = new Uint8Array([0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]), Ua = new Uint8Array([0, 0, 0, 0, 0, 0, 0, 0]), Ba = new Uint8Array([0, 0, 0, 0, 0, 0, 0, 1]), Ga = new Uint8Array([105, 115, 111, 109]), Ka = new Uint8Array([97, 118, 99, 49]), Va = new Uint8Array([0, 0, 0, 1]), Ha = function() {
+        })(), Ma = { video: new Uint8Array([0, 0, 0, 0, 0, 0, 0, 0, 118, 105, 100, 101, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 86, 105, 100, 101, 111, 72, 97, 110, 100, 108, 101, 114, 0]), audio: new Uint8Array([0, 0, 0, 0, 0, 0, 0, 0, 115, 111, 117, 110, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 83, 111, 117, 110, 100, 72, 97, 110, 100, 108, 101, 114, 0]) }, xa = new Uint8Array([0, 0, 0, 0, 0, 0, 0, 0]), Fa = new Uint8Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), Na = new Uint8Array([0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]), Ua = new Uint8Array([0, 0, 0, 0, 0, 0, 0, 0]), Ba = new Uint8Array([0, 0, 0, 0, 0, 0, 0, 1]), Ga = new Uint8Array([105, 115, 111, 109]), Ka = new Uint8Array([97, 118, 99, 49]), Va = new Uint8Array([0, 0, 0, 1]), Ha = (function() {
           function e2() {
           }
           return e2.box = function(e3) {
@@ -6553,7 +6553,7 @@ var require_hls_min = __commonJS({
             var f2 = e2.box(Ke.hvcC, l2), c2 = t2.width, g2 = t2.height, v2 = t2.pixelRatio[0], m2 = t2.pixelRatio[1];
             return e2.box(Ke.hvc1, new Uint8Array([0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, c2 >> 8 & 255, 255 & c2, g2 >> 8 & 255, 255 & g2, 0, 72, 0, 0, 0, 72, 0, 0, 0, 0, 0, 0, 0, 1, 18, 100, 97, 105, 108, 121, 109, 111, 116, 105, 111, 110, 47, 104, 108, 115, 46, 106, 115, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 24, 17, 17]), f2, e2.box(Ke.btrt, new Uint8Array([0, 28, 156, 128, 0, 45, 198, 192, 0, 45, 198, 192])), e2.box(Ke.pasp, new Uint8Array([v2 >> 24, v2 >> 16 & 255, v2 >> 8 & 255, 255 & v2, m2 >> 24, m2 >> 16 & 255, m2 >> 8 & 255, 255 & m2])));
           }, e2;
-        }();
+        })();
         Ca = Ha, Ha.FTYP = Ca.box(Ke.ftyp, Ga, Va, Ga, Ka), Ha.DINF = Ca.box(Ke.dinf, Ca.box(Ke.dref, new Uint8Array([0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 12, 117, 114, 108, 32, 0, 0, 0, 1])));
         var Ya = 9e4;
         function ja(e2, t2, r3, i3) {
@@ -6572,7 +6572,7 @@ var require_hls_min = __commonJS({
         function za(e2, t2, r3, i3) {
           return { duration: t2, size: r3, cts: i3, flags: { isLeading: 0, isDependedOn: 0, hasRedundancy: 0, degradPrio: 0, dependsOn: e2 ? 2 : 1, isNonSync: e2 ? 0 : 1, paddingValue: 0 } };
         }
-        var Qa = function(e2) {
+        var Qa = (function(e2) {
           function t2(t3, r4, i3, n2) {
             var a2;
             return (a2 = e2.call(this, "mp4-remuxer", n2) || this).observer = void 0, a2.config = void 0, a2.typeSupported = void 0, a2.ISGenerated = false, a2._initPTS = null, a2._initDTS = null, a2.nextVideoTs = null, a2.nextAudioTs = null, a2.videoSampleDuration = null, a2.isAudioContiguous = false, a2.isVideoContiguous = false, a2.videoTrackConfig = void 0, a2.observer = t3, a2.config = r4, a2.typeSupported = i3, a2.ISGenerated = false, a2;
@@ -6589,10 +6589,10 @@ var require_hls_min = __commonJS({
           }, r3.resetInitSegment = function() {
             this.log("ISGenerated flag reset"), this.ISGenerated = false, this.videoTrackConfig = void 0;
           }, r3.getVideoStartPts = function(e3) {
-            var t3 = false, r4 = e3[0].pts, i3 = e3.reduce(function(e4, i4) {
+            var t3 = false, r4 = e3[0].pts, i3 = e3.reduce((function(e4, i4) {
               var n2 = i4.pts, a2 = n2 - e4;
               return a2 < -4294967296 && (t3 = true, a2 = (n2 = $a(n2, r4)) - e4), a2 > 0 ? e4 : n2;
-            }, r4);
+            }), r4);
             return t3 && this.debug("PTS rollover detected"), i3;
           }, r3.remux = function(e3, t3, r4, i3, n2, a2, s2, o2, l2) {
             var u2, d2, h2, f2, c2, g2, v2 = n2, m2 = n2, p2 = !l2.iframe && e3.pid > -1, y2 = t3.pid > -1, E2 = t3.samples.length, T2 = e3.samples.length > 0, S2 = s2 && E2 > 0 || E2 > 1;
@@ -6603,10 +6603,10 @@ var require_hls_min = __commonJS({
               }
               this.ISGenerated || (h2 = this.generateIS(e3, t3, n2, a2));
               var k2, D2 = this.isVideoContiguous, P2 = -1;
-              if (S2 && (P2 = function(e4) {
+              if (S2 && (P2 = (function(e4) {
                 for (var t4 = 0; t4 < e4.length; t4++) if (e4[t4].key) return t4;
                 return -1;
-              }(t3.samples), !D2 && this.config.forceKeyFrameOnDiscontinuity)) if (g2 = true, P2 > 0) {
+              })(t3.samples), !D2 && this.config.forceKeyFrameOnDiscontinuity)) if (g2 = true, P2 > 0) {
                 this.warn("Dropped " + P2 + " out of " + E2 + " video samples due to a missing keyframe");
                 var _2 = this.getVideoStartPts(t3.samples);
                 t3.samples = t3.samples.slice(P2), t3.dropped += P2, k2 = m2 += (t3.samples[0].pts - _2) / t3.inputTimeScale;
@@ -6669,10 +6669,10 @@ var require_hls_min = __commonJS({
               var L2 = u2[I2];
               L2.pts = $a(L2.pts, A2), L2.dts = $a(L2.dts, A2), L2.dts < u2[I2 > 0 ? I2 - 1 : I2].dts && (E2 = true);
             }
-            E2 && u2.sort(function(e4, t4) {
+            E2 && u2.sort((function(e4, t4) {
               var r5 = e4.dts - t4.dts, i4 = e4.pts - t4.pts;
               return r5 || i4;
-            }), a2 = u2[0].dts;
+            })), a2 = u2[0].dts;
             var R2 = (s2 = u2[u2.length - 1].dts) - a2, b2 = R2 ? Math.round(R2 / (h2 - 1)) : m2 || e3.inputTimeScale / 30;
             if (r4) {
               var k2 = a2 - A2, D2 = k2 > b2, P2 = k2 < -1;
@@ -6730,13 +6730,13 @@ var require_hls_min = __commonJS({
                   var pe2 = d2[0].flags;
                   pe2.dependsOn = 2, pe2.isNonSync = 0;
                 }
-              } else if (function() {
+              } else if ((function() {
                 if (void 0 === St) {
                   var e4 = At.match(/Safari\/(\d+)/i);
                   St = e4 ? parseInt(e4[1]) : 0;
                 }
                 return St;
-              }() && Z2 - $2 < J2 - Q2 && b2 / J2 < 0.025 && 0 === d2[0].cts) {
+              })() && Z2 - $2 < J2 - Q2 && b2 / J2 < 0.025 && 0 === d2[0].cts) {
                 this.warn("Found irregular gaps in sample duration. Using PTS instead of DTS to determine MP4 sample duration.");
                 for (var ye2 = a2, Ee2 = 0, Te2 = d2.length; Ee2 < Te2; Ee2++) {
                   var Se2 = ye2 + d2[Ee2].duration, Ae2 = ye2 + d2[Ee2].cts;
@@ -6763,13 +6763,13 @@ var require_hls_min = __commonJS({
             }
           }, r3.remuxAudio = function(e3, t3, r4, i3, n2, a2) {
             var s2 = e3.inputTimeScale, o2 = s2 / (e3.samplerate ? e3.samplerate : s2), u2 = this.getSamplesPerFrame(e3), d2 = u2 * o2, h2 = this._initPTS, f2 = "mp3" === e3.segmentCodec && this.typeSupported.mpeg, c2 = [], g2 = void 0 !== n2, v2 = e3.samples, m2 = f2 ? 0 : 8, p2 = this.nextAudioTs || -1, y2 = h2.baseTime * s2 / h2.timescale, E2 = y2 + t3 * s2;
-            if (this.isAudioContiguous = r4 = r4 || v2.length && p2 > 0 && (i3 && Math.abs(E2 - (p2 + y2)) < 9e3 || Math.abs($a(v2[0].pts, E2) - (p2 + y2)) < 20 * d2), v2.forEach(function(e4) {
+            if (this.isAudioContiguous = r4 = r4 || v2.length && p2 > 0 && (i3 && Math.abs(E2 - (p2 + y2)) < 9e3 || Math.abs($a(v2[0].pts, E2) - (p2 + y2)) < 20 * d2), v2.forEach((function(e4) {
               e4.pts = $a(e4.pts, E2);
-            }), !r4 || p2 < 0) {
+            })), !r4 || p2 < 0) {
               var T2 = v2.length;
-              if (v2 = v2.filter(function(e4) {
+              if (v2 = v2.filter((function(e4) {
                 return e4.pts >= 0;
-              }), T2 !== v2.length && this.warn("Removed " + (v2.length - T2) + " of " + T2 + " samples (initPTS " + y2 + " / " + s2 + ")"), !v2.length) return;
+              })), T2 !== v2.length && this.warn("Removed " + (v2.length - T2) + " of " + T2 + " samples (initPTS " + y2 + " / " + s2 + ")"), !v2.length) return;
               p2 = 0 === n2 ? 0 : i3 && !g2 ? Math.max(0, E2 - y2) : v2[0].pts - y2;
             }
             if ("aac" === e3.segmentCodec) for (var S2 = this.config.maxAudioFramesDrift, A2 = 0, I2 = p2 + y2; A2 < v2.length; A2++) {
@@ -6814,7 +6814,7 @@ var require_hls_min = __commonJS({
               return this.isAudioContiguous = true, Q2;
             }
           }, t2;
-        }(ue);
+        })(ue);
         function $a(e2, t2) {
           var r3;
           if (null === t2) return e2;
@@ -6839,14 +6839,14 @@ var require_hls_min = __commonJS({
               var s2 = e2.samples[a2];
               s2.pts = $a(s2.pts - r3.baseTime * n2 / r3.timescale, t2 * n2) / n2;
             }
-            e2.samples.sort(function(e3, t3) {
+            e2.samples.sort((function(e3, t3) {
               return e3.pts - t3.pts;
-            });
+            }));
             var o2 = e2.samples;
             return e2.samples = [], { samples: o2 };
           }
         }
-        var es, ts = function(e2) {
+        var es, ts = (function(e2) {
           function t2(t3, r4, i3, n2) {
             var a2;
             return (a2 = e2.call(this, "passthrough-remuxer", n2) || this).observer = void 0, a2.emitInitSegment = false, a2.audioCodec = void 0, a2.videoCodec = void 0, a2.initData = void 0, a2.initPTS = null, a2.initTracks = void 0, a2.lastEndTime = null, a2.isVideoContiguous = false, a2.videoOnlyRemux = false, a2.decryptdata = null, a2.pendingInitSegment = void 0, a2.observer = t3, a2;
@@ -6868,17 +6868,17 @@ var require_hls_min = __commonJS({
             var i3 = this.audioCodec, n2 = this.videoCodec;
             if (null == e3 || !e3.byteLength) return this.initTracks = void 0, void (this.initData = void 0);
             var a2 = this.initData = r4 || tt(e3), s2 = a2.audio, o2 = a2.video;
-            if (t3) !function(e4, t4) {
+            if (t3) !(function(e4, t4) {
               if (e4 && t4) {
                 var r5 = t4.keyId;
-                16 === (null == r5 ? void 0 : r5.byteLength) && t4.isCommonEncryption && ot(e4, function(e5, t5) {
+                16 === (null == r5 ? void 0 : r5.byteLength) && t4.isCommonEncryption && ot(e4, (function(e5, t5) {
                   var i4 = e5.subarray(8, 24);
-                  i4.some(function(e6) {
+                  i4.some((function(e6) {
                     return 0 !== e6;
-                  }) || (me.log("[eme] Patching keyId in 'enc" + (t5 ? "a" : "v") + ">sinf>>tenc' box: " + xe(i4) + " -> " + xe(r5)), e5.set(r5, 8));
-                });
+                  })) || (me.log("[eme] Patching keyId in 'enc" + (t5 ? "a" : "v") + ">sinf>>tenc' box: " + xe(i4) + " -> " + xe(r5)), e5.set(r5, 8));
+                }));
               }
-            }(e3, t3);
+            })(e3, t3);
             else {
               var l2 = s2 || o2;
               null != l2 && l2.encrypted && this.warn('Init segment with encrypted track with has no key ("' + l2.codec + '")!');
@@ -6896,7 +6896,7 @@ var require_hls_min = __commonJS({
             var y2 = { initPTS: void 0, timescale: void 0, trackId: void 0 }, E2 = this.initData;
             if (null != (h2 = E2) && h2.length || (this.generateInitSegment(m2), E2 = this.initData), null == (f2 = E2) || !f2.length) return this.warn("Failed to generate initSegment."), v2;
             if (l2.iframe && E2.audio && E2.video) {
-              var T2, S2, A2 = null == (T2 = this.initTracks) || null == (T2 = T2.audiovideo) ? void 0 : T2.initSegment, I2 = A2 ? function(e4) {
+              var T2, S2, A2 = null == (T2 = this.initTracks) || null == (T2 = T2.audiovideo) ? void 0 : T2.initSegment, I2 = A2 ? (function(e4) {
                 var t4 = Je(e4, ["moov"]);
                 if (1 !== t4.length || Je(e4, ["moof"]).length) return null;
                 for (var r5 = e4.byteOffset, i4 = [], n3 = [], a3 = false, s3 = Je(t4[0], ["trak"]), o3 = 0; o3 < s3.length; o3++) {
@@ -6920,13 +6920,13 @@ var require_hls_min = __commonJS({
                   Xe(y3, S3 - T3(S3), f3.byteLength + 8 - c3);
                 }
                 return y3;
-              }(A2) : null;
+              })(A2) : null;
               I2 && (this.log("Converted muxed init segment to video-only for I-Frame playback"), this.generateInitSegment(I2, this.decryptdata), null != (S2 = this.initData) && S2.length && (E2 = this.initData, this.emitInitSegment = true, this.videoOnlyRemux = true));
             }
             this.emitInitSegment && (y2.tracks = this.initTracks, v2.initSegment = y2, this.emitInitSegment = false);
-            var L2 = l2.iframe, R2 = !d2 || L2 && !d2.includeSampleDetails ? function(e4, t4, r5, i4, n3) {
+            var L2 = l2.iframe, R2 = !d2 || L2 && !d2.includeSampleDetails ? (function(e4, t4, r5, i4, n3) {
               return void 0 === n3 && (n3 = true), dt(e4, t4, i4, n3);
-            }(m2, E2, 0, this, L2) : d2.tracks, b2 = E2.audio ? R2[E2.audio.id] : null, k2 = E2.video ? R2[E2.video.id] : null, D2 = !!E2.audio, P2 = !!E2.video, _2 = "";
+            })(m2, E2, 0, this, L2) : d2.tracks, b2 = E2.audio ? R2[E2.audio.id] : null, k2 = E2.video ? R2[E2.video.id] : null, D2 = !!E2.audio, P2 = !!E2.video, _2 = "";
             D2 && (_2 += "audio"), P2 && (_2 += "video");
             var C2, w2 = rs(k2, 1 / 0), O2 = rs(b2, 1 / 0), M2 = rs(k2, 0, true), F2 = rs(b2, 0, true), N2 = 0;
             k2 && b2 && E2.audio && (O2 > M2 || w2 > F2) && this.warn("audio and video track sample timestamps do not overlap. v: " + w2 + "-" + M2 + " a: " + O2 + "-" + F2 + "}", k2, b2);
@@ -6934,9 +6934,9 @@ var require_hls_min = __commonJS({
             if (!B2) return this.log("No media samples found in " + o2 + " " + l2.level + " " + (-1 === l2.part ? "" : "part: " + l2.part + " of") + " sn: " + l2.sn + " at playlist time: " + n2), v2;
             var G2, K2 = m2;
             if (k2 && k2.sampleCount >= 1 && E2.video && l2.iframe) {
-              var V2, H2 = k2.trun, Y2 = k2.start, j2 = 1 === H2.length, W2 = H2.length ? j2 ? H2[0].samples : (V2 = H2[0].samples).concat.apply(V2, H2.slice(1).map(function(e4) {
+              var V2, H2 = k2.trun, Y2 = k2.start, j2 = 1 === H2.length, W2 = H2.length ? j2 ? H2[0].samples : (V2 = H2[0].samples).concat.apply(V2, H2.slice(1).map((function(e4) {
                 return e4.samples;
-              })) : [];
+              }))) : [];
               if (W2.length) {
                 for (var q2 = H2[0], X2 = q2, z2 = H2.length; z2--; ) if (H2[z2].samples.length) {
                   X2 = H2[z2];
@@ -6944,9 +6944,9 @@ var require_hls_min = __commonJS({
                 }
                 var Q2 = X2.lastSampleDurationOffset, $2 = q2.defaultSampleDurationOffset, J2 = Math.abs(l2.duration - (M2 - w2)) > 0.05, Z2 = W2.length < k2.sampleCount;
                 if (J2 || Z2 || this.videoOnlyRemux || !j2) {
-                  var ee2 = Z2 ? X2.sampleOffset + X2.samples.reduce(function(e4, t4) {
+                  var ee2 = Z2 ? X2.sampleOffset + X2.samples.reduce((function(e4, t4) {
                     return e4 + t4.size;
-                  }, 0) : void 0, te2 = J2 ? l2.duration : M2 - w2, re2 = function(e4, t4, r5, i4) {
+                  }), 0) : void 0, te2 = J2 ? l2.duration : M2 - w2, re2 = (function(e4, t4, r5, i4) {
                     if (void 0 !== r5) {
                       for (var n3 = e4[e4.length - 1], a3 = t4, s3 = 0; s3 < e4.length - 1; s3++) a3 -= e4[s3].duration;
                       return a3 <= 0 && (a3 = n3.duration), n3.duration = a3, { durationOffset: r5, value: a3 };
@@ -6955,7 +6955,7 @@ var require_hls_min = __commonJS({
                       for (var o3 = Math.round(t4 / e4.length), l3 = 0; l3 < e4.length; l3++) e4[l3].duration = o3;
                       return { durationOffset: i4, value: o3 };
                     }
-                  }(W2, te2 * E2.video.timescale, Q2, $2), ie2 = function(e4, t4, r5, i4, n3) {
+                  })(W2, te2 * E2.video.timescale, Q2, $2), ie2 = (function(e4, t4, r5, i4, n3) {
                     if (r5 < 1) return null;
                     var a3 = Je(e4, ["moof"]);
                     if (1 !== a3.length) return null;
@@ -7018,24 +7018,24 @@ var require_hls_min = __commonJS({
                       Xe(_3, q3 - w3(q3), X3);
                     }
                     return void 0 !== i4 ? _3.subarray(0, i4 - C3) : _3;
-                  }(m2, E2.video.id, W2.length, ee2, re2);
-                  ie2 ? (K2 = ie2, G2 = function(e4, t4) {
+                  })(m2, E2.video.id, W2.length, ee2, re2);
+                  ie2 ? (K2 = ie2, G2 = (function(e4, t4) {
                     for (var r5 = e4, i4 = e4, n3 = 0; n3 < t4.length; n3++) {
                       var a3 = t4[n3], s3 = a3.cts, o3 = a3.duration;
                       i4 = Math.max(i4, r5 + (s3 || 0) + o3), r5 += o3;
                     }
                     return i4;
-                  }(Y2, W2)) : this.warn("IFrame remux skipped (sn " + l2.sn + "); using native sample duration"), N2 = ie2 && re2 ? te2 : M2 - w2;
+                  })(Y2, W2)) : this.warn("IFrame remux skipped (sn " + l2.sn + "); using native sample duration"), N2 = ie2 && re2 ? te2 : M2 - w2;
                 } else N2 = M2 - w2;
               } else this.warn("Could not remux IFrame track fragment (no samples in range, trun count " + H2.length + ")"), N2 = M2 - w2;
             } else N2 = U2 ? F2 - O2 : M2 - w2;
             if (this.videoOnlyRemux && K2 === m2) return this.warn("Dropping muxed I-Frame fragment that could not be remuxed to video-only (sn: " + l2.sn + ")"), v2;
             var ne2 = B2.timescale, ae2 = B2.start - n2 * ne2, se2 = U2 ? E2.audio.id : E2.video.id;
-            if (C2 = B2.start / ne2, !(c2 && l2.id > 1) && (a2 || !c2) && (function(e4, t4, r5, i4) {
+            if (C2 = B2.start / ne2, !(c2 && l2.id > 1) && (a2 || !c2) && ((function(e4, t4, r5, i4) {
               if (null === e4) return true;
               var n3 = Math.max(i4, 1), a3 = t4 - e4.baseTime / e4.timescale;
               return Math.abs(a3 - r5) >= n3;
-            }(c2, C2, n2, N2) || ne2 !== c2.timescale)) {
+            })(c2, C2, n2, N2) || ne2 !== c2.timescale)) {
               var oe2 = false, le2 = U2 ? "audio" : "video";
               if (c2) {
                 var ue2 = 0 !== n2 ? C2 / n2 : 1 + C2 / 1;
@@ -7055,7 +7055,7 @@ var require_hls_min = __commonJS({
             }
             return v2.initSegment = y2, v2.id3 = Ja(r4, n2, c2, c2), i3.samples.length && (v2.text = Za(i3, n2, c2)), v2;
           }, t2;
-        }(ue);
+        })(ue);
         function rs(e2, t2, r3) {
           return void 0 === r3 && (r3 = false), void 0 !== (null == e2 ? void 0 : e2.start) ? (e2.start + (r3 ? e2.duration : 0)) / e2.timescale : t2;
         }
@@ -7070,7 +7070,7 @@ var require_hls_min = __commonJS({
         }
         var ns = [{ demux: pa, remux: ts }, { demux: La, remux: Qa }, { demux: ha, remux: Qa }, { demux: va, remux: Qa }];
         ns.splice(2, 0, { demux: ca, remux: Qa });
-        var as = function() {
+        var as = (function() {
           function e2(e3, t3, r3, i3, n2, a2) {
             this.asyncResult = false, this.logger = void 0, this.observer = void 0, this.typeSupported = void 0, this.config = void 0, this.id = void 0, this.demuxer = void 0, this.remuxer = void 0, this.decrypter = void 0, this.probe = void 0, this.decryptionPromise = null, this.transmuxConfig = void 0, this.currentTransmuxState = void 0, this.observer = e3, this.typeSupported = t3, this.config = r3, this.id = n2, this.logger = a2;
           }
@@ -7084,16 +7084,16 @@ var require_hls_min = __commonJS({
             a2.executeStart = es();
             var s2 = new Uint8Array(e3), o2 = this.currentTransmuxState, l2 = this.transmuxConfig;
             i3 && (this.currentTransmuxState = i3);
-            var u2 = i3 || o2, d2 = u2.contiguous, h2 = u2.discontinuity, f2 = u2.trackSwitch, c2 = u2.accurateTimeOffset, g2 = u2.timeOffset, v2 = u2.initSegmentChange, m2 = l2.audioCodec, p2 = l2.videoCodec, y2 = l2.defaultInitPts, E2 = l2.duration, T2 = l2.initSegmentData, S2 = function(e4, t4) {
+            var u2 = i3 || o2, d2 = u2.contiguous, h2 = u2.discontinuity, f2 = u2.trackSwitch, c2 = u2.accurateTimeOffset, g2 = u2.timeOffset, v2 = u2.initSegmentChange, m2 = l2.audioCodec, p2 = l2.videoCodec, y2 = l2.defaultInitPts, E2 = l2.duration, T2 = l2.initSegmentData, S2 = (function(e4, t4) {
               var r4 = null;
               return e4.byteLength > 0 && null != (null == t4 ? void 0 : t4.key) && null !== t4.iv && null != t4.method && (r4 = t4), r4;
-            }(s2, t3);
+            })(s2, t3);
             if (S2 && xi(S2.method)) {
               var A2 = this.getDecrypter(), I2 = Fi(S2.method);
-              return this.asyncResult = true, this.decryptionPromise = A2.decrypt(s2, S2.key.buffer, S2.iv.buffer, I2, r3.decryptRange).then(function(e4) {
+              return this.asyncResult = true, this.decryptionPromise = A2.decrypt(s2, S2.key.buffer, S2.iv.buffer, I2, r3.decryptRange).then((function(e4) {
                 var t4 = n2.push(e4, null, r3);
                 return n2.decryptionPromise = null, t4;
-              }), this.decryptionPromise;
+              })), this.decryptionPromise;
             }
             var L2 = this.needsProbing(h2, f2);
             if (L2) {
@@ -7109,9 +7109,9 @@ var require_hls_min = __commonJS({
             var t3 = this, r3 = e3.transmuxing;
             r3.executeStart = es();
             var i3 = this.decrypter, n2 = this.currentTransmuxState, a2 = this.decryptionPromise;
-            if (a2) return this.asyncResult = true, a2.then(function() {
+            if (a2) return this.asyncResult = true, a2.then((function() {
               return t3.flush(e3);
-            });
+            }));
             var s2 = [], o2 = n2.timeOffset;
             if (i3) {
               var l2 = i3.flush();
@@ -7124,9 +7124,9 @@ var require_hls_min = __commonJS({
               return this.asyncResult ? Promise.resolve(h2) : h2;
             }
             var f2 = u2.flush(o2, e3);
-            return os(f2) ? (this.asyncResult = true, f2.then(function(r4) {
+            return os(f2) ? (this.asyncResult = true, f2.then((function(r4) {
               return t3.flushRemux(s2, r4, e3), s2;
-            })) : (this.flushRemux(s2, f2, e3), this.asyncResult ? Promise.resolve(s2) : s2);
+            }))) : (this.flushRemux(s2, f2, e3), this.asyncResult ? Promise.resolve(s2) : s2);
           }, t2.flushRemux = function(e3, t3, r3) {
             if (this.remuxer) {
               var i3 = t3.audioTrack, n2 = t3.videoTrack, a2 = t3.id3Track, s2 = t3.textTrack, o2 = this.currentTransmuxState, l2 = o2.accurateTimeOffset, u2 = o2.timeOffset;
@@ -7154,9 +7154,9 @@ var require_hls_min = __commonJS({
             return { remuxResult: a2.remux(o2, l2, u2, d2, t3, r3, false, this.id, i3, s2.initData, s2.sampleData), chunkMeta: i3 };
           }, t2.transmuxSampleAes = function(e3, t3, r3, i3, n2) {
             var a2 = this;
-            return this.demuxer ? this.demuxer.demuxSampleAes(e3, t3, r3, n2).then(function(e4) {
+            return this.demuxer ? this.demuxer.demuxSampleAes(e3, t3, r3, n2).then((function(e4) {
               return { remuxResult: a2.remuxer.remux(e4.audioTrack, e4.videoTrack, e4.id3Track, e4.textTrack, r3, i3, false, a2.id, n2, e4.initData, e4.sampleData), chunkMeta: n2 };
-            }) : Promise.reject(new Error("no demuxer"));
+            })) : Promise.reject(new Error("no demuxer"));
           }, t2.configureTransmuxer = function(e3) {
             var t3 = this.config, r3 = this.observer, i3 = this.typeSupported;
             if (r3) {
@@ -7182,7 +7182,7 @@ var require_hls_min = __commonJS({
             var e3 = this.decrypter;
             return e3 || (e3 = this.decrypter = new gi(this.config)), e3;
           }, e2;
-        }(), ss = function(e2) {
+        })(), ss = function(e2) {
           return { remuxResult: {}, chunkMeta: e2 };
         };
         function os(e2) {
@@ -7202,26 +7202,26 @@ var require_hls_min = __commonJS({
           t2.data1 && e2.push(t2.data1.buffer), t2.data2 && e2.push(t2.data2.buffer);
         }
         function cs(e2, t2, r3, i3) {
-          t2.reduce(function(t3, r4) {
+          t2.reduce((function(t3, r4) {
             return hs(e2, r4, i3) || t3;
-          }, false) || e2.postMessage({ event: "transmuxComplete", data: t2[0], instanceNo: i3 }), e2.postMessage({ event: "flush", data: r3, instanceNo: i3 });
+          }), false) || e2.postMessage({ event: "transmuxComplete", data: t2[0], instanceNo: i3 }), e2.postMessage({ event: "flush", data: r3, instanceNo: i3 });
         }
         function gs(e2, t2, r3) {
           self.postMessage({ event: e2, data: t2, instanceNo: r3 });
         }
-        void 0 !== t && t && self.addEventListener("message", function(e2) {
+        void 0 !== t && t && self.addEventListener("message", (function(e2) {
           var t2 = e2.data, r3 = t2.instanceNo;
           if (void 0 !== r3) {
             var i3 = ds[r3];
             if ("reset" === t2.cmd && (delete ds[t2.resetNo], i3 && i3.destroy(), t2.cmd = "init"), "init" === t2.cmd) {
               var n2 = JSON.parse(t2.config), a2 = new w();
-              a2.on(G.FRAG_DECRYPTED, function(e3, t3) {
+              a2.on(G.FRAG_DECRYPTED, (function(e3, t3) {
                 return gs(e3, t3, r3);
-              }), a2.on(G.ERROR, function(e3, t3) {
+              })), a2.on(G.ERROR, (function(e3, t3) {
                 return gs(e3, t3, r3);
-              });
+              }));
               var s2 = ve(n2.debug, t2.id);
-              return function(e3, t3) {
+              return (function(e3, t3) {
                 var r4 = function(r5) {
                   e3[r5] = function() {
                     var e4 = Array.prototype.join.call(arguments, " ");
@@ -7229,7 +7229,7 @@ var require_hls_min = __commonJS({
                   };
                 };
                 for (var i4 in e3) r4(i4);
-              }(s2, r3), ds[r3] = new as(a2, t2.typeSupported, n2, "", t2.id, s2), void gs("init", null, r3);
+              })(s2, r3), ds[r3] = new as(a2, t2.typeSupported, n2, "", t2.id, s2), void gs("init", null, r3);
             }
             if (i3) switch (t2.cmd) {
               case "configure":
@@ -7237,23 +7237,23 @@ var require_hls_min = __commonJS({
                 break;
               case "demux":
                 var o2 = i3.push(t2.data, t2.decryptdata, t2.chunkMeta, t2.state);
-                os(o2) ? o2.then(function(e3) {
+                os(o2) ? o2.then((function(e3) {
                   hs(self, e3, r3);
-                }).catch(function(e3) {
+                })).catch((function(e3) {
                   gs(G.ERROR, { instanceNo: r3, type: U.MEDIA_ERROR, details: B.FRAG_PARSING_ERROR, chunkMeta: t2.chunkMeta, fatal: false, error: e3, err: e3, reason: "transmuxer-worker push error" }, r3);
-                }) : hs(self, o2, r3);
+                })) : hs(self, o2, r3);
                 break;
               case "flush":
                 var l2 = t2.chunkMeta, u2 = i3.flush(l2);
-                os(u2) ? u2.then(function(e3) {
+                os(u2) ? u2.then((function(e3) {
                   cs(self, e3, l2, r3);
-                }).catch(function(e3) {
+                })).catch((function(e3) {
                   gs(G.ERROR, { type: U.MEDIA_ERROR, details: B.FRAG_PARSING_ERROR, chunkMeta: t2.chunkMeta, fatal: false, error: e3, err: e3, reason: "transmuxer-worker flush error" }, r3);
-                }) : cs(self, u2, l2, r3);
+                })) : cs(self, u2, l2, r3);
             }
           }
-        });
-        var vs = "1.7.4", ms2 = {}, ps = 0, ys = function() {
+        }));
+        var vs = "1.7.4", ms2 = {}, ps = 0, ys = (function() {
           function t2(t3, r4, i3, n2) {
             var a2 = this;
             this.error = null, this.hls = void 0, this.id = void 0, this.instanceNo = ps++, this.observer = void 0, this.frag = null, this.part = null, this.useWorker = void 0, this.workerContext = null, this.transmuxer = null, this.onTransmuxComplete = void 0, this.onFlush = void 0, this.onWorkerMessage = function(e2) {
@@ -7292,17 +7292,17 @@ var require_hls_min = __commonJS({
               var u2 = this.hls.logger;
               s2.workerPath;
               try {
-                s2.workerPath ? (u2.log("loading Web Worker " + s2.workerPath + ' for "' + r4 + '"'), this.workerContext = function(e2) {
+                s2.workerPath ? (u2.log("loading Web Worker " + s2.workerPath + ' for "' + r4 + '"'), this.workerContext = (function(e2) {
                   var t4 = ms2[e2];
                   if (t4) return t4.clientCount++, t4;
                   var r5 = new self.URL(e2, self.location.href).href, i4 = { worker: new self.Worker(r5), scriptURL: r5, clientCount: 1 };
                   return ms2[e2] = i4, i4;
-                }(s2.workerPath)) : (u2.log('injecting Web Worker for "' + r4 + '"'), this.workerContext = function() {
+                })(s2.workerPath)) : (u2.log('injecting Web Worker for "' + r4 + '"'), this.workerContext = (function() {
                   var t4 = ms2[vs];
                   if (t4) return t4.clientCount++, t4;
                   var r5 = new self.Blob(["var exports={};var module={exports:exports};function define(f){f()};define.amd=true;(" + e.toString() + ")(true);"], { type: "text/javascript" }), i4 = self.URL.createObjectURL(r5), n3 = { worker: new self.Worker(i4), objectURL: i4, clientCount: 1 };
                   return ms2[vs] = n3, n3;
-                }());
+                })());
                 var d2 = this.workerContext.worker;
                 d2.addEventListener("message", this.onWorkerMessage), d2.addEventListener("error", this.onWorkerError), d2.postMessage({ instanceNo: this.instanceNo, cmd: "init", typeSupported: l2, id: r4, config: ar(s2) });
               } catch (e2) {
@@ -7321,13 +7321,13 @@ var require_hls_min = __commonJS({
           }, r3.terminateWorker = function() {
             if (this.workerContext) {
               var e2 = this.workerContext.worker;
-              this.workerContext = null, e2.removeEventListener("message", this.onWorkerMessage), e2.removeEventListener("error", this.onWorkerError), function(e3) {
+              this.workerContext = null, e2.removeEventListener("message", this.onWorkerMessage), e2.removeEventListener("error", this.onWorkerError), (function(e3) {
                 var t3 = ms2[e3 || vs];
                 if (t3 && 1 == t3.clientCount--) {
                   var r4 = t3.worker, i3 = t3.objectURL;
                   delete ms2[e3 || vs], i3 && self.URL.revokeObjectURL(i3), r4.terminate();
                 }
-              }(this.hls.config.workerPath);
+              })(this.hls.config.workerPath);
             }
           }, r3.destroy = function() {
             if (this.workerContext) this.terminateWorker(), this.onWorkerMessage = this.onWorkerError = null;
@@ -7351,11 +7351,11 @@ var require_hls_min = __commonJS({
             if (this.frag = n2, this.part = a2, this.workerContext) this.workerContext.worker.postMessage({ instanceNo: c2, cmd: "demux", data: e2, decryptdata: m2, chunkMeta: l2, state: b2 }, e2 instanceof ArrayBuffer ? [e2] : []);
             else if (g2) {
               var D2 = g2.push(e2, m2, l2, b2);
-              os(D2) ? D2.then(function(e3) {
+              os(D2) ? D2.then((function(e3) {
                 f2.handleTransmuxComplete(e3);
-              }).catch(function(e3) {
+              })).catch((function(e3) {
                 f2.transmuxerError(e3, l2, "transmuxer-interface push error");
-              }) : this.handleTransmuxComplete(D2);
+              })) : this.handleTransmuxComplete(D2);
             }
           }, r3.flush = function(e2) {
             var t3 = this;
@@ -7364,26 +7364,26 @@ var require_hls_min = __commonJS({
             if (this.workerContext) this.workerContext.worker.postMessage({ instanceNo: r4, cmd: "flush", chunkMeta: e2 });
             else if (i3) {
               var n2 = i3.flush(e2);
-              os(n2) ? n2.then(function(r5) {
+              os(n2) ? n2.then((function(r5) {
                 t3.handleFlushResult(r5, e2);
-              }).catch(function(r5) {
+              })).catch((function(r5) {
                 t3.transmuxerError(r5, e2, "transmuxer-interface flush error");
-              }) : this.handleFlushResult(n2, e2);
+              })) : this.handleFlushResult(n2, e2);
             }
           }, r3.transmuxerError = function(e2, t3, r4) {
             this.hls && (this.error = e2, this.hls.trigger(G.ERROR, { type: U.MEDIA_ERROR, details: B.FRAG_PARSING_ERROR, chunkMeta: t3, frag: this.frag || void 0, part: this.part || void 0, fatal: false, error: e2, err: e2, reason: r4 }));
           }, r3.handleFlushResult = function(e2, t3) {
             var r4 = this;
-            e2.forEach(function(e3) {
+            e2.forEach((function(e3) {
               r4.handleTransmuxComplete(e3);
-            }), this.onFlush(t3);
+            })), this.onFlush(t3);
           }, r3.configureTransmuxer = function(e2) {
             var t3 = this.instanceNo, r4 = this.transmuxer;
             this.workerContext ? this.workerContext.worker.postMessage({ instanceNo: t3, cmd: "configure", config: e2 }) : r4 && r4.configure(e2);
           }, r3.handleTransmuxComplete = function(e2) {
             e2.chunkMeta.transmuxing.end = self.performance.now(), this.onTransmuxComplete(e2);
           }, t2;
-        }(), Es = function(e2) {
+        })(), Es = (function(e2) {
           function t2(t3, r4, i3) {
             var n2;
             return (n2 = e2.call(this, t3, r4, i3, "audio-stream-controller", H.AUDIO) || this).mainAnchor = null, n2.mainFragLoading = null, n2.audioOnly = false, n2.bufferedTrack = null, n2.switchingTrack = null, n2.trackId = -1, n2.nextTrackId = -1, n2.waitingData = null, n2.mainDetails = null, n2.flushing = false, n2.bufferFlushed = false, n2.cachedTrackLoadedData = null, n2.registerListeners(), n2;
@@ -7492,9 +7492,9 @@ var require_hls_min = __commonJS({
             this.bufferFlushed = this.flushing = false, e2.prototype.onMediaDetaching.call(this, t3, r4);
           }, r3.onAudioTracksUpdated = function(e3, t3) {
             var r4 = t3.audioTracks;
-            this.resetTransmuxer(), this.levels = r4.map(function(e4) {
+            this.resetTransmuxer(), this.levels = r4.map((function(e4) {
               return new rr(e4);
-            });
+            }));
           }, r3.onAudioTrackSwitching = function(e3, t3) {
             var r4 = !!t3.url;
             this.trackId = t3.id;
@@ -7672,7 +7672,7 @@ var require_hls_min = __commonJS({
           }, a(t2, [{ key: "nextAudioTrack", get: function() {
             return this.nextTrackId;
           } }]);
-        }(Bn), Ts = function(e2) {
+        })(Bn), Ts = (function(e2) {
           function t2(t3, r4) {
             var i3;
             return (i3 = e2.call(this, r4, t3.logger) || this).hls = void 0, i3.canLoad = false, i3.timer = -1, i3.loadingSync = false, i3.hls = t3, i3;
@@ -7732,9 +7732,9 @@ var require_hls_min = __commonJS({
             var l2 = this.hls.config.timelineOffset;
             if (l2 !== i3.appliedTimelineOffset) {
               var u2 = Math.max(l2 || 0, 0);
-              i3.appliedTimelineOffset = u2, a2.forEach(function(e4) {
+              i3.appliedTimelineOffset = u2, a2.forEach((function(e4) {
                 null == e4 || e4.setStart(e4.playlistOffset + u2);
-              });
+              }));
             }
             if (i3.live || null != r4 && r4.live) {
               var d2, h2 = "levelInfo" in t3 ? t3.levelInfo : t3.track;
@@ -7788,9 +7788,9 @@ var require_hls_min = __commonJS({
               var a2 = self.performance.now(), s2 = n2.requestScheduled;
               if (a2 >= s2 && !this.loadingSync) return this.loadingSync = true, this.loadingPlaylist(e3, t3), void (this.loadingSync = false);
               var o2 = Math.max(s2 - a2, 0);
-              this.log("reload live playlist " + (e3.name || e3.bitrate + "bps") + " in " + Math.round(o2) + " ms"), this.clearTimer(), this.timer = self.setTimeout(function() {
+              this.log("reload live playlist " + (e3.name || e3.bitrate + "bps") + " in " + Math.round(o2) + " ms"), this.clearTimer(), this.timer = self.setTimeout((function() {
                 return i3.loadingPlaylist(e3, t3);
-              }, o2);
+              }), o2);
             } else this.loadingPlaylist(e3, t3);
           }, r3.getDeliveryDirectives = function(e3, t3, r4, i3) {
             var n2 = er(e3);
@@ -7803,14 +7803,14 @@ var require_hls_min = __commonJS({
               if (i3 && null != (h2 = e3.context) && h2.deliveryDirectives) this.warn("Retrying playlist loading " + (l2 + 1) + "/" + u2.maxNumRetry + ' after "' + r4 + '" without delivery-directives'), this.loadPlaylist();
               else {
                 var f2, c2 = ae(null == (f2 = e3.response) ? void 0 : f2.code);
-                if (this.clearTimer(), c2) this.log("Waiting for connection (offline)"), e3.reason = "offline", this.timer = self.setTimeout(function() {
+                if (this.clearTimer(), c2) this.log("Waiting for connection (offline)"), e3.reason = "offline", this.timer = self.setTimeout((function() {
                   return t3.checkOfflineStatus();
-                }, 1e3);
+                }), 1e3);
                 else {
                   var g2 = re(u2, l2);
-                  this.warn("Retrying playlist loading " + (l2 + 1) + "/" + u2.maxNumRetry + ' after "' + r4 + '" in ' + g2 + "ms"), this.timer = self.setTimeout(function() {
+                  this.warn("Retrying playlist loading " + (l2 + 1) + "/" + u2.maxNumRetry + ' after "' + r4 + '" in ' + g2 + "ms"), this.timer = self.setTimeout((function() {
                     return t3.loadPlaylist();
-                  }, g2);
+                  }), g2);
                 }
               }
               e3.levelRetry = true, n2.resolved = true;
@@ -7818,11 +7818,11 @@ var require_hls_min = __commonJS({
             return d2;
           }, r3.checkOfflineStatus = function() {
             var e3 = this;
-            this.clearTimer(), ae(0) ? this.timer = self.setTimeout(function() {
+            this.clearTimer(), ae(0) ? this.timer = self.setTimeout((function() {
               return e3.checkOfflineStatus();
-            }, 1e3) : (this.log("Connection restored (online)"), this.loadPlaylist());
+            }), 1e3) : (this.log("Connection restored (online)"), this.loadPlaylist());
           }, t2;
-        }(ue);
+        })(ue);
         function Ss(e2, t2) {
           if (e2.length !== t2.length) return false;
           for (var r3 = 0; r3 < e2.length; r3++) if (!As(e2[r3].attrs, t2[r3].attrs)) return false;
@@ -7830,11 +7830,11 @@ var require_hls_min = __commonJS({
         }
         function As(e2, t2, r3) {
           var i3 = e2["STABLE-RENDITION-ID"];
-          return i3 && !r3 ? i3 === t2["STABLE-RENDITION-ID"] : !(r3 || ["LANGUAGE", "NAME", "CHARACTERISTICS", "AUTOSELECT", "DEFAULT", "FORCED", "ASSOC-LANGUAGE"]).some(function(r4) {
+          return i3 && !r3 ? i3 === t2["STABLE-RENDITION-ID"] : !(r3 || ["LANGUAGE", "NAME", "CHARACTERISTICS", "AUTOSELECT", "DEFAULT", "FORCED", "ASSOC-LANGUAGE"]).some((function(r4) {
             return e2[r4] !== t2[r4];
-          });
+          }));
         }
-        var Is = function(e2) {
+        var Is = (function(e2) {
           function t2(t3) {
             var r4;
             return (r4 = e2.call(this, t3, "audio-track-controller") || this).tracks = [], r4.groupIds = null, r4.tracksInGroup = [], r4.trackId = -1, r4.currentTrack = null, r4.selectDefaultTrack = true, r4.registerListeners(), r4;
@@ -7867,18 +7867,18 @@ var require_hls_min = __commonJS({
             var t3 = this.hls.levels[e3];
             if (t3) {
               var r4 = t3.audioGroups || null, i3 = this.groupIds, n2 = this.currentTrack;
-              if (!r4 || (null == i3 ? void 0 : i3.length) !== (null == r4 ? void 0 : r4.length) || null != r4 && r4.some(function(e4) {
+              if (!r4 || (null == i3 ? void 0 : i3.length) !== (null == r4 ? void 0 : r4.length) || null != r4 && r4.some((function(e4) {
                 return -1 === (null == i3 ? void 0 : i3.indexOf(e4));
-              })) {
+              }))) {
                 this.groupIds = r4, this.trackId = -1, this.currentTrack = null;
-                var a2 = this.tracks.filter(function(e4) {
+                var a2 = this.tracks.filter((function(e4) {
                   return gr(e4.groupId, r4);
-                });
-                if (a2.length) this.selectDefaultTrack && !a2.some(function(e4) {
+                }));
+                if (a2.length) this.selectDefaultTrack && !a2.some((function(e4) {
                   return e4.default;
-                }) && (this.selectDefaultTrack = false), a2.forEach(function(e4, t4) {
+                })) && (this.selectDefaultTrack = false), a2.forEach((function(e4, t4) {
                   e4.id = t4;
-                });
+                }));
                 else if (!n2 && !this.tracksInGroup.length) return;
                 this.tracksInGroup = a2;
                 var s2 = this.hls.config.audioPreference;
@@ -7919,26 +7919,26 @@ var require_hls_min = __commonJS({
                 if (i3) {
                   var s2 = t3.loadLevel;
                   -1 === s2 && (s2 = t3.firstAutoLevel);
-                  var o2 = function(e4, t4, r5, i4, n3) {
-                    var a3 = t4[i4], s3 = t4.reduce(function(e5, t5, r6) {
+                  var o2 = (function(e4, t4, r5, i4, n3) {
+                    var a3 = t4[i4], s3 = t4.reduce((function(e5, t5, r6) {
                       var i5 = t5.uri;
                       return (e5[i5] || (e5[i5] = [])).push(r6), e5;
-                    }, {})[a3.uri];
+                    }), {})[a3.uri];
                     s3.length > 1 && (i4 = Math.max.apply(Math, s3));
-                    var o3 = a3.videoRange, l3 = a3.frameRate, u2 = a3.codecSet.substring(0, 4), d2 = fr(t4, i4, function(t5) {
+                    var o3 = a3.videoRange, l3 = a3.frameRate, u2 = a3.codecSet.substring(0, 4), d2 = fr(t4, i4, (function(t5) {
                       if (t5.videoRange !== o3 || t5.frameRate !== l3 || t5.codecSet.substring(0, 4) !== u2) return false;
-                      var i5 = t5.audioGroups, a4 = r5.filter(function(e5) {
+                      var i5 = t5.audioGroups, a4 = r5.filter((function(e5) {
                         return gr(e5.groupId, i5);
-                      });
+                      }));
                       return ur(e4, a4, n3) > -1;
-                    });
-                    return d2 > -1 ? d2 : fr(t4, i4, function(t5) {
-                      var i5 = t5.audioGroups, a4 = r5.filter(function(e5) {
+                    }));
+                    return d2 > -1 ? d2 : fr(t4, i4, (function(t5) {
+                      var i5 = t5.audioGroups, a4 = r5.filter((function(e5) {
                         return gr(e5.groupId, i5);
-                      });
+                      }));
                       return ur(e4, a4, n3) > -1;
-                    });
-                  }(e3, t3.levels, r4, s2, hr);
+                    }));
+                  })(e3, t3.levels, r4, s2, hr);
                   if (-1 === o2) return null;
                   t3.nextLoadLevel = o2;
                 }
@@ -7999,7 +7999,7 @@ var require_hls_min = __commonJS({
           }, set: function(e3) {
             this.selectDefaultTrack = false, this.setAudioTrack(e3, false);
           } }]);
-        }(Ts), Ls = function() {
+        })(Ts), Ls = (function() {
           function e2(e3) {
             this.hls = null, this.autoLevelCapping = void 0, this.media = void 0, this.restrictedLevels = void 0, this.timer = void 0, this.observer = void 0, this.clientRect = void 0, this.streamController = void 0, this.hls = e3, this.autoLevelCapping = Number.POSITIVE_INFINITY, this.media = null, this.restrictedLevels = [], this.clientRect = null, this.registerListeners();
           }
@@ -8029,9 +8029,9 @@ var require_hls_min = __commonJS({
               if ((this.timer || this.observer) && (x(this.autoLevelCapping) || this.clientRect)) this.detectPlayerSize();
               else if (void 0 === this.observer && void 0 === this.timer) {
                 var e3 = this.hls.levels;
-                e3.length > 1 && e3.some(function(e4) {
+                e3.length > 1 && e3.some((function(e4) {
                   return !!e4.videoCodec;
-                }) && this.startCapping();
+                })) && this.startCapping();
               }
             }
           }, t2.onBufferCodecs = function(e3, t3) {
@@ -8052,16 +8052,16 @@ var require_hls_min = __commonJS({
             if (!this.hls) return -1;
             var i3 = this.hls.levels;
             if (!i3.length) return -1;
-            var n2 = i3.filter(function(e3, i4) {
+            var n2 = i3.filter((function(e3, i4) {
               return r3.isLevelAllowed(e3) && i4 <= t3;
-            });
+            }));
             return this.observer || (this.clientRect = null), e2.getMaxLevelByMediaSize(n2, this.mediaWidth, this.mediaHeight);
           }, t2.observe = function() {
             var e3 = this, t3 = self.ResizeObserver;
-            t3 && (this.observer = new t3(function(t4) {
+            t3 && (this.observer = new t3((function(t4) {
               var r3, i3 = null == (r3 = t4[0]) ? void 0 : r3.contentRect;
               i3 && (e3.clientRect = i3, e3.detectPlayerSize());
-            })), this.observer && this.media && this.observer.observe(this.media);
+            }))), this.observer && this.media && this.observer.observe(this.media);
           }, t2.startCapping = function() {
             var e3;
             this.timer || this.observer || null == (e3 = this.hls) || !e3.config.capLevelToPlayerSize || (self.clearInterval(this.timer), this.timer = void 0, this.autoLevelCapping = Number.POSITIVE_INFINITY, this.observe(), this.observer || (this.timer = self.setInterval(this.detectPlayerSize.bind(this), 1e3)), this.detectPlayerSize());
@@ -8076,9 +8076,9 @@ var require_hls_min = __commonJS({
             }
             return this.clientRect = t3, t3;
           }, t2.isLevelAllowed = function(e3) {
-            return !this.restrictedLevels.some(function(t3) {
+            return !this.restrictedLevels.some((function(t3) {
               return e3.bitrate === t3.bitrate && e3.width === t3.width && e3.height === t3.height;
-            });
+            }));
           }, e2.getMaxLevelByMediaSize = function(e3, t3, r3) {
             if (null == e3 || !e3.length) return -1;
             for (var i3, n2, a2 = e3.length - 1, s2 = Math.max(t3, r3), o2 = 0; o2 < e3.length; o2 += 1) {
@@ -8103,10 +8103,10 @@ var require_hls_min = __commonJS({
             }
             return Math.min(e3, i3);
           } }]);
-        }(), Rs = function e2(t2, r3) {
-          Array.isArray(t2) && (t2 = t2.map(function(t3) {
+        })(), Rs = function e2(t2, r3) {
+          Array.isArray(t2) && (t2 = t2.map((function(t3) {
             return t3 instanceof e2 ? t3 : new e2(t3);
-          })), this.value = t2, this.params = r3;
+          }))), this.value = t2, this.params = r3;
         }, bs = "Dict";
         function ks(e2, t2, r3, i3) {
           return new Error("failed to " + e2 + ' "' + (n2 = t2, (Array.isArray(n2) ? JSON.stringify(n2) : n2 instanceof Map ? "Map{}" : n2 instanceof Set ? "Set{}" : "object" == typeof n2 ? JSON.stringify(n2) : String(n2)) + '" as ') + r3, { cause: i3 });
@@ -8124,9 +8124,9 @@ var require_hls_min = __commonJS({
           var t2;
         }
         function Gs(e2) {
-          if (function(e3) {
+          if ((function(e3) {
             return e3 < -999999999999999 || 999999999999999 < e3;
-          }(e2)) throw Us(e2, ws);
+          })(e2)) throw Us(e2, ws);
           return e2.toString();
         }
         function Ks(e2) {
@@ -8146,21 +8146,21 @@ var require_hls_min = __commonJS({
               if (!x(e2)) throw Us(e2, Ds);
               return Number.isInteger(e2) ? Gs(e2) : Ks(e2);
             case "string":
-              return function(e3) {
+              return (function(e3) {
                 if (Ms.test(e3)) throw Us(e3, Os);
                 return '"' + e3.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
-              }(e2);
+              })(e2);
             case "symbol":
               return Vs(e2);
             case "boolean":
-              return function(e3) {
+              return (function(e3) {
                 if ("boolean" != typeof e3) throw Us(e3, Ps);
                 return e3 ? "?1" : "?0";
-              }(e2);
+              })(e2);
             case "object":
-              if (e2 instanceof Date) return function(e3) {
+              if (e2 instanceof Date) return (function(e3) {
                 return "@" + Gs(e3.getTime() / 1e3);
-              }(e2);
+              })(e2);
               if (e2 instanceof Uint8Array) return Bs(e2);
               if (e2 instanceof xs) return Vs(e2);
             default:
@@ -8172,10 +8172,10 @@ var require_hls_min = __commonJS({
           return e2;
         }
         function js(e2) {
-          return null == e2 ? "" : Object.entries(e2).map(function(e3) {
+          return null == e2 ? "" : Object.entries(e2).map((function(e3) {
             var t2 = e3[0], r3 = e3[1];
             return true === r3 ? ";" + Ys(t2) : ";" + Ys(t2) + "=" + Hs(r3);
-          }).join("");
+          })).join("");
         }
         function Ws(e2) {
           return e2 instanceof Rs ? "" + Hs(e2.value) + js(e2.params) : Hs(e2);
@@ -8184,12 +8184,12 @@ var require_hls_min = __commonJS({
           var r3;
           if (void 0 === t2 && (t2 = { whitespace: true }), "object" != typeof e2 || null == e2) throw Us(e2, bs);
           var i3 = e2 instanceof Map ? e2.entries() : Object.entries(e2), n2 = null != (r3 = t2) && r3.whitespace ? " " : "";
-          return Array.from(i3).map(function(e3) {
+          return Array.from(i3).map((function(e3) {
             var t3 = e3[0], r4 = e3[1];
             r4 instanceof Rs == 0 && (r4 = new Rs(r4));
             var i4, n3 = Ys(t3);
             return true === r4.value ? n3 += js(r4.params) : (n3 += "=", Array.isArray(r4.value) ? n3 += "(" + (i4 = r4).value.map(Ws).join(" ") + ")" + js(i4.params) : n3 += Ws(r4)), n3;
-          }).join("," + n2);
+          })).join("," + n2);
         }
         function Xs(e2, t2) {
           return qs(e2, t2);
@@ -8199,9 +8199,9 @@ var require_hls_min = __commonJS({
         }, eo = function(e2) {
           return Array.isArray(e2) ? e2.map(Zs) : Zs(e2);
         }, to = function(e2, t2) {
-          return Array.isArray(e2) ? e2.map(function(e3) {
+          return Array.isArray(e2) ? e2.map((function(e3) {
             return to(e3, t2);
-          }) : e2 instanceof Rs && "string" == typeof e2.value ? new Rs(to(e2.value, t2), e2.params) : (t2.baseUrl && (e2 = function(e3, t3) {
+          })) : e2 instanceof Rs && "string" == typeof e2.value ? new Rs(to(e2.value, t2), e2.params) : (t2.baseUrl && (e2 = (function(e3, t3) {
             var r4;
             try {
               r4 = new URL(e3);
@@ -8213,7 +8213,7 @@ var require_hls_min = __commonJS({
             for (var n2 = r4.pathname.split("/").slice(1), a2 = i4.pathname.split("/").slice(1, -1), s2 = Math.min(n2.length, a2.length), o2 = 0; o2 < s2 && n2[o2] === a2[o2]; o2++) n2.shift(), a2.shift();
             for (; a2.length; ) a2.shift(), n2.unshift("..");
             return n2.join("/") + r4.search + r4.hash;
-          }(e2, (r3 = t2.baseUrl, (i3 = "string" == typeof r3 ? new URL(r3) : r3).origin + i3.pathname.substring(0, i3.pathname.lastIndexOf("/") + 1)))), 1 === t2.version ? encodeURIComponent(e2) : e2);
+          })(e2, (r3 = t2.baseUrl, (i3 = "string" == typeof r3 ? new URL(r3) : r3).origin + i3.pathname.substring(0, i3.pathname.lastIndexOf("/") + 1)))), 1 === t2.version ? encodeURIComponent(e2) : e2);
           var r3, i3;
         }, ro = function(e2) {
           return e2 instanceof Rs ? new Rs(100 * Math.round(e2.value / 100), e2.params) : 100 * Math.round(e2 / 100);
@@ -8250,16 +8250,16 @@ var require_hls_min = __commonJS({
         }, zs[po] = Io, zs);
         function Fo(e2, t2) {
           var r3;
-          return Array.isArray(e2) ? (t2 && (r3 = e2.find(function(e3) {
+          return Array.isArray(e2) ? (t2 && (r3 = e2.find((function(e3) {
             var r4;
             return (null == (r4 = e3.params) ? void 0 : r4.ot) === t2;
-          })), r3 || (r3 = e2[0]), Fo(r3)) : e2 instanceof Rs ? e2.value : e2;
+          }))), r3 || (r3 = e2[0]), Fo(r3)) : e2 instanceof Rs ? e2.value : e2;
         }
         function No(e2, t2) {
           void 0 === t2 && (t2 = {});
           var r3 = {};
           if (null == e2 || "object" != typeof e2) return r3;
-          var i3 = t2.version || e2.v || ao, n2 = t2.reportingMode || po, a2 = 1 === i3 ? function(e3) {
+          var i3 = t2.version || e2.v || ao, n2 = t2.reportingMode || po, a2 = 1 === i3 ? (function(e3) {
             for (var t3 = {}, r4 = 0, i4 = Object.entries(e3); r4 < i4.length; r4++) {
               var n3 = i4[r4], a3 = n3[0], s2 = n3[1];
               if (null != s2) if ("nor" === a3) {
@@ -8269,10 +8269,10 @@ var require_hls_min = __commonJS({
               else t3[a3] = s2;
             }
             return t3;
-          }(e2) : e2, o2 = 1 === i3 ? Co : xo[n2], l2 = Object.keys(a2).filter(o2);
-          a2.e && a2.e !== lo && (l2 = l2.filter(function(e3) {
+          })(e2) : e2, o2 = 1 === i3 ? Co : xo[n2], l2 = Object.keys(a2).filter(o2);
+          a2.e && a2.e !== lo && (l2 = l2.filter((function(e3) {
             return !bo(e3);
-          }));
+          })));
           var u2 = t2.filter;
           "function" == typeof u2 && (l2 = l2.filter(u2));
           var d2 = n2 === mo;
@@ -8304,12 +8304,12 @@ var require_hls_min = __commonJS({
         function Yo(e2, t2) {
           var r3 = {};
           if (!e2) return r3;
-          for (var i3, n2 = Object.keys(e2), a2 = t2 ? (i3 = t2, Object.keys(i3).reduce(function(e3, t3) {
+          for (var i3, n2 = Object.keys(e2), a2 = t2 ? (i3 = t2, Object.keys(i3).reduce((function(e3, t3) {
             var r4;
-            return null == (r4 = i3[t3]) || r4.forEach(function(r5) {
+            return null == (r4 = i3[t3]) || r4.forEach((function(r5) {
               return e3[r5] = t3;
-            }), e3;
-          }, {})) : {}, s2 = 0, o2 = n2; s2 < o2.length; s2++) {
+            })), e3;
+          }), {})) : {}, s2 = 0, o2 = n2; s2 < o2.length; s2++) {
             var l2, u2 = o2[s2], d2 = Ho[u2] || a2[u2] || Vo.REQUEST;
             (null != (l2 = r3[d2]) ? l2 : r3[d2] = {})[u2] = e2[u2];
           }
@@ -8322,9 +8322,9 @@ var require_hls_min = __commonJS({
         function qo(e2, t2) {
           return void 0 === t2 && (t2 = {}), e2 ? Wo(No(e2, t2)) : "";
         }
-        var Xo = [].concat(Po, Eo, Lo, yo).filter(function(e2, t2, r3) {
+        var Xo = [].concat(Po, Eo, Lo, yo).filter((function(e2, t2, r3) {
           return r3.indexOf(e2) === t2;
-        }), zo = "m", Qo = "a", $o = "v", Jo = "av", Zo = "i", el = "tt", tl = "s", rl = "p", il = "k", nl = "r", al = "a", sl = "e", ol = "f", ll = "d", ul = "query", dl = "headers";
+        })), zo = "m", Qo = "a", $o = "v", Jo = "av", Zo = "i", el = "tt", tl = "s", rl = "p", il = "k", nl = "r", al = "a", sl = "e", ol = "f", ll = "d", ul = "query", dl = "headers";
         function hl(e2, t2, r3) {
           var i3, n2 = new Set(null != (i3 = t2.enabledKeys) ? i3 : []);
           return { version: t2.version || ao, reportingMode: e2, filter: function(e3) {
@@ -8333,10 +8333,10 @@ var require_hls_min = __commonJS({
         }
         var fl = Object.is, cl = function(e2) {
           return e2;
-        }, gl = Array.from(vo, function(e2) {
+        }, gl = Array.from(vo, (function(e2) {
           var t2 = e2[0], r3 = e2[1];
           return "br" === r3 ? { event: t2, field: r3, equal: function(e3, t3) {
-            return void 0 === e3 || void 0 === t3 ? e3 === t3 : function(e4, t4) {
+            return void 0 === e3 || void 0 === t3 ? e3 === t3 : (function(e4, t4) {
               if (e4 === t4) return true;
               if (e4.length !== t4.length) return false;
               for (var r4 = 0; r4 < e4.length; r4++) {
@@ -8350,27 +8350,27 @@ var require_hls_min = __commonJS({
                 }
               }
               return true;
-            }(e3, t3);
+            })(e3, t3);
           }, snapshot: function(e3) {
             return e3.slice();
           } } : { event: t2, field: r3, equal: fl, snapshot: cl };
-        }), vl = new Map(gl.map(function(e2) {
+        })), vl = new Map(gl.map((function(e2) {
           return [e2.event, e2];
-        }));
+        })));
         function ml(e2) {
           var t2 = e2.url, r3 = g(e2, Qs);
           return fetch(t2, r3);
         }
-        var pl = function() {
+        var pl = (function() {
           function e2(e3, t3) {
             var r3;
-            void 0 === t3 && (t3 = ml), this.timeOrigin = performance.timeOrigin || (null == (r3 = performance.timing) ? void 0 : r3.fetchStart) || Date.now() - performance.now(), this.data = {}, this.msd = NaN, this.eventTargets = /* @__PURE__ */ new Map(), this.lastEmitted = {}, this.requestTarget = { sn: 0, msdSent: false }, this.config = function(e4) {
+            void 0 === t3 && (t3 = ml), this.timeOrigin = performance.timeOrigin || (null == (r3 = performance.timing) ? void 0 : r3.fetchStart) || Date.now() - performance.now(), this.data = {}, this.msd = NaN, this.eventTargets = /* @__PURE__ */ new Map(), this.lastEmitted = {}, this.requestTarget = { sn: 0, msdSent: false }, this.config = (function(e4) {
               var t4 = e4.version, r4 = void 0 === t4 ? ao : t4, i4 = e4.eventTargets, n3 = void 0 === i4 ? [] : i4, a3 = e4.sid, s2 = void 0 === a3 ? b() : a3, o2 = e4.transmissionMode, l2 = void 0 === o2 ? ul : o2;
-              return c(c({}, g(e4, $s)), {}, { version: r4, transmissionMode: l2, sid: s2, eventTargets: n3.reduce(function(e5, t5) {
+              return c(c({}, g(e4, $s)), {}, { version: r4, transmissionMode: l2, sid: s2, eventTargets: n3.reduce((function(e5, t5) {
                 var r5, i5, n4;
                 return null != t5 && t5.url && null != (r5 = t5.events) && r5.length && e5.push({ version: t5.version || ao, enabledKeys: (null == (i5 = t5.enabledKeys) ? void 0 : i5.slice()) || [], url: t5.url, events: t5.events.slice(), interval: null != (n4 = t5.interval) ? n4 : 30, batchSize: t5.batchSize || 1 }), e5;
-              }, []) });
-            }(e3), this.data = { cid: this.config.cid, sid: this.config.sid, v: this.config.version }, this.requester = t3;
+              }), []) });
+            })(e3), this.data = { cid: this.config.cid, sid: this.config.sid, v: this.config.version }, this.requester = t3;
             for (var i3, n2 = s(this.config.eventTargets); !(i3 = n2()).done; ) {
               var a2 = i3.value;
               this.eventTargets.set(a2, { intervalId: void 0, sn: 0, msdSent: false, queue: [] });
@@ -8379,19 +8379,19 @@ var require_hls_min = __commonJS({
           var t2 = e2.prototype;
           return t2.start = function() {
             var e3 = this;
-            this.eventTargets.forEach(function(t3, r3) {
+            this.eventTargets.forEach((function(t3, r3) {
               if (e3.disarmInterval(t3), 0 !== r3.interval && r3.events.includes("t")) {
                 var i3 = function() {
                   e3.recordTargetEvent(t3, r3, "t"), e3.processEventTargets();
                 };
                 t3.intervalId = setInterval(i3, 1e3 * r3.interval), i3();
               }
-            });
+            }));
           }, t2.stop = function(e3) {
             var t3 = this;
-            void 0 === e3 && (e3 = false), e3 && this.flush(), this.eventTargets.forEach(function(e4) {
+            void 0 === e3 && (e3 = false), e3 && this.flush(), this.eventTargets.forEach((function(e4) {
               t3.disarmInterval(e4);
-            });
+            }));
           }, t2.flush = function() {
             this.processEventTargets(true);
           }, t2.update = function(e3) {
@@ -8412,9 +8412,9 @@ var require_hls_min = __commonJS({
               if (i3.equal(u2, this.lastEmitted[s2])) return;
               l(this.lastEmitted, ((a2 = {})[s2] = i3.snapshot(u2), a2));
             }
-            this.eventTargets.forEach(function(i4, n3) {
+            this.eventTargets.forEach((function(i4, n3) {
               r3.recordTargetEvent(i4, n3, e3, t3);
-            }), this.processEventTargets();
+            })), this.processEventTargets();
           }, t2.recordTargetEvent = function(e3, t3, r3, i3) {
             var n2;
             if (void 0 === i3 && (i3 = {}), t3.events.includes(r3)) {
@@ -8451,38 +8451,38 @@ var require_hls_min = __commonJS({
                 v2 && (u2.searchParams.set(jo, v2), o2.url = u2.toString());
                 break;
               case dl:
-                l(o2.headers, function(e4, t4) {
+                l(o2.headers, (function(e4, t4) {
                   for (var r4 = {}, i4 = Yo(e4, t4), n3 = 0, a3 = Object.entries(i4); n3 < a3.length; n3++) {
                     var s3 = a3[n3], o3 = s3[0], l2 = Xs(s3[1], { whitespace: false });
                     l2 && (r4[o3] = l2);
                   }
                   return r4;
-                }(f2, h2.customHeaderMap));
+                })(f2, h2.customHeaderMap));
             }
             return o2;
           }, t2.processEventTargets = function(e3) {
             var t3 = this;
             void 0 === e3 && (e3 = false);
             var r3 = false;
-            this.eventTargets.forEach(function(i3, n2) {
+            this.eventTargets.forEach((function(i3, n2) {
               var a2 = i3.queue;
               if (a2.length && (!(a2.length < n2.batchSize) || e3)) {
                 var s2 = e3 ? a2.length : n2.batchSize, o2 = a2.splice(0, s2);
-                t3.sendEventReport(n2, o2).catch(function() {
+                t3.sendEventReport(n2, o2).catch((function() {
                   var e4;
                   (e4 = i3.queue).unshift.apply(e4, o2);
-                }), r3 || (r3 = a2.length > 0);
+                })), r3 || (r3 = a2.length > 0);
               }
-            }), r3 && this.processEventTargets();
-          }, t2.sendEventReport = function() {
-            var e3, t3 = (e3 = v().m(function e4(t4, r3) {
+            })), r3 && this.processEventTargets();
+          }, t2.sendEventReport = (function() {
+            var e3, t3 = (e3 = v().m((function e4(t4, r3) {
               var i3, n2, a2;
-              return v().w(function(e5) {
+              return v().w((function(e5) {
                 for (; ; ) switch (e5.n) {
                   case 0:
-                    return i3 = hl(mo, t4), e5.n = 1, this.requester({ url: t4.url, method: "POST", headers: { "Content-Type": "application/cmcd" }, body: r3.map(function(e6) {
+                    return i3 = hl(mo, t4), e5.n = 1, this.requester({ url: t4.url, method: "POST", headers: { "Content-Type": "application/cmcd" }, body: r3.map((function(e6) {
                       return qo(e6, i3);
-                    }).join("\n") + "\n" });
+                    })).join("\n") + "\n" });
                   case 1:
                     if (n2 = e5.v, 410 !== (a2 = n2.status)) {
                       e5.n = 2;
@@ -8499,10 +8499,10 @@ var require_hls_min = __commonJS({
                   case 3:
                     return e5.a(2);
                 }
-              }, e4, this);
-            }), function() {
+              }), e4, this);
+            })), function() {
               var t4 = this, r3 = arguments;
-              return new Promise(function(n2, a2) {
+              return new Promise((function(n2, a2) {
                 var s2 = e3.apply(t4, r3);
                 function o2(e4) {
                   i2(s2, n2, a2, o2, l2, "next", e4);
@@ -8511,28 +8511,28 @@ var require_hls_min = __commonJS({
                   i2(s2, n2, a2, o2, l2, "throw", e4);
                 }
                 o2(void 0);
-              });
+              }));
             });
             return function(e4, r3) {
               return t3.apply(this, arguments);
             };
-          }(), t2.disarmInterval = function(e3) {
+          })(), t2.disarmInterval = function(e3) {
             clearInterval(e3.intervalId), e3.intervalId = void 0;
           }, t2.disposeEventTarget = function(e3) {
             var t3 = this.eventTargets.get(e3);
             t3 && (this.disarmInterval(t3), this.eventTargets.delete(e3));
           }, t2.resetSession = function() {
-            this.eventTargets.forEach(function(e3) {
+            this.eventTargets.forEach((function(e3) {
               return e3.sn = 0;
-            }), this.requestTarget.sn = 0, this.lastEmitted = {};
+            })), this.requestTarget.sn = 0, this.lastEmitted = {};
           }, e2;
-        }(), yl = "h", El = "v", Tl = "l", Sl = "ll";
+        })(), yl = "h", El = "v", Tl = "l", Sl = "ll";
         new Set(Po), new Set(Xo);
         var Al = ["includeKeys"];
         function Il(e2) {
           return Object.keys(e2).every(So);
         }
-        var Ll = function() {
+        var Ll = (function() {
           function e2(e3) {
             var t3 = this;
             this.hls = void 0, this.config = void 0, this.media = void 0, this.initialized = false, this.starved = false, this.buffering = true, this.playerState = void 0, this.reporter = void 0, this.playheadLevel = void 0, this.onWaiting = function() {
@@ -8590,10 +8590,10 @@ var require_hls_min = __commonJS({
               }
               var E2, T2;
             }, this.recordFragmentResponse = function(e4, r4, i3) {
-              var n2, a2 = t3.config.cmcd, s2 = null == a2 || null == (n2 = a2.eventTargets) ? void 0 : n2.some(function(e5) {
+              var n2, a2 = t3.config.cmcd, s2 = null == a2 || null == (n2 = a2.eventTargets) ? void 0 : n2.some((function(e5) {
                 var t4;
                 return null == (t4 = e5.events) ? void 0 : t4.includes(co);
-              });
+              }));
               if (t3.reporter && i3.loading.first > 0 && s2) try {
                 t3.reporter.recordResponseReceived({ request: { url: e4 }, status: r4.code, resourceTiming: { startTime: i3.loading.start, responseStart: i3.loading.first, duration: i3.loading.end - i3.loading.start, encodedBodySize: i3.total } });
               } catch (e5) {
@@ -8608,10 +8608,10 @@ var require_hls_min = __commonJS({
             var e3, t3, r3 = this.config.cmcd;
             if (null != r3) {
               var i3 = r3.version || 1;
-              if (this.reporter = new pl({ sid: r3.sessionId || this.hls.sessionId, cid: r3.contentId, version: i3, transmissionMode: true === r3.useHeaders ? dl : ul, enabledKeys: null != (e3 = r3.includeKeys) ? e3 : [].concat(i3 >= ao ? Xo : Po), eventTargets: (null != (t3 = r3.eventTargets) ? t3 : []).map(function(e4) {
+              if (this.reporter = new pl({ sid: r3.sessionId || this.hls.sessionId, cid: r3.contentId, version: i3, transmissionMode: true === r3.useHeaders ? dl : ul, enabledKeys: null != (e3 = r3.includeKeys) ? e3 : [].concat(i3 >= ao ? Xo : Po), eventTargets: (null != (t3 = r3.eventTargets) ? t3 : []).map((function(e4) {
                 var t4 = e4.includeKeys;
                 return c(c({}, g(e4, Al)), {}, { enabledKeys: null != t4 ? t4 : Xo });
-              }) }, r3.loader), this.reporter.update({ sf: yl, sta: this.playerState }), r3.reporterCallback) {
+              })) }, r3.loader), this.reporter.update({ sf: yl, sta: this.playerState }), r3.reporterCallback) {
                 var n2 = this.reporter, a2 = { updateCustomData: function(e4) {
                   Il(e4) && n2.update(e4);
                 }, recordCustomEvent: function(e4, t4) {
@@ -8699,14 +8699,14 @@ var require_hls_min = __commonJS({
             }
           }, t2.getTopBandwidth = function() {
             var e3 = 0, t3 = this.hls, r3 = t3.maxAutoLevel, i3 = r3 > -1 ? r3 + 1 : t3.levels.length;
-            return t3.levels.slice(0, i3).forEach(function(t4) {
+            return t3.levels.slice(0, i3).forEach((function(t4) {
               t4.bitrate > e3 && (e3 = t4.bitrate);
-            }), e3 > 0 ? e3 : NaN;
+            })), e3 > 0 ? e3 : NaN;
           }, t2.getLowestBandwidth = function() {
             var e3 = 1 / 0, t3 = this.hls, r3 = t3.maxAutoLevel, i3 = r3 > -1 ? r3 + 1 : t3.levels.length;
-            return t3.levels.slice(0, i3).forEach(function(t4) {
+            return t3.levels.slice(0, i3).forEach((function(t4) {
               t4.bitrate < e3 && (e3 = t4.bitrate);
-            }), x(e3) ? e3 : NaN;
+            })), x(e3) ? e3 : NaN;
           }, t2.getBufferLength = function(e3) {
             if (!this.media) return NaN;
             var t3 = "audio" === e3.type ? this.hls.audioForwardBufferInfo : this.hls.mainForwardBufferInfo;
@@ -8724,7 +8724,7 @@ var require_hls_min = __commonJS({
             }
           }, t2.createPlaylistLoader = function() {
             var e3 = this.config.pLoader, t3 = this.applyPlaylistData, r3 = e3 || this.config.loader;
-            return function() {
+            return (function() {
               function e4(e5) {
                 this.loader = void 0, this.loader = new r3(e5);
               }
@@ -8740,10 +8740,10 @@ var require_hls_min = __commonJS({
               } }, { key: "context", get: function() {
                 return this.loader.context;
               } }]);
-            }();
+            })();
           }, t2.createFragmentLoader = function() {
             var e3 = this.config.fLoader, t3 = this.applyFragmentData, r3 = this.recordFragmentResponse, i3 = e3 || this.config.loader;
-            return function() {
+            return (function() {
               function e4(e5) {
                 this.loader = void 0, this.loader = new i3(e5);
               }
@@ -8763,9 +8763,9 @@ var require_hls_min = __commonJS({
               } }, { key: "context", get: function() {
                 return this.loader.context;
               } }]);
-            }();
+            })();
           }, e2;
-        }(), Rl = function(e2) {
+        })(), Rl = (function(e2) {
           function t2(t3) {
             var r4;
             return (r4 = e2.call(this, "content-steering", t3.logger) || this).hls = void 0, r4.loader = null, r4.uri = null, r4.pathwayId = ".", r4._pathwayPriority = null, r4.timeToLoad = 300, r4.reloadTimer = -1, r4.updated = 0, r4.started = false, r4.enabled = true, r4.levels = null, r4.audioTracks = null, r4.subtitleTracks = null, r4.penalizedPathways = {}, r4.hls = t3, r4.registerListeners(), r4;
@@ -8779,9 +8779,9 @@ var require_hls_min = __commonJS({
             var e3 = this.hls;
             e3 && (e3.off(G.MANIFEST_LOADING, this.onManifestLoading, this), e3.off(G.MANIFEST_LOADED, this.onManifestLoaded, this), e3.off(G.MANIFEST_PARSED, this.onManifestParsed, this), e3.off(G.ERROR, this.onError, this));
           }, r3.pathways = function() {
-            return (this.levels || []).reduce(function(e3, t3) {
+            return (this.levels || []).reduce((function(e3, t3) {
               return -1 === e3.indexOf(t3.pathwayId) && e3.push(t3.pathwayId), e3;
-            }, []);
+            }), []);
           }, r3.startLoad = function() {
             if (this.started = true, this.clearTimeout(), this.enabled && this.uri) {
               if (this.updated) {
@@ -8798,9 +8798,9 @@ var require_hls_min = __commonJS({
             this.unregisterListeners(), this.stopLoad(), this.hls = null, this.levels = this.audioTracks = this.subtitleTracks = null;
           }, r3.removeLevel = function(e3) {
             var t3 = this.levels;
-            t3 && (this.levels = t3.filter(function(t4) {
+            t3 && (this.levels = t3.filter((function(t4) {
               return t4 !== e3;
-            }));
+            })));
           }, r3.onManifestLoading = function() {
             this.stopLoad(), this.enabled = true, this.timeToLoad = 300, this.updated = 0, this.uri = null, this.pathwayId = ".", this.levels = this.audioTracks = this.subtitleTracks = null;
           }, r3.onManifestLoaded = function(e3, t3) {
@@ -8827,16 +8827,16 @@ var require_hls_min = __commonJS({
             }
             return t3.length !== e3.length && this.log("Found " + t3.length + "/" + e3.length + ' levels in Pathway "' + this.pathwayId + '"'), t3;
           }, r3.getLevelsForPathway = function(e3) {
-            return null === this.levels ? [] : this.levels.filter(function(t3) {
+            return null === this.levels ? [] : this.levels.filter((function(t3) {
               return e3 === t3.pathwayId;
-            });
+            }));
           }, r3.updatePathwayPriority = function(e3) {
             var t3;
             this._pathwayPriority = e3;
             var r4 = this.penalizedPathways, i3 = performance.now();
-            Object.keys(r4).forEach(function(e4) {
+            Object.keys(r4).forEach((function(e4) {
               i3 - r4[e4] > 3e5 && delete r4[e4];
-            });
+            }));
             for (var n2 = 0; n2 < e3.length; n2++) {
               var a2 = e3[n2];
               if (!(a2 in r4)) {
@@ -8857,12 +8857,12 @@ var require_hls_min = __commonJS({
             var t3 = this, r4 = this.levels;
             if (r4) {
               var i3 = {}, n2 = {};
-              e3.forEach(function(e4) {
+              e3.forEach((function(e4) {
                 var a2 = e4.ID, s2 = e4["BASE-ID"], o2 = e4["URI-REPLACEMENT"];
-                if (!r4.some(function(e5) {
+                if (!r4.some((function(e5) {
                   return e5.pathwayId === a2;
-                })) {
-                  var l2 = t3.getLevelsForPathway(s2).map(function(e5) {
+                }))) {
+                  var l2 = t3.getLevelsForPathway(s2).map((function(e5) {
                     var t4 = new _i(e5.attrs);
                     t4["PATHWAY-ID"] = a2;
                     var r5 = t4.AUDIO && t4.AUDIO + "_clone_" + a2, s3 = t4.SUBTITLES && t4.SUBTITLES + "_clone_" + a2;
@@ -8871,10 +8871,10 @@ var require_hls_min = __commonJS({
                     if (e5.audioGroups) for (var d2 = 1; d2 < e5.audioGroups.length; d2++) u2.addGroupId("audio", e5.audioGroups[d2] + "_clone_" + a2);
                     if (e5.subtitleGroups) for (var h2 = 1; h2 < e5.subtitleGroups.length; h2++) u2.addGroupId("text", e5.subtitleGroups[h2] + "_clone_" + a2);
                     return u2;
-                  });
+                  }));
                   r4.push.apply(r4, l2), bl(t3.audioTracks, i3, o2, a2), bl(t3.subtitleTracks, n2, o2, a2);
                 }
-              });
+              }));
             }
           }, r3.loadSteeringManifest = function(e3) {
             var t3, r4 = this, i3 = this.hls.config, n2 = i3.loader;
@@ -8921,26 +8921,26 @@ var require_hls_min = __commonJS({
             this.log("Requesting steering manifest: " + t3), this.loader.load(s2, u2, d2);
           }, r3.scheduleRefresh = function(e3, t3) {
             var r4 = this;
-            void 0 === t3 && (t3 = 1e3 * this.timeToLoad), this.clearTimeout(), this.reloadTimer = self.setTimeout(function() {
+            void 0 === t3 && (t3 = 1e3 * this.timeToLoad), this.clearTimeout(), this.reloadTimer = self.setTimeout((function() {
               var t4, i3 = null == (t4 = r4.hls) ? void 0 : t4.media;
               !i3 || i3.ended ? r4.scheduleRefresh(e3, 1e3 * r4.timeToLoad) : r4.loadSteeringManifest(e3);
-            }, t3);
+            }), t3);
           }, a(t2, [{ key: "pathwayPriority", get: function() {
             return this._pathwayPriority;
           }, set: function(e3) {
             this.updatePathwayPriority(e3);
           } }]);
-        }(ue);
+        })(ue);
         function bl(e2, t2, r3, i3) {
-          e2 && Object.keys(t2).forEach(function(n2) {
-            var a2 = e2.filter(function(e3) {
+          e2 && Object.keys(t2).forEach((function(n2) {
+            var a2 = e2.filter((function(e3) {
               return e3.groupId === n2;
-            }).map(function(e3) {
+            })).map((function(e3) {
               var a3 = l({}, e3);
               return a3.details = void 0, a3.attrs = new _i(a3.attrs), a3.url = a3.attrs.URI = kl(e3.url, e3.attrs["STABLE-RENDITION-ID"], "PER-RENDITION-URIS", r3), a3.groupId = a3.attrs["GROUP-ID"] = t2[n2], a3.attrs["PATHWAY-ID"] = i3, a3;
-            });
+            }));
             e2.push.apply(e2, a2);
-          });
+          }));
         }
         function kl(e2, t2, r3, i3) {
           if (t2) {
@@ -8951,11 +8951,11 @@ var require_hls_min = __commonJS({
             }
           }
           var s2 = i3.HOST, o2 = i3.PARAMS, l2 = new self.URL(e2);
-          return s2 && (l2.hostname = s2), o2 && Object.keys(o2).sort().forEach(function(e3) {
+          return s2 && (l2.hostname = s2), o2 && Object.keys(o2).sort().forEach((function(e3) {
             e3 && Xt(l2, e3, o2[e3]);
-          }), l2.href;
+          })), l2.href;
         }
-        var Dl = function() {
+        var Dl = (function() {
           function e2() {
             this.status = "initialized", this.requestErrors = [], this.licenseXhr = void 0, this.onmessage = void 0, this.onkeystatuseschange = void 0, this.emitter = new w(), this.error = void 0, this.ok = void 0;
           }
@@ -8976,17 +8976,17 @@ var require_hls_min = __commonJS({
             return this.ok;
           } }, { key: "useable", get: function() {
             var e3 = this;
-            return this.ok ? Promise.resolve() : this.error ? Promise.reject(this.error) : new Promise(function(t3, r3) {
+            return this.ok ? Promise.resolve() : this.error ? Promise.reject(this.error) : new Promise((function(t3, r3) {
               e3.emitter.on("error", r3), e3.emitter.on("resolved", t3);
-            });
+            }));
           } }]);
-        }(), Pl = function(e2) {
+        })(), Pl = (function(e2) {
           function t2(t3, r3) {
             var i3;
             return (i3 = e2.call(this, r3) || this).data = void 0, t3.error || (t3.error = new Error(r3)), i3.data = t3, t3.err = t3.error, i3;
           }
           return d(t2, e2), t2;
-        }(E(Error)), _l = function(e2) {
+        })(E(Error)), _l = (function(e2) {
           function t2(r4) {
             var i3;
             return (i3 = e2.call(this, "eme", r4.logger) || this).hls = void 0, i3.config = void 0, i3.media = null, i3.mediaResolved = void 0, i3.keyFormatPromise = null, i3.keySystemAccessPromises = {}, i3.sessionSetupByUri = {}, i3.mediaKeySessions = [], i3.activeKeys = {}, i3.mediaKeys = null, i3.setMediaKeysChain = t2.CDMCleanupPromise || Promise.resolve(), i3.onMediaEncrypted = function(e3) {
@@ -8995,12 +8995,12 @@ var require_hls_min = __commonJS({
                 if (!i3.keyFormatPromise) {
                   var a2 = Object.keys(i3.keySystemAccessPromises);
                   a2.length || (a2 = zi(i3.config));
-                  var s2 = a2.map(Xi).filter(function(e4) {
+                  var s2 = a2.map(Xi).filter((function(e4) {
                     return !!e4;
-                  });
+                  }));
                   i3.keyFormatPromise = i3.getKeyFormatPromise(s2);
                 }
-                i3.keyFormatPromise.then(function(a3) {
+                i3.keyFormatPromise.then((function(a3) {
                   var s3, o2, l2 = Wi(a3), u2 = i3.activeLevelKeys();
                   if (l2 === Ki.FAIRPLAY && "sinf" === t3) try {
                     var d2 = Ue(new Uint8Array(r5)), h2 = lt(Ne(JSON.parse(d2).sinf));
@@ -9011,9 +9011,9 @@ var require_hls_min = __commonJS({
                   }
                   else if (l2 === Ki.PLAYREADY) s3 = Ji(new Uint8Array(r5));
                   else if (l2 === Ki.WIDEVINE) {
-                    var f2 = pt(r5).filter(function(e4) {
+                    var f2 = pt(r5).filter((function(e4) {
                       return e4.systemId === qi;
-                    });
+                    }));
                     if (f2.length) {
                       var c2, g2 = f2[0];
                       s3 = null != (c2 = g2.kids) && c2.length ? g2.kids[0] : null;
@@ -9033,9 +9033,9 @@ var require_hls_min = __commonJS({
                     i3.log('Ignoring "' + e3.type + '" event - could not determine keyId');
                   }
                   return o2;
-                }).catch(function(e4) {
+                })).catch((function(e4) {
                   return i3.handleError(e4);
-                });
+                }));
               }
             }, i3.onWaitingForKey = function(e3) {
               i3.log('"' + e3.type + '" event');
@@ -9058,22 +9058,22 @@ var require_hls_min = __commonJS({
             if (!this.hls) return Promise.reject(new Error("destroyed"));
             var r4 = this.hls.levels, i3 = function(e4, t4, r5) {
               return !!e4 && r5.indexOf(e4) === t4;
-            }, n2 = r4.map(function(e4) {
+            }, n2 = r4.map((function(e4) {
               return e4.audioCodec;
-            }).filter(i3), a2 = r4.map(function(e4) {
+            })).filter(i3), a2 = r4.map((function(e4) {
               return e4.videoCodec;
-            }).filter(i3);
-            return n2.length + a2.length === 0 && a2.push("avc1.42e01e"), new Promise(function(r5, i4) {
+            })).filter(i3);
+            return n2.length + a2.length === 0 && a2.push("avc1.42e01e"), new Promise((function(r5, i4) {
               var s2 = function(e4) {
                 var o2 = e4.shift();
-                t3.getMediaKeysPromise(o2, n2, a2).then(function(e5) {
+                t3.getMediaKeysPromise(o2, n2, a2).then((function(e5) {
                   return r5({ keySystem: o2, mediaKeys: e5 });
-                }).catch(function(t4) {
+                })).catch((function(t4) {
                   e4.length ? s2(e4) : i4(t4 instanceof Pl ? t4 : new Pl({ type: U.KEY_SYSTEM_ERROR, details: B.KEY_SYSTEM_NO_ACCESS, error: t4, fatal: true }, t4.message));
-                });
+                }));
               };
               s2(e3);
-            });
+            }));
           }, r3.requestMediaKeySystemAccess = function(e3, t3) {
             var r4 = this.config.requestMediaKeySystemAccessFunc;
             if ("function" != typeof r4) {
@@ -9082,7 +9082,7 @@ var require_hls_min = __commonJS({
             }
             return r4(e3, t3);
           }, r3.getMediaKeysPromise = function(e3, t3, r4) {
-            var i3, n2 = this, a2 = function(e4, t4, r5, i4) {
+            var i3, n2 = this, a2 = (function(e4, t4, r5, i4) {
               var n3;
               switch (e4) {
                 case Ki.FAIRPLAY:
@@ -9098,36 +9098,36 @@ var require_hls_min = __commonJS({
                 default:
                   throw new Error("Unknown key-system: " + e4);
               }
-              return function(e5, t5, r6, i5) {
-                return [{ initDataTypes: e5, persistentState: i5.persistentState || "optional", distinctiveIdentifier: i5.distinctiveIdentifier || "optional", sessionTypes: i5.sessionTypes || [i5.sessionType || "temporary"], audioCapabilities: t5.map(function(e6) {
+              return (function(e5, t5, r6, i5) {
+                return [{ initDataTypes: e5, persistentState: i5.persistentState || "optional", distinctiveIdentifier: i5.distinctiveIdentifier || "optional", sessionTypes: i5.sessionTypes || [i5.sessionType || "temporary"], audioCapabilities: t5.map((function(e6) {
                   return { contentType: "audio/mp4; codecs=" + e6, robustness: i5.audioRobustness || "", encryptionScheme: i5.audioEncryptionScheme || null };
-                }), videoCapabilities: r6.map(function(e6) {
+                })), videoCapabilities: r6.map((function(e6) {
                   return { contentType: "video/mp4; codecs=" + e6, robustness: i5.videoRobustness || "", encryptionScheme: i5.videoEncryptionScheme || null };
-                }) }];
-              }(n3, t4, r5, i4);
-            }(e3, t3, r4, this.config.drmSystemOptions || {}), s2 = this.keySystemAccessPromises[e3], o2 = null == (i3 = s2) ? void 0 : i3.keySystemAccess;
+                })) }];
+              })(n3, t4, r5, i4);
+            })(e3, t3, r4, this.config.drmSystemOptions || {}), s2 = this.keySystemAccessPromises[e3], o2 = null == (i3 = s2) ? void 0 : i3.keySystemAccess;
             if (!o2) {
               this.log('Requesting encrypted media "' + e3 + '" key-system access with config: ' + ar(a2)), o2 = this.requestMediaKeySystemAccess(e3, a2);
               var l2 = s2 = this.keySystemAccessPromises[e3] = { keySystemAccess: o2 };
-              return o2.catch(function(t4) {
+              return o2.catch((function(t4) {
                 n2.log('Failed to obtain access to key-system "' + e3 + '": ' + t4);
-              }), o2.then(function(t4) {
+              })), o2.then((function(t4) {
                 n2.throwIfDestroyed(), n2.log('Access for key-system "' + t4.keySystem + '" obtained');
                 var r5 = n2.fetchServerCertificate(e3);
                 n2.log('Create media-keys for "' + e3 + '"');
-                var i4 = l2.mediaKeys = t4.createMediaKeys().then(function(t5) {
-                  return n2.log('Media-keys created for "' + e3 + '"'), l2.createdMediaKeys = t5, r5.then(function(r6) {
+                var i4 = l2.mediaKeys = t4.createMediaKeys().then((function(t5) {
+                  return n2.log('Media-keys created for "' + e3 + '"'), l2.createdMediaKeys = t5, r5.then((function(r6) {
                     return r6 ? n2.setMediaKeysServerCertificate(t5, e3, r6) : t5;
-                  });
-                });
-                return i4.catch(function(t5) {
+                  }));
+                }));
+                return i4.catch((function(t5) {
                   n2.error('Failed to create media-keys for "' + e3 + '"}: ' + t5);
-                }), i4;
-              });
+                })), i4;
+              }));
             }
-            return o2.then(function() {
+            return o2.then((function() {
               return s2.mediaKeys;
-            });
+            }));
           }, r3.getMediaKeySessionContext = function(e3, t3, r4, i3) {
             for (var n2 = this.mediaKeySessions, a2 = ' key-session "' + e3 + '" keyId: ' + xe(r4.keyId || []) + " keyUri: " + r4.uri + ' for "' + i3 + '"', s2 = 0; s2 < n2.length; s2++) {
               var o2 = n2[s2];
@@ -9144,34 +9144,34 @@ var require_hls_min = __commonJS({
             return this.log('Updating key-session "' + i3.sessionId + '" for keyId ' + xe(t3.keyId || []) + "\n      } (data length: " + r4.byteLength + ")"), i3.update(r4);
           }, r3.getSelectedKeySystemFormats = function() {
             var e3 = this;
-            return Object.keys(this.keySystemAccessPromises).map(function(t3) {
+            return Object.keys(this.keySystemAccessPromises).map((function(t3) {
               return { keySystem: t3, hasMediaKeys: !!e3.keySystemAccessPromises[t3].createdMediaKeys };
-            }).filter(function(e4) {
+            })).filter((function(e4) {
               return !!e4.hasMediaKeys;
-            }).map(function(e4) {
+            })).map((function(e4) {
               return Xi(e4.keySystem);
-            }).filter(function(e4) {
+            })).filter((function(e4) {
               return !!e4;
-            });
+            }));
           }, r3.getKeySystemAccess = function(e3) {
             var t3 = this;
-            return this.getKeySystemSelectionPromise(e3).then(function(e4) {
+            return this.getKeySystemSelectionPromise(e3).then((function(e4) {
               var r4 = e4.keySystem, i3 = e4.mediaKeys;
               return t3.attemptSetMediaKeys(r4, i3);
-            });
+            }));
           }, r3.selectKeySystem = function(e3) {
-            return this.getKeySystemSelectionPromise(e3).then(function(e4) {
+            return this.getKeySystemSelectionPromise(e3).then((function(e4) {
               var t3 = e4.keySystem, r4 = Xi(t3);
               if (!r4) throw new Error('Unable to find format for key-system "' + t3 + '"');
               return r4;
-            });
+            }));
           }, r3.selectKeySystemFormat = function(e3) {
             var t3 = Object.keys(e3.levelkeys || {});
             return this.keyFormatPromise || (this.log("Selecting key-system from fragment (sn: " + e3.sn + " " + e3.type + ": " + e3.level + ") key formats " + t3.join(", ")), this.keyFormatPromise = this.getKeyFormatPromise(t3)), this.keyFormatPromise;
           }, r3.getKeyFormatPromise = function(e3) {
-            var t3 = zi(this.config), r4 = e3.map(Wi).filter(function(e4) {
+            var t3 = zi(this.config), r4 = e3.map(Wi).filter((function(e4) {
               return !!e4 && -1 !== t3.indexOf(e4);
-            });
+            }));
             return this.selectKeySystem(r4);
           }, r3.loadClear = function(e3, t3, r4) {
             var i3 = this;
@@ -9179,13 +9179,13 @@ var require_hls_min = __commonJS({
               if (t3.length) {
                 for (var n2, a2 = function() {
                   var n3 = t3[s2];
-                  if (e3.cc <= n3.cc && (!W(e3) || !W(n3) || e3.sn < n3.sn) || !r4 && s2 == o2 - 1) return { v: i3.selectKeySystemFormat(n3).then(function(e4) {
+                  if (e3.cc <= n3.cc && (!W(e3) || !W(n3) || e3.sn < n3.sn) || !r4 && s2 == o2 - 1) return { v: i3.selectKeySystemFormat(n3).then((function(e4) {
                     if (i3.hls) {
                       n3.setKeyFormat(e4);
                       var t4 = Wi(e4);
                       return t4 ? i3.getKeySystemAccess([t4]) : void 0;
                     }
-                  }) };
+                  })) };
                 }, s2 = 0, o2 = t3.length; s2 < o2; s2++) if (n2 = a2()) return n2.v;
               }
               if (this.config.requireKeySystemAccessOnStart) {
@@ -9214,24 +9214,24 @@ var require_hls_min = __commonJS({
             return this.updateUsablePromise(t3, "playlist-key", e3);
           }, r3.renewKeySession = function(e3, t3) {
             var r4 = this;
-            return this.resetMediaKeys(), this.removeSession(t3).then(function() {
+            return this.resetMediaKeys(), this.removeSession(t3).then((function() {
               return r4.throwIfDestroyed(), r4.updateUsablePromise(e3, "expired");
-            });
+            }));
           }, r3.updateUsablePromise = function(e3, t3, r4) {
             var i3 = this, n2 = this.getSessionForKey(e3, t3);
-            return n2.catch(function(e4) {
+            return n2.catch((function(e4) {
               return i3.handleError(e4, r4);
-            }), n2.then(function(t4) {
+            })), n2.then((function(t4) {
               return e3;
-            });
+            }));
           }, r3.getSessionForKey = function(e3, t3) {
             var r4 = this, i3 = this.findContextForKey(e3);
             if (void 0 !== i3) return Promise.resolve(i3);
             var n2, a2 = e3.uri, s2 = this.sessionSetupByUri[a2];
-            n2 = void 0 === s2 ? this.resolveSessionForKey(e3, t3) : s2.catch(function() {
-            }).then(function() {
+            n2 = void 0 === s2 ? this.resolveSessionForKey(e3, t3) : s2.catch((function() {
+            })).then((function() {
               return r4.throwIfDestroyed(), r4.resolveSessionForKey(e3, t3);
-            }), this.sessionSetupByUri[a2] = n2;
+            })), this.sessionSetupByUri[a2] = n2;
             var o2 = function() {
               r4.sessionSetupByUri[a2] === n2 && delete r4.sessionSetupByUri[a2];
             };
@@ -9243,7 +9243,7 @@ var require_hls_min = __commonJS({
             }
           }, r3.resolveSessionForKey = function(e3, t3) {
             var r4 = this;
-            return this.getKeySystemForKeyPromise(e3).then(function(i3) {
+            return this.getKeySystemForKeyPromise(e3).then((function(i3) {
               var n2 = i3.keySystem, a2 = i3.mediaKeys;
               r4.throwIfDestroyed();
               for (var s2 = r4.mediaKeySessions.length; s2--; ) {
@@ -9252,23 +9252,23 @@ var require_hls_min = __commonJS({
                 var l2 = r4.getUsableKeyPromise(o2, e3, t3);
                 if (l2) return l2;
               }
-              return r4.attemptSetMediaKeys(n2, a2).then(function() {
+              return r4.attemptSetMediaKeys(n2, a2).then((function() {
                 return r4.throwIfDestroyed(), r4.getMediaKeySessionContext(n2, a2, e3, t3);
-              }).then(function(i4) {
+              })).then((function(i4) {
                 r4.throwIfDestroyed();
                 var n3 = e3.scheme || "cenc", a3 = e3.pssh ? e3.pssh.buffer : null;
                 return r4.generateRequestWithPreferredKeySession(i4, e3, n3, a3, t3);
-              });
-            });
+              }));
+            }));
           }, r3.getUsableKeyPromise = function(e3, t3, r4) {
             var i3 = e3.keyRequests[t3.uri];
-            if (i3) return this.log("Waiting for usable key (" + r4 + " keyId: " + function(e4) {
+            if (i3) return this.log("Waiting for usable key (" + r4 + " keyId: " + (function(e4) {
               if (e4.keyFormat === Hi) return e4.uri;
               if (null === e4.keyId) throw new Error("keyId is null");
               return xe(e4.keyId);
-            }(t3) + ' format: "' + t3.keyFormat + '" URI: ' + t3.uri + ")"), i3.useable.then(function() {
+            })(t3) + ' format: "' + t3.keyFormat + '" URI: ' + t3.uri + ")"), i3.useable.then((function() {
               return e3;
-            });
+            }));
           }, r3.throwIfDestroyed = function(e3) {
             if (!this.hls) throw new Error("invalid state");
           }, r3.handleError = function(e3, t3) {
@@ -9284,29 +9284,29 @@ var require_hls_min = __commonJS({
             if (e3.length || (e3 = zi(this.config)), 0 === e3.length) throw new Pl({ type: U.KEY_SYSTEM_ERROR, details: B.KEY_SYSTEM_NO_CONFIGURED_LICENSE, fatal: true }, "Missing key-system license configuration options " + ar({ drmSystems: this.config.drmSystems }));
             return this.attemptKeySystemAccess(e3);
           }, r3.activeLevelKeys = function() {
-            var e3 = this.activeKeys, t3 = (e3.previous || []).map(function(e4) {
+            var e3 = this.activeKeys, t3 = (e3.previous || []).map((function(e4) {
               return e4.decryptdata;
-            });
+            }));
             return e3.audio && t3.unshift(e3.audio.decryptdata), e3.main && t3.unshift(e3.main.decryptdata), t3;
           }, r3.queueSetMediaKeys = function(e3) {
             var t3 = this, r4 = this.setMediaKeysChain.then(e3);
-            return this.setMediaKeysChain = r4.catch(function(e4) {
+            return this.setMediaKeysChain = r4.catch((function(e4) {
               t3.log("setMediaKeys failed: " + e4);
-            }), r4;
+            })), r4;
           }, r3.attemptSetMediaKeys = function(e3, t3) {
             var r4 = this;
-            return this.mediaKeys === t3 ? Promise.resolve() : (this.log('Setting media-keys for "' + e3 + '"'), this.mediaKeys = t3, this.queueSetMediaKeys(function() {
-              return r4.media ? r4.media.setMediaKeys(t3) : new Promise(function(e4, i3) {
+            return this.mediaKeys === t3 ? Promise.resolve() : (this.log('Setting media-keys for "' + e3 + '"'), this.mediaKeys = t3, this.queueSetMediaKeys((function() {
+              return r4.media ? r4.media.setMediaKeys(t3) : new Promise((function(e4, i3) {
                 r4.mediaResolved = function() {
                   if (r4.mediaResolved = void 0, !r4.media) return i3(new Error("Attempted to set mediaKeys without media element attached"));
                   r4.mediaKeys = t3, r4.media.setMediaKeys(t3).then(e4).catch(i3);
                 };
-              });
-            }).then(function() {
+              }));
+            })).then((function() {
               r4.log('Media-keys set for "' + e3 + '"');
-            }, function(e4) {
+            }), (function(e4) {
               throw r4.mediaKeys === t3 && (r4.mediaKeys = null), e4;
-            }));
+            })));
           }, r3.filterInitData = function(e3, t3, r4, i3, n2) {
             var a2, s2 = null == (a2 = this.config.drmSystems) || null == (a2 = a2[e3.keySystem]) ? void 0 : a2.generateRequest;
             if (s2) try {
@@ -9331,13 +9331,13 @@ var require_hls_min = __commonJS({
               var i4 = e3.mediaKeysSession;
               if (i4) {
                 var n3 = r5.messageType, s3 = r5.message;
-                u2.status = n3, a2.log('"' + n3 + '" message event for session "' + i4.sessionId + '" message size: ' + s3.byteLength), "license-request" === n3 || "license-renewal" === n3 ? a2.renewLicense(e3, t3, s3).catch(function(t4) {
+                u2.status = n3, a2.log('"' + n3 + '" message event for session "' + i4.sessionId + '" message size: ' + s3.byteLength), "license-request" === n3 || "license-renewal" === n3 ? a2.renewLicense(e3, t3, s3).catch((function(t4) {
                   u2.errored = t4, u2.hasListeners || a2.handleError(t4), a2.removeSession(e3);
-                }) : "license-release" === n3 ? e3.keySystem === Ki.FAIRPLAY && a2.updateKeySession(e3, t3, Ni("acknowledged")).then(function() {
+                })) : "license-release" === n3 ? e3.keySystem === Ki.FAIRPLAY && a2.updateKeySession(e3, t3, Ni("acknowledged")).then((function() {
                   return a2.removeSession(e3);
-                }).catch(function(e4) {
+                })).catch((function(e4) {
                   return a2.handleError(e4);
-                }) : a2.warn('unhandled media key message type "' + n3 + '"');
+                })) : a2.warn('unhandled media key message type "' + n3 + '"');
               } else {
                 var o3 = new Error("invalid state");
                 u2.errored = o3;
@@ -9356,29 +9356,29 @@ var require_hls_min = __commonJS({
             }, f2 = function(r5) {
               if (e3.mediaKeysSession) {
                 var i4 = e3.keyStatuses = s2.getKeyStatuses(e3);
-                if (Object.keys(i4).some(function(e4) {
+                if (Object.keys(i4).some((function(e4) {
                   return "status-pending" !== i4[e4];
-                })) {
+                }))) {
                   for (var n3 = s2.activeLevelKeys(), a3 = 0; a3 < n3.length; a3++) {
                     var o3 = xe(n3[a3].keyId || []);
                     if ("expired" === i4[o3]) {
                       var l3;
-                      s2.log("Expired key " + ar(i4) + ' in key-session "' + (null == (l3 = e3.mediaKeysSession) ? void 0 : l3.sessionId) + '"'), s2.renewKeySession(t3, e3).catch(function(e4) {
+                      s2.log("Expired key " + ar(i4) + ' in key-session "' + (null == (l3 = e3.mediaKeysSession) ? void 0 : l3.sessionId) + '"'), s2.renewKeySession(t3, e3).catch((function(e4) {
                         return s2.handleError(e4);
-                      });
+                      }));
                       break;
                     }
                   }
                   var f3, c3 = i4[d2];
                   if (c3) h2(c3);
-                  else e3.keyStatusTimeouts || (e3.keyStatusTimeouts = {}), (f3 = e3.keyStatusTimeouts)[d2] || (f3[d2] = self.setTimeout(function() {
+                  else e3.keyStatusTimeouts || (e3.keyStatusTimeouts = {}), (f3 = e3.keyStatusTimeouts)[d2] || (f3[d2] = self.setTimeout((function() {
                     var r6;
                     if (e3.mediaKeysSession) {
                       var i5, n4 = s2.getKeyStatus(t3);
                       if (n4 && "status-pending" !== n4) return s2.log("No status for keyId " + d2 + ' in key-session "' + (null == (i5 = e3.mediaKeysSession) ? void 0 : i5.sessionId) + '". Using session key-status ' + n4 + " from other session."), h2(n4);
                       s2.log("key status for " + d2 + ' in key-session "' + (null == (r6 = e3.mediaKeysSession) ? void 0 : r6.sessionId) + '" timed out after 1000ms'), h2(c3 = "internal-error");
                     }
-                  }, 1e3)), s2.log("No status for keyId " + d2 + " (" + ar(i4) + ").");
+                  }), 1e3)), s2.log("No status for keyId " + d2 + " (" + ar(i4) + ").");
                 }
               } else {
                 var g2 = new Error("invalid state");
@@ -9387,28 +9387,28 @@ var require_hls_min = __commonJS({
             };
             u2.onkeystatuseschange = f2, Kr(e3.mediaKeysSession, "keystatuseschange", f2);
             var c2 = u2.useable;
-            return this.log('Generating key-session request for "' + n2 + '" keyId: ' + d2 + " URI: " + l2 + " (init data type: " + r4 + " length: " + i3.byteLength + ")"), u2.status = "started", e3.initialized = true, e3.mediaKeysSession.generateRequest(r4, i3).then(function() {
+            return this.log('Generating key-session request for "' + n2 + '" keyId: ' + d2 + " URI: " + l2 + " (init data type: " + r4 + " length: " + i3.byteLength + ")"), u2.status = "started", e3.initialized = true, e3.mediaKeysSession.generateRequest(r4, i3).then((function() {
               var t4;
               u2.status = "generated", s2.log('Request generated for key-session "' + (null == (t4 = e3.mediaKeysSession) ? void 0 : t4.sessionId) + '" keyId: ' + d2 + " URI: " + l2);
-            }).catch(function(e4) {
+            })).catch((function(e4) {
               throw s2.log("mediaKeysSession.generateRequest failed: " + e4), new Pl({ type: U.KEY_SYSTEM_ERROR, details: B.KEY_SYSTEM_NO_SESSION, error: e4, decryptdata: t3, fatal: false }, "Error generating key-session request: " + e4);
-            }).then(function() {
+            })).then((function() {
               return c2;
-            }).catch(function(t4) {
+            })).catch((function(t4) {
               var r5;
               s2.log("mediaKeysSession.generateRequest failed: " + t4);
               var i4 = null == (r5 = t4.data) ? void 0 : r5.details;
-              return i4 !== B.KEY_SYSTEM_STATUS_OUTPUT_RESTRICTED && i4 !== B.KEY_SYSTEM_STATUS_INTERNAL_ERROR || !Object.keys(e3.keyStatuses).some(function(t5) {
+              return i4 !== B.KEY_SYSTEM_STATUS_OUTPUT_RESTRICTED && i4 !== B.KEY_SYSTEM_STATUS_INTERNAL_ERROR || !Object.keys(e3.keyStatuses).some((function(t5) {
                 return "usable" === e3.keyStatuses[t5];
-              }) ? s2.removeSession(e3).then(function() {
+              })) ? s2.removeSession(e3).then((function() {
                 throw t4;
-              }) : (s2.handleError(t4), e3);
-            }).then(function() {
+              })) : (s2.handleError(t4), e3);
+            })).then((function() {
               return e3;
-            });
+            }));
           }, r3.getKeyStatuses = function(e3) {
             var t3 = this, r4 = {}, i3 = e3.mediaKeysSession.sessionId;
-            return e3.mediaKeysSession.keyStatuses.forEach(function(n2, a2) {
+            return e3.mediaKeysSession.keyStatuses.forEach((function(n2, a2) {
               if ("string" == typeof a2 && "object" == typeof n2) {
                 var s2 = a2;
                 a2 = n2, n2 = s2;
@@ -9420,13 +9420,13 @@ var require_hls_min = __commonJS({
               }
               var u2 = xe(o2);
               t3.log('key status change "' + n2 + '" for keyStatuses keyId: ' + u2 + ' key-session "' + i3 + '"'), r4[u2] = n2;
-            }), r4;
+            })), r4;
           }, r3.fetchServerCertificate = function(e3) {
-            var t3 = this.config, r4 = new (0, t3.loader)(t3), i3 = function(e4, t4) {
+            var t3 = this.config, r4 = new (0, t3.loader)(t3), i3 = (function(e4, t4) {
               var r5 = t4.drmSystems, i4 = null == r5 ? void 0 : r5[e4];
               if (i4) return i4.serverCertificateUrl;
-            }(e3, t3);
-            return i3 ? (this.log('Fetching server certificate for "' + e3 + '"'), new Promise(function(n2, a2) {
+            })(e3, t3);
+            return i3 ? (this.log('Fetching server certificate for "' + e3 + '"'), new Promise((function(n2, a2) {
               var s2 = { type: V.SERVER_CERTIFICATE, responseType: "arraybuffer", url: i3 }, o2 = t3.certLoadPolicy.default, l2 = { loadPolicy: o2, timeout: o2.maxLoadTimeMs, maxRetry: 0, retryDelay: 0, maxRetryDelay: 0 }, u2 = { onSuccess: function(e4, t4, r5, i4) {
                 n2(e4.data);
               }, onError: function(t4, r5, n3, o3) {
@@ -9437,23 +9437,23 @@ var require_hls_min = __commonJS({
                 a2(new Error("aborted"));
               } };
               r4.load(s2, l2, u2);
-            })) : (this.log('No Server Certificate in config.drmSystems["' + e3 + '"]'), Promise.resolve());
+            }))) : (this.log('No Server Certificate in config.drmSystems["' + e3 + '"]'), Promise.resolve());
           }, r3.setMediaKeysServerCertificate = function(e3, t3, r4) {
             var i3 = this;
-            return new Promise(function(n2, a2) {
-              e3.setServerCertificate(r4).then(function(a3) {
+            return new Promise((function(n2, a2) {
+              e3.setServerCertificate(r4).then((function(a3) {
                 i3.log("setServerCertificate " + (a3 ? "success" : "not supported by CDM") + " (" + r4.byteLength + ') on "' + t3 + '"'), n2(e3);
-              }).catch(function(e4) {
+              })).catch((function(e4) {
                 a2(new Pl({ type: U.KEY_SYSTEM_ERROR, details: B.KEY_SYSTEM_SERVER_CERTIFICATE_UPDATE_FAILED, error: e4, fatal: true }, e4.message));
-              });
-            });
+              }));
+            }));
           }, r3.renewLicense = function(e3, t3, r4) {
             var i3 = this;
-            return this.requestLicense(e3, t3, new Uint8Array(r4)).then(function(r5) {
-              return i3.updateKeySession(e3, t3, new Uint8Array(r5)).catch(function(e4) {
+            return this.requestLicense(e3, t3, new Uint8Array(r4)).then((function(r5) {
+              return i3.updateKeySession(e3, t3, new Uint8Array(r5)).catch((function(e4) {
                 throw new Pl({ type: U.KEY_SYSTEM_ERROR, details: B.KEY_SYSTEM_SESSION_UPDATE_FAILED, decryptdata: t3, error: e4, fatal: false }, e4.message);
-              });
-            });
+              }));
+            }));
           }, r3.unpackPlayReadyKeyMessage = function(e3, t3) {
             var r4 = Ue(new Uint16Array(t3.buffer));
             if (!r4.includes("PlayReadyKeyMessage")) return e3.setRequestHeader("Content-Type", "text/xml; charset=utf-8"), t3;
@@ -9467,17 +9467,17 @@ var require_hls_min = __commonJS({
             return Ni(atob(c2));
           }, r3.setupLicenseXHR = function(e3, t3, r4, i3, n2) {
             var a2 = this, s2 = this.config.licenseXhrSetup;
-            return s2 ? Promise.resolve().then(function() {
+            return s2 ? Promise.resolve().then((function() {
               return a2.throwIfDestroyed(), s2.call(a2.hls, e3, t3, c(c({}, r4), {}, { decryptdata: i3 }), n2);
-            }).catch(function(o2) {
+            })).catch((function(o2) {
               if (!r4.mediaKeysSession) throw o2;
               return e3.open("POST", t3, true), s2.call(a2.hls, e3, t3, c(c({}, r4), {}, { decryptdata: i3 }), n2);
-            }).then(function(r5) {
+            })).then((function(r5) {
               return e3.readyState || e3.open("POST", t3, true), { xhr: e3, licenseChallenge: r5 || n2 };
-            }) : (e3.open("POST", t3, true), Promise.resolve({ xhr: e3, licenseChallenge: n2 }));
+            })) : (e3.open("POST", t3, true), Promise.resolve({ xhr: e3, licenseChallenge: n2 }));
           }, r3.requestLicense = function(e3, t3, r4) {
             var i3 = this;
-            return new Promise(function(n2, a2) {
+            return new Promise((function(n2, a2) {
               var s2, o2, l2, u2, d2, h2 = (s2 = e3.keySystem, o2 = i3.config, l2 = o2.drmSystems, u2 = o2.widevineLicenseUrl, (d2 = null == l2 ? void 0 : l2[s2]) ? d2.licenseUrl : s2 === Ki.WIDEVINE && u2 ? u2 : void 0);
               if (!h2) return a2(new Error('no license server URL configured for key-system "' + e3.keySystem + '"'));
               var f2 = e3.keyRequests[t3.uri];
@@ -9505,11 +9505,11 @@ var require_hls_min = __commonJS({
                     i3.warn("Retrying license request, " + d3 + " attempts left"), i3.requestLicense(e3, t3, r4).then(n2, a2);
                   }
                 }
-              }, f2.licenseXhr && f2.licenseXhr.readyState !== XMLHttpRequest.DONE && f2.licenseXhr.abort(), f2.licenseXhr = v2, i3.setupLicenseXHR(v2, h2, e3, t3, r4).then(function(t4) {
+              }, f2.licenseXhr && f2.licenseXhr.readyState !== XMLHttpRequest.DONE && f2.licenseXhr.abort(), f2.licenseXhr = v2, i3.setupLicenseXHR(v2, h2, e3, t3, r4).then((function(t4) {
                 var r5 = t4.xhr, n3 = t4.licenseChallenge;
                 e3.keySystem == Ki.PLAYREADY && (n3 = i3.unpackPlayReadyKeyMessage(r5, n3)), r5.send(n3);
-              }).catch(a2);
-            });
+              })).catch(a2);
+            }));
           }, r3.onDestroying = function() {
             this.unregisterListeners(), this._clear();
           }, r3.onMediaAttached = function(e3, t3) {
@@ -9529,70 +9529,70 @@ var require_hls_min = __commonJS({
             if (i3 && i3(), this.mediaKeys || this.mediaKeySessions.length) {
               var n2 = this.media, a2 = e3 && this.config.reuseKeySessions, s2 = a2 ? [] : this.mediaKeySessions.slice();
               a2 || (this.mediaKeySessions = [], en.clearKeyUriToKeyIdMap()), e3 || (this.mediaKeys = null);
-              var o2 = s2.length, l2 = n2 && !e3 ? this.queueSetMediaKeys(function() {
+              var o2 = s2.length, l2 = n2 && !e3 ? this.queueSetMediaKeys((function() {
                 return n2.setMediaKeys(null);
-              }).catch(function(e4) {
+              })).catch((function(e4) {
                 r4.log("Could not clear media keys: " + e4), r4.hls && r4.hls.trigger(G.ERROR, { type: U.OTHER_ERROR, details: B.KEY_SYSTEM_DESTROY_MEDIA_KEYS_ERROR, fatal: false, error: new Error("Could not clear media keys: " + e4) });
-              }) : Promise.resolve();
-              t2.CDMCleanupPromise = Promise.all(s2.map(function(e4) {
+              })) : Promise.resolve();
+              t2.CDMCleanupPromise = Promise.all(s2.map((function(e4) {
                 return r4.removeSession(e4);
-              }).concat(l2)).catch(function(e4) {
+              })).concat(l2)).catch((function(e4) {
                 r4.log("Could not close sessions and clear media keys: " + e4), r4.hls && r4.hls.trigger(G.ERROR, { type: U.OTHER_ERROR, details: B.KEY_SYSTEM_DESTROY_CLOSE_SESSION_ERROR, fatal: false, error: new Error("Could not close sessions and clear media keys: " + e4) });
-              }).then(function() {
+              })).then((function() {
                 o2 && r4.log("finished closing key sessions and clearing media keys");
-              });
+              }));
             }
           }, r3.onManifestLoading = function() {
-            var e3, t3 = this, r4 = null == (e3 = this.hls) || null == (e3 = e3.media) ? void 0 : e3.mediaKeys, i3 = !!r4 && Object.keys(this.keySystemAccessPromises).some(function(e4) {
+            var e3, t3 = this, r4 = null == (e3 = this.hls) || null == (e3 = e3.media) ? void 0 : e3.mediaKeys, i3 = !!r4 && Object.keys(this.keySystemAccessPromises).some((function(e4) {
               var i4;
               return e4 !== Ki.FAIRPLAY && (null == (i4 = t3.keySystemAccessPromises[e4]) ? void 0 : i4.createdMediaKeys) === r4;
-            });
+            }));
             this._clear(i3), this.keyFormatPromise = null;
           }, r3.onManifestLoaded = function(e3, t3) {
             var r4 = t3.sessionKeys;
             if (r4 && this.config.emeEnabled && !this.keyFormatPromise) {
-              var i3 = r4.reduce(function(e4, t4) {
+              var i3 = r4.reduce((function(e4, t4) {
                 return -1 === e4.indexOf(t4.keyFormat) && e4.push(t4.keyFormat), e4;
-              }, []);
-              this.log("Selecting key-system from session-keys " + i3.join(", ")), this.keyFormatPromise = this.getKeyFormatPromise(i3), this.keyFormatPromise.catch(function() {
-              });
+              }), []);
+              this.log("Selecting key-system from session-keys " + i3.join(", ")), this.keyFormatPromise = this.getKeyFormatPromise(i3), this.keyFormatPromise.catch((function() {
+              }));
             }
           }, r3.removeSession = function(e3) {
             var t3 = this, r4 = e3.mediaKeysSession;
             if (r4) {
-              this.log('Remove licenses and keys and close session "' + r4.sessionId + '"'), Object.keys(e3.keyRequests).forEach(function(t4) {
+              this.log('Remove licenses and keys and close session "' + r4.sessionId + '"'), Object.keys(e3.keyRequests).forEach((function(t4) {
                 var i4 = e3.keyRequests[t4];
                 i4.onmessage && r4.removeEventListener("message", i4.onmessage), i4.onkeystatuseschange && r4.removeEventListener("keystatuseschange", i4.onkeystatuseschange), i4.reset(), e3.keyRequests[t4] = void 0;
-              }), e3.mediaKeysSession = void 0;
+              })), e3.mediaKeysSession = void 0;
               var i3 = this.mediaKeySessions.indexOf(e3);
               i3 > -1 && this.mediaKeySessions.splice(i3, 1);
               var n2 = e3.keyStatusTimeouts;
-              n2 && Object.keys(n2).forEach(function(e4) {
+              n2 && Object.keys(n2).forEach((function(e4) {
                 return self.clearTimeout(n2[e4]);
-              });
-              var a2 = function(e4) {
+              }));
+              var a2 = (function(e4) {
                 var t4;
-                return !(!e4 || "persistent-license" !== e4.sessionType && (null == (t4 = e4.sessionTypes) || !t4.some(function(e5) {
+                return !(!e4 || "persistent-license" !== e4.sessionType && (null == (t4 = e4.sessionTypes) || !t4.some((function(e5) {
                   return "persistent-license" === e5;
-                })));
-              }(this.config.drmSystemOptions) ? new Promise(function(e4, t4) {
-                self.setTimeout(function() {
+                }))));
+              })(this.config.drmSystemOptions) ? new Promise((function(e4, t4) {
+                self.setTimeout((function() {
                   return t4(new Error("MediaKeySession.remove() timeout"));
-                }, 8e3), r4.remove().then(e4).catch(t4);
-              }) : Promise.resolve();
-              return a2.catch(function(e4) {
+                }), 8e3), r4.remove().then(e4).catch(t4);
+              })) : Promise.resolve();
+              return a2.catch((function(e4) {
                 t3.log("Could not remove session: " + e4), t3.hls && t3.hls.trigger(G.ERROR, { type: U.OTHER_ERROR, details: B.KEY_SYSTEM_DESTROY_REMOVE_SESSION_ERROR, fatal: false, error: new Error("Could not remove session: " + e4) });
-              }).then(function() {
+              })).then((function() {
                 return r4.close();
-              }).then(function() {
+              })).then((function() {
                 return r4.closed;
-              }).catch(function(e4) {
+              })).catch((function(e4) {
                 t3.log("Could not close session: " + e4), t3.hls && t3.hls.trigger(G.ERROR, { type: U.OTHER_ERROR, details: B.KEY_SYSTEM_DESTROY_CLOSE_SESSION_ERROR, fatal: false, error: new Error("Could not close session: " + e4) });
-              });
+              }));
             }
             return Promise.resolve();
           }, t2;
-        }(ue);
+        })(ue);
         function Cl(e2, t2) {
           var r3 = e2.keyId, i3 = t2.mediaKeysSession;
           if (r3 && i3) {
@@ -9605,7 +9605,7 @@ var require_hls_min = __commonJS({
           return new Pl({ type: U.KEY_SYSTEM_ERROR, details: i3, fatal: false, decryptdata: t2 }, r3 ? "HDCP level output restricted" : 'key status changed to "' + e2 + '"');
         }
         _l.CDMCleanupPromise = void 0;
-        var Ol = function() {
+        var Ol = (function() {
           function e2(e3) {
             this.hls = void 0, this.isVideoPlaybackQualityAvailable = false, this.timer = void 0, this.media = null, this.lastTime = void 0, this.lastDroppedFrames = 0, this.lastDecodedFrames = 0, this.streamController = void 0, this.hls = e3, this.registerListeners();
           }
@@ -9645,7 +9645,7 @@ var require_hls_min = __commonJS({
               this.checkFPS(e3, t3.totalVideoFrames, t3.droppedVideoFrames);
             } else this.checkFPS(e3, e3.webkitDecodedFrameCount, e3.webkitDroppedFrameCount);
           }, e2;
-        }(), Ml = function(e2) {
+        })(), Ml = (function(e2) {
           function t2(t3, r4) {
             var i3;
             return (i3 = e2.call(this, "gap-controller", t3.logger) || this).hls = void 0, i3.fragmentTracker = void 0, i3.media = null, i3.mediaSource = void 0, i3.nudgeRetry = 0, i3.skipRetry = 0, i3.stallReported = false, i3.stalled = null, i3.moved = false, i3.seeking = false, i3.buffered = {}, i3.lastCurrentTime = void 0, i3.ended = 0, i3.waiting = 0, i3.onMediaPlaying = function() {
@@ -9836,7 +9836,7 @@ var require_hls_min = __commonJS({
           }, a(t2, [{ key: "hasBuffered", get: function() {
             return Object.keys(this.buffered).length > 0;
           } }]);
-        }(Si);
+        })(Si);
         function xl(e2, t2) {
           var r3 = Fl(e2.main);
           if (r3 && r3.start <= t2) return r3;
@@ -9889,8 +9889,8 @@ var require_hls_min = __commonJS({
         }
         function Vl(e2, t2, r3, i3) {
           var n2 = e2.mode;
-          if ("disabled" === n2 && (e2.mode = "hidden"), e2.cues && e2.cues.length > 0) for (var a2 = function(e3, t3, r4) {
-            var i4 = [], n3 = function(e4, t4) {
+          if ("disabled" === n2 && (e2.mode = "hidden"), e2.cues && e2.cues.length > 0) for (var a2 = (function(e3, t3, r4) {
+            var i4 = [], n3 = (function(e4, t4) {
               if (t4 <= e4[0].startTime) return 0;
               var r5 = e4.length - 1;
               if (t4 > e4[r5].endTime) return -1;
@@ -9900,14 +9900,14 @@ var require_hls_min = __commonJS({
                 n4 = i5 + 1;
               }
               return e4[n4].startTime - t4 < t4 - e4[a4].startTime ? n4 : a4;
-            }(e3, t3);
+            })(e3, t3);
             if (n3 > -1) for (var a3 = n3, s3 = e3.length; a3 < s3; a3++) {
               var o2 = e3[a3];
               if (o2.startTime >= t3 && o2.endTime <= r4) i4.push(o2);
               else if (o2.startTime > r4) return i4;
             }
             return i4;
-          }(e2.cues, t2, r3), s2 = 0; s2 < a2.length; s2++) i3 && !i3(a2[s2]) || e2.removeCue(a2[s2]);
+          })(e2.cues, t2, r3), s2 = 0; s2 < a2.length; s2++) i3 && !i3(a2[s2]) || e2.removeCue(a2[s2]);
           "disabled" === n2 && (e2.mode = n2);
         }
         function Hl() {
@@ -9922,7 +9922,7 @@ var require_hls_min = __commonJS({
           }
           return a2;
         }
-        var jl = function() {
+        var jl = (function() {
           var e2 = Hl();
           try {
             e2 && new e2(0, Number.POSITIVE_INFINITY, "");
@@ -9930,7 +9930,7 @@ var require_hls_min = __commonJS({
             return Number.MAX_VALUE;
           }
           return Number.POSITIVE_INFINITY;
-        }(), Wl = function() {
+        })(), Wl = (function() {
           function e2(e3) {
             var t3 = this;
             this.hls = void 0, this.id3Track = null, this.media = null, this.dateRangeCuesAppended = {}, this.removeCues = true, this.assetCue = void 0, this.onEventCueEnter = function() {
@@ -10016,11 +10016,11 @@ var require_hls_min = __commonJS({
                 }
                 if (e3.hasProgramDateTime) {
                   var f2, c2 = this.id3Track, g2 = e3.dateRanges, v2 = Object.keys(g2), m2 = this.dateRangeCuesAppended;
-                  if (c2 && t3) if (null != (f2 = c2.track.cues) && f2.length) for (var p2 = Object.keys(m2).filter(function(e4) {
+                  if (c2 && t3) if (null != (f2 = c2.track.cues) && f2.length) for (var p2 = Object.keys(m2).filter((function(e4) {
                     return -1 === v2.indexOf(e4);
-                  }), y2 = function() {
+                  })), y2 = function() {
                     var e4, t4 = p2[E2], i4 = null == (e4 = m2[t4]) ? void 0 : e4.cues;
-                    delete m2[t4], i4 && Object.keys(i4).forEach(function(e5) {
+                    delete m2[t4], i4 && Object.keys(i4).forEach((function(e5) {
                       var t5 = i4[e5];
                       if (t5) {
                         t5.removeEventListener("enter", r3.onEventCueEnter);
@@ -10029,7 +10029,7 @@ var require_hls_min = __commonJS({
                         } catch (e6) {
                         }
                       }
-                    });
+                    }));
                   }, E2 = p2.length; E2--; ) y2();
                   else m2 = this.dateRangeCuesAppended = {};
                   var T2 = e3.fragments[e3.fragments.length - 1];
@@ -10039,13 +10039,13 @@ var require_hls_min = __commonJS({
                       var e4 = v2[A2], t4 = g2[e4], i4 = t4.startTime, n3 = m2[e4], a3 = (null == n3 ? void 0 : n3.cues) || {}, s3 = (null == n3 ? void 0 : n3.durationKnown) || false, u3 = jl, d3 = t4.duration;
                       if (t4.endDate && null !== d3) u3 = i4 + d3, s3 = true;
                       else if (t4.endOnNext && !s3) {
-                        var h3 = v2.reduce(function(e5, r4) {
+                        var h3 = v2.reduce((function(e5, r4) {
                           if (r4 !== t4.id) {
                             var i5 = g2[r4];
                             if (i5.class === t4.class && i5.startDate > t4.startDate && (!e5 || t4.startDate < e5.startDate)) return i5;
                           }
                           return e5;
-                        }, null);
+                        }), null);
                         h3 && (u3 = h3.startTime, s3 = true);
                       }
                       for (var f3, c3 = Object.keys(t4.attr), p3 = 0; p3 < c3.length; p3++) {
@@ -10068,7 +10068,7 @@ var require_hls_min = __commonJS({
               }
             }
           }, e2;
-        }();
+        })();
         function ql() {
           return self.SourceBuffer || self.WebKitSourceBuffer;
         }
@@ -10077,7 +10077,7 @@ var require_hls_min = __commonJS({
           var e2 = ql();
           return !e2 || e2.prototype && "function" == typeof e2.prototype.appendBuffer && "function" == typeof e2.prototype.remove;
         }
-        var zl, Ql, $l = 0, Jl = 1, Zl = 2, eu = function(e2) {
+        var zl, Ql, $l = 0, Jl = 1, Zl = 2, eu = (function(e2) {
           function t2(t3, r4, i3) {
             var n2;
             return (n2 = e2.call(this, t3, r4, i3, "stream-controller", H.MAIN) || this).audioCodecSwap = false, n2.level = -1, n2._forceStartLoad = false, n2._hasEnoughToStart = false, n2.altAudio = $l, n2.audioOnly = false, n2._couldBacktrack = false, n2._backtrackFragment = void 0, n2.audioCodecSwitch = false, n2.videoBuffer = null, n2.onMediaPlaying = function() {
@@ -10229,10 +10229,10 @@ var require_hls_min = __commonJS({
                 if (this.waitForCdnTuneIn(o2)) return;
                 this.state = Un.IDLE;
               }
-              a2 && o2.live && this.synchronizeToLiveEdge(o2), this.initPTS.some(function(e4, t4) {
+              a2 && o2.live && this.synchronizeToLiveEdge(o2), this.initPTS.some((function(e4, t4) {
                 if (t4 >= o2.startCC) return true;
                 delete i3.initPTS[t4];
-              }), this.tick();
+              })), this.tick();
             } else this.warn("Levels were reset while loading level " + s2);
           }, r3.synchronizeToLiveEdge = function(e3) {
             var t3 = this.config, r4 = this.media;
@@ -10269,9 +10269,9 @@ var require_hls_min = __commonJS({
                 var a2 = this.fragCurrent;
                 a2 && (this.log("Switching to main audio track, cancel main fragment load"), a2.abortRequests(), this.fragmentTracker.removeFragment(a2)), this.resetTransmuxer(), this.resetLoadingState();
               } else this.audioOnly && this.resetTransmuxer();
-              if (n2) return this.altAudio = $l, this.fragmentTracker.removeAllFragments(), i3.once(G.BUFFER_FLUSHED, function() {
+              if (n2) return this.altAudio = $l, this.fragmentTracker.removeAllFragments(), i3.once(G.BUFFER_FLUSHED, (function() {
                 r4.hls && r4.hls.trigger(G.AUDIO_TRACK_SWITCHED, t3);
-              }), void i3.trigger(G.BUFFER_FLUSHING, { startOffset: 0, endOffset: Number.POSITIVE_INFINITY, type: null });
+              })), void i3.trigger(G.BUFFER_FLUSHING, { startOffset: 0, endOffset: Number.POSITIVE_INFINITY, type: null });
               i3.trigger(G.AUDIO_TRACK_SWITCHED, t3);
             }
           }, r3.onAudioTrackSwitched = function(e3, t3) {
@@ -10298,9 +10298,9 @@ var require_hls_min = __commonJS({
             if (n2) {
               if (this.fragContextChanged(r4)) return this.warn("Fragment " + r4.sn + (i3 ? " p: " + i3.index : "") + " of level " + r4.level + " finished buffering, but was aborted. state: " + this.state), void (this.state === Un.PARSED && (this.state = Un.IDLE));
               var a2 = false;
-              if (W(r4) && (a2 = !!r4.gap && !r4.tagList.some(function(e4) {
+              if (W(r4) && (a2 = !!r4.gap && !r4.tagList.some((function(e4) {
                 return "GAP" === e4[0];
-              })), this.fragBufferedComplete(r4, i3), a2) {
+              }))), this.fragBufferedComplete(r4, i3), a2) {
                 var s2;
                 r4.stats.retry++;
                 var o2 = null == (s2 = this.levels) ? void 0 : s2[r4.level];
@@ -10375,16 +10375,16 @@ var require_hls_min = __commonJS({
             return this.audioCodecSwap && t3 && (this.log("Swapping audio codec"), t3 = -1 !== t3.indexOf("mp4a.40.5") ? "mp4a.40.2" : "mp4a.40.5"), t3;
           }, r3._loadBitrateTestFrag = function(e3, t3) {
             var r4 = this;
-            e3.bitrateTest = true, this._doFragLoad(e3, t3).then(function(e4) {
+            e3.bitrateTest = true, this._doFragLoad(e3, t3).then((function(e4) {
               var i3 = r4.hls, n2 = null == e4 ? void 0 : e4.frag;
               if (n2 && !r4.fragContextChanged(n2)) {
                 t3.fragmentError = 0, r4.state = Un.IDLE, r4.startFragRequested = false, r4.bitrateTest = false;
                 var a2 = n2.stats;
                 a2.parsing.start = a2.parsing.end = a2.buffering.start = a2.buffering.end = self.performance.now(), i3.trigger(G.FRAG_LOADED, e4), n2.bitrateTest = false;
               }
-            }).catch(function(t4) {
+            })).catch((function(t4) {
               r4.state !== Un.STOPPED && r4.state !== Un.ERROR && (r4.warn(t4), r4.resetFragmentLoading(e3));
-            });
+            }));
           }, r3._handleTransmuxComplete = function(e3) {
             var t3 = this.playlistType, r4 = this.hls, i3 = e3.remuxResult, n2 = e3.chunkMeta, a2 = this.getCurrentContext(n2);
             if (a2) {
@@ -10449,13 +10449,13 @@ var require_hls_min = __commonJS({
                 if ("mp4a" === u2 && (u2 = "mp4a.40.5"), this.audioCodecSwitch) {
                   u2 && (u2 = -1 !== u2.indexOf("mp4a.40.5") ? "mp4a.40.2" : "mp4a.40.5");
                   var d2 = a2.metadata;
-                  d2 && "channelCount" in d2 && 1 !== (d2.channelCount || 1) && !function() {
+                  d2 && "channelCount" in d2 && 1 !== (d2.channelCount || 1) && !(function() {
                     if (void 0 === Tt) {
                       var e4 = At.match(/Firefox\/(\d+)/i);
                       Tt = e4 ? parseInt(e4[1]) : 0;
                     }
                     return Tt;
-                  }() && (u2 = "mp4a.40.5");
+                  })() && (u2 = "mp4a.40.5");
                 }
                 u2 && -1 !== u2.indexOf("mp4a.40.5") && /Android/.test(At) && "audio/mpeg" !== a2.container && (u2 = "mp4a.40.2", this.log("Android: force audio codec to " + u2)), l2 && l2 !== u2 && this.log('Swapping manifest audio codec "' + l2 + '" for "' + u2 + '"'), a2.levelCodec = u2, a2.id = H.MAIN, this.log("Init audio buffer, container:" + a2.container + ", codecs[selected/level/parsed]=[" + (u2 || "") + "/" + (l2 || "") + "/" + a2.codec + "]"), delete t3.audiovideo;
               }
@@ -10479,10 +10479,10 @@ var require_hls_min = __commonJS({
               var f2 = Object.keys(t3);
               if (f2.length) {
                 if (this.hls.trigger(G.BUFFER_CODECS, t3), !this.hls) return;
-                f2.forEach(function(e4) {
+                f2.forEach((function(e4) {
                   var a3 = t3[e4].initSegment;
                   null != a3 && a3.byteLength && n2.hls.trigger(G.BUFFER_APPENDING, { type: e4, data: a3, frag: r4, part: null, chunkMeta: i3, parent: r4.type });
-                });
+                }));
               }
               this.tickImmediate();
             }
@@ -10534,7 +10534,7 @@ var require_hls_min = __commonJS({
           } }, { key: "forceStartLoad", get: function() {
             return this._forceStartLoad;
           } }]);
-        }(Bn), tu = function(e2) {
+        })(Bn), tu = (function(e2) {
           function t2() {
             for (var t3, r4 = arguments.length, i3 = new Array(r4), n2 = 0; n2 < r4; n2++) i3[n2] = arguments[n2];
             return (t3 = e2.call.apply(e2, [this].concat(i3)) || this).currentOp = void 0, t3.nextOp = void 0, t3.cached = [], t3.cachedSize = 0, t3.cacheFragmentData = true, t3.initDetails = void 0, t3.onBufferedToEnd = function() {
@@ -10577,12 +10577,12 @@ var require_hls_min = __commonJS({
               for (var i3 = this.hls.config.iframeCacheLimit; this.cachedSize > i3 && r4.length > 1; ) {
                 var n2 = r4.shift();
                 if (!n2.data) {
-                  this.cached = r4.filter(function(e4) {
+                  this.cached = r4.filter((function(e4) {
                     return !!e4.data;
-                  }), this.cachedSize = r4.reduce(function(e4, t4) {
+                  })), this.cachedSize = r4.reduce((function(e4, t4) {
                     var r5 = t4.data;
                     return r5 ? r5.buffer.byteLength : 0;
-                  }, 0);
+                  }), 0);
                   break;
                 }
                 this.cachedSize -= n2.data.byteLength, n2.data = void 0;
@@ -10645,7 +10645,7 @@ var require_hls_min = __commonJS({
           }, a(t2, [{ key: "playhead", get: function() {
             return this.nextLoadPosition;
           } }]);
-        }(eu), ru = function(e2) {
+        })(eu), ru = (function(e2) {
           function t2() {
             for (var t3, r4 = arguments.length, i3 = new Array(r4), n2 = 0; n2 < r4; n2++) i3[n2] = arguments[n2];
             return (t3 = e2.call.apply(e2, [this].concat(i3)) || this)._img = void 0, t3.queued = void 0, t3.cacheFragmentData = false, t3;
@@ -10725,10 +10725,10 @@ var require_hls_min = __commonJS({
             var t3, r4 = null == (t3 = this._img) ? void 0 : t3.src;
             r4 && self.URL.revokeObjectURL(r4), this._img = e3;
           } }]);
-        }(tu), iu = "Image I-Frame player does not accept HTMLMediaElements", nu = { seekOnAppend: true }, au = function(e2) {
+        })(tu), iu = "Image I-Frame player does not accept HTMLMediaElements", nu = { seekOnAppend: true }, au = (function(e2) {
           function t2(t3, r4) {
             var i3;
-            return (i3 = e2.call(this, "iframes", t3.logger) || this).hls = void 0, i3.stats = void 0, i3.variableList = null, i3.initPTS = [], i3.iframeInstances = void 0, i3.instanceCounter = 0, zl || (zl = function(e3) {
+            return (i3 = e2.call(this, "iframes", t3.logger) || this).hls = void 0, i3.stats = void 0, i3.variableList = null, i3.initPTS = [], i3.iframeInstances = void 0, i3.instanceCounter = 0, zl || (zl = (function(e3) {
               function t4(t5, r6, i4, n2) {
                 var a2;
                 return t5.streamController || (t5.streamController = tu), (a2 = e3.call(this, t5) || this)._url = r6, a2.streamController.setInitPts(i4), a2.streamController.initDetails = n2, a2;
@@ -10742,8 +10742,8 @@ var require_hls_min = __commonJS({
                   this.loadingEnabled || this.startLoad(e4), this.streamController.loadMediaAt(e4, r6);
                 }
               }, t4;
-            }(r4)), Ql || (Ql = function(e3) {
-              return function(e4) {
+            })(r4)), Ql || (Ql = (function(e3) {
+              return (function(e4) {
                 function t4(t5, r6, i4, n2) {
                   return t5.cmcdController = void 0, t5.emeController = void 0, t5.streamController || (t5.streamController = ru), t5.capLevelController = void 0, t5.bufferController = void 0, e4.call(this, t5, r6, i4, n2) || this;
                 }
@@ -10764,8 +10764,8 @@ var require_hls_min = __commonJS({
                   if (e5 < 0) return null;
                   this.loadingEnabled || this.startLoad(e5), this.streamController.loadMediaAt(e5);
                 }, t4;
-              }(e3);
-            }(zl)), i3.hls = t3, i3.iframeInstances = [], i3.registerListeners(), i3;
+              })(e3);
+            })(zl)), i3.hls = t3, i3.iframeInstances = [], i3.registerListeners(), i3;
           }
           d(t2, e2);
           var r3 = t2.prototype;
@@ -10776,34 +10776,34 @@ var require_hls_min = __commonJS({
             var e3 = this.hls;
             e3 && (e3.off(G.MANIFEST_LOADING, this.clearAsset, this), e3.off(G.MANIFEST_LOADED, this.onManifestLoaded, this), e3.off(G.LEVELS_UPDATED, this.onLevelsUpdated, this), e3.off(G.INIT_PTS_FOUND, this.onInitPtsFound, this), e3.off(G.FRAG_BUFFERED, this.onFragBuffered, this), e3.off(G.DESTROYING, this.onDestroying, this));
           }, r3.clearAsset = function() {
-            this.stats = void 0, this.variableList = null, this.initPTS = [], this.iframeInstances.forEach(function(e3) {
+            this.stats = void 0, this.variableList = null, this.initPTS = [], this.iframeInstances.forEach((function(e3) {
               return e3.destroy();
-            }), this.iframeInstances.length = 0;
+            })), this.iframeInstances.length = 0;
           }, r3.onDestroying = function() {
             this.unregisterListeners(), this.clearAsset(), this.hls = void 0;
           }, r3.onManifestLoaded = function(e3, t3) {
             this.stats = t3.stats, this.variableList = t3.variableList;
           }, r3.onLevelsUpdated = function(e3, t3) {
             var r4, i3 = t3.levels, n2 = null == (r4 = this.hls) ? void 0 : r4.pathwayPriority;
-            i3.length && n2 && this.iframeInstances.forEach(function(e4) {
+            i3.length && n2 && this.iframeInstances.forEach((function(e4) {
               e4.pathwayPriority = n2;
-            });
+            }));
           }, r3.onInitPtsFound = function(e3, t3) {
             var r4 = t3.id, i3 = t3.timestampOffsets;
             r4 === H.MAIN && (this.initPTS = i3);
           }, r3.onFragBuffered = function(e3, t3) {
             var r4, i3 = this, n2 = this.hls;
-            n2 && n2.hasEnoughToStart && ((null == (r4 = n2.mainForwardBufferInfo) ? void 0 : r4.len) || 0) > 10 && this.iframeInstances.forEach(function(e4) {
+            n2 && n2.hasEnoughToStart && ((null == (r4 = n2.mainForwardBufferInfo) ? void 0 : r4.len) || 0) > 10 && this.iframeInstances.forEach((function(e4) {
               var t4;
               e4.loadingEnabled || e4.startLoad((null == (t4 = i3.hls) || null == (t4 = t4.media) ? void 0 : t4.currentTime) || 0);
-            });
+            }));
           }, r3.createIFramePlayer = function(e3) {
             var t3;
             return this.createInstance(zl, null == (t3 = this.hls) ? void 0 : t3.iframeVariants, e3);
           }, r3.createImageIFramePlayer = function(e3) {
-            var t3, r4 = null == (t3 = this.hls) ? void 0 : t3.iframeVariants.filter(function(e4) {
+            var t3, r4 = null == (t3 = this.hls) ? void 0 : t3.iframeVariants.filter((function(e4) {
               return e4.imageCodec;
-            });
+            }));
             return this.createInstance(Ql, r4, e3, "image-");
           }, r3.createInstance = function(e3, t3, r4, i3) {
             var n2 = this.hls;
@@ -10811,22 +10811,22 @@ var require_hls_min = __commonJS({
             var a2 = n2.url, s2 = n2.userConfig, o2 = n2.latestLevelDetails, l2 = n2.loadLevelObj, u2 = n2.loadLevel, d2 = n2.bandwidthEstimate, h2 = n2.sessionId, f2 = this.stats, g2 = this.variableList;
             if (null == t3 || !t3.length || !f2 || !a2) return null;
             var v2 = (i3 || "") + "iframe-player-" + this.instanceCounter++, m2 = n2.levels, p2 = l2 || m2[u2], y2 = vr(p2, s2.videoPreference), E2 = (null == p2 ? void 0 : p2.pathwayId) || ".", T2 = new e3(c(c({}, s2), {}, { loggerId: v2, primarySessionId: h2, videoPreference: y2, abrEwmaDefaultEstimate: d2, streamController: void 0, audioStreamController: void 0, audioTrackController: void 0, subtitleStreamController: void 0, subtitleTrackController: void 0, timelineController: void 0, id3TrackController: void 0, fpsController: void 0, gapController: void 0, iframeController: void 0, cmcd: void 0, interstitialsController: void 0, backBufferLength: 1 / 0, maxMaxBufferLength: 1, capLevelToPlayerSize: true, enableWorker: false, autoStartLoad: false, startFragPrefetch: false, testBandwidth: false, progressive: false }, r4), a2, this.initPTS, o2);
-            return this.iframeInstances = this.iframeInstances.filter(function(e4) {
+            return this.iframeInstances = this.iframeInstances.filter((function(e4) {
               return !e4.url;
-            }), this.iframeInstances.push(T2), T2.trigger(G.MANIFEST_LOADED, { levels: t3, contentSteering: { uri: "", pathwayId: E2 }, sessionKeys: null, audioTracks: [], iframeVariants: [], sessionData: null, startTimeOffset: null, stats: f2, networkDetails: null, url: a2, variableList: g2 }), T2;
+            })), this.iframeInstances.push(T2), T2.trigger(G.MANIFEST_LOADED, { levels: t3, contentSteering: { uri: "", pathwayId: E2 }, sessionKeys: null, audioTracks: [], iframeVariants: [], sessionData: null, startTimeOffset: null, stats: f2, networkDetails: null, url: a2, variableList: g2 }), T2;
           }, t2;
-        }(ue);
+        })(ue);
         function su(e2) {
           for (var t2 = 5381, r3 = e2.length; r3; ) t2 = 33 * t2 ^ e2.charCodeAt(--r3);
           return (t2 >>> 0).toString();
         }
-        var ou = 0.025, lu = function(e2) {
+        var ou = 0.025, lu = (function(e2) {
           return e2[e2.Point = 0] = "Point", e2[e2.Range = 1] = "Range", e2;
-        }({});
+        })({});
         function uu(e2, t2, r3) {
           return e2.identifier + "-" + (r3 + 1) + "-" + su(t2);
         }
-        var du = function() {
+        var du = (function() {
           function e2(e3, t3) {
             this.base = void 0, this._duration = null, this._timelineStart = null, this.appendInPlaceDisabled = void 0, this.appendInPlaceStarted = void 0, this.dateRange = void 0, this.hasPlayed = false, this.cumulativeDuration = 0, this.resumeOffset = NaN, this.playoutLimit = NaN, this.restrictions = { skip: false, jump: false }, this.snapOptions = { out: false, in: false }, this.assetList = [], this.assetListLoader = void 0, this.assetListResponse = null, this.resumeAnchor = void 0, this.error = void 0, this.resetOnResume = void 0, this.base = t3, this.dateRange = e3, this.setDateRange(e3);
           }
@@ -10907,7 +10907,7 @@ var require_hls_min = __commonJS({
           } }, { key: "assetListLoaded", get: function() {
             return this.assetList.length > 0 || null !== this.assetListResponse;
           } }]);
-        }();
+        })();
         function hu(e2, t2) {
           return e2 - t2.start < t2.duration / 2 && !(Math.abs(e2 - (t2.start + t2.duration)) < ou) ? t2.start : t2.start + t2.duration;
         }
@@ -10926,7 +10926,7 @@ var require_hls_min = __commonJS({
           var t2 = e2.timelineStart, r3 = e2.duration || 0;
           return '["' + e2.identifier + '" ' + t2.toFixed(2) + "-" + (t2 + r3).toFixed(2) + "]";
         }
-        var mu = function() {
+        var mu = (function() {
           function e2(e3, t3, r3, i3) {
             var n2 = this;
             this.hls = void 0, this.interstitial = void 0, this.assetItem = void 0, this.tracks = null, this.hasDetails = false, this.mediaAttached = null, this._currentTime = void 0, this._bufferedEosTime = void 0, this.checkPlayout = function() {
@@ -10937,13 +10937,13 @@ var require_hls_min = __commonJS({
             var s2 = function() {
               n2.hasDetails = true;
             };
-            a2.once(G.LEVEL_LOADED, s2), a2.once(G.AUDIO_TRACK_LOADED, s2), a2.once(G.SUBTITLE_TRACK_LOADED, s2), a2.on(G.MEDIA_ATTACHING, function(e4, t4) {
+            a2.once(G.LEVEL_LOADED, s2), a2.once(G.AUDIO_TRACK_LOADED, s2), a2.once(G.SUBTITLE_TRACK_LOADED, s2), a2.on(G.MEDIA_ATTACHING, (function(e4, t4) {
               var r4 = t4.media;
-              n2.removeMediaListeners(), n2.mediaAttached = r4, n2.interstitial.playoutLimit && (r4.addEventListener("timeupdate", n2.checkPlayout), n2.appendInPlace && a2.on(G.BUFFER_APPENDED, function() {
+              n2.removeMediaListeners(), n2.mediaAttached = r4, n2.interstitial.playoutLimit && (r4.addEventListener("timeupdate", n2.checkPlayout), n2.appendInPlace && a2.on(G.BUFFER_APPENDED, (function() {
                 var e5 = n2.bufferedEnd;
                 n2.reachedPlayout(e5) && (n2._bufferedEosTime = e5, a2.trigger(G.BUFFERED_TO_END, void 0));
-              }));
-            });
+              })));
+            }));
           }
           var t2 = e2.prototype;
           return t2.loadSource = function() {
@@ -11061,7 +11061,7 @@ var require_hls_min = __commonJS({
               }
             }
           } }]);
-        }(), pu = 0.033, yu = function(e2) {
+        })(), pu = 0.033, yu = (function(e2) {
           function t2(t3, r4) {
             var i3;
             return (i3 = e2.call(this, "interstitials-sched", r4) || this).onScheduleUpdate = void 0, i3.eventMap = {}, i3.events = null, i3.items = null, i3.durations = { primary: 0, playout: 0, integrated: 0 }, i3.onScheduleUpdate = t3, i3;
@@ -11071,13 +11071,13 @@ var require_hls_min = __commonJS({
           return r3.destroy = function() {
             this.reset(), this.onScheduleUpdate = null;
           }, r3.reset = function() {
-            this.eventMap = {}, this.setDurations(0, 0, 0), this.events && this.events.forEach(function(e3) {
+            this.eventMap = {}, this.setDurations(0, 0, 0), this.events && this.events.forEach((function(e3) {
               return e3.reset();
-            }), this.events = this.items = null;
+            })), this.events = this.items = null;
           }, r3.resetErrorsInRange = function(e3, t3) {
-            return this.events ? this.events.reduce(function(r4, i3) {
+            return this.events ? this.events.reduce((function(r4, i3) {
               return e3 <= i3.startOffset && t3 > i3.startOffset ? (delete i3.error, r4 + 1) : r4;
-            }, 0) : 0;
+            }), 0) : 0;
           }, r3.getEvent = function(e3) {
             return e3 && this.eventMap[e3] || null;
           }, r3.hasEvent = function(e3) {
@@ -11128,10 +11128,10 @@ var require_hls_min = __commonJS({
           }, r3.parseInterstitialDateRanges = function(e3, t3, r4) {
             var i3 = this;
             void 0 === r4 && (r4 = 0);
-            var n2 = e3.main.details, a2 = n2.dateRanges, s2 = this.events, o2 = this.parseDateRanges(a2, { url: n2.url }, t3), l2 = Object.keys(a2), u2 = s2 ? s2.filter(function(e4) {
+            var n2 = e3.main.details, a2 = n2.dateRanges, s2 = this.events, o2 = this.parseDateRanges(a2, { url: n2.url }, t3), l2 = Object.keys(a2), u2 = s2 ? s2.filter((function(e4) {
               return -1 === l2.indexOf(e4.identifier);
-            }) : [];
-            o2.length && o2.sort(function(e4, t4) {
+            })) : [];
+            o2.length && o2.sort((function(e4, t4) {
               var r5 = e4.cue.pre, i4 = e4.cue.post, n3 = t4.cue.pre, a3 = t4.cue.post;
               if (r5 && !n3) return -1;
               if (n3 && !r5) return 1;
@@ -11142,17 +11142,17 @@ var require_hls_min = __commonJS({
                 if (s3 !== o3) return s3 - o3;
               }
               return e4.dateRange.tagOrder - t4.dateRange.tagOrder;
-            }), this.events = o2, u2.forEach(function(e4) {
+            })), this.events = o2, u2.forEach((function(e4) {
               i3.removeEvent(e4);
-            }), this.updateSchedule(e3, u2, r4);
+            })), this.updateSchedule(e3, u2, r4);
           }, r3.updateSchedule = function(e3, t3, r4, i3) {
             void 0 === t3 && (t3 = []), void 0 === r4 && (r4 = 0), void 0 === i3 && (i3 = false);
             var n2 = this.events || [];
             if (n2.length || t3.length || this.length < 2) {
               var a2 = this.items, s2 = this.parseSchedule(n2, e3, r4);
-              (i3 || t3.length || (null == a2 ? void 0 : a2.length) !== s2.length || s2.some(function(e4, t4) {
+              (i3 || t3.length || (null == a2 ? void 0 : a2.length) !== s2.length || s2.some((function(e4, t4) {
                 return Math.abs(e4.playout.start - a2[t4].playout.start) > 5e-3 || Math.abs(e4.playout.end - a2[t4].playout.end) > 5e-3;
-              })) && (this.items = s2, this.onScheduleUpdate(t3, a2));
+              }))) && (this.items = s2, this.onScheduleUpdate(t3, a2));
             }
           }, r3.parseDateRanges = function(e3, t3, r4) {
             for (var i3 = [], n2 = Object.keys(e3), a2 = 0; a2 < n2.length; a2++) {
@@ -11166,12 +11166,12 @@ var require_hls_min = __commonJS({
           }, r3.parseSchedule = function(e3, t3, r4) {
             void 0 === r4 && (r4 = 0);
             var i3 = [], n2 = t3.main.details, a2 = n2.live ? 1 / 0 : n2.edge, s2 = 0;
-            if ((e3 = e3.filter(function(e4) {
+            if ((e3 = e3.filter((function(e4) {
               return !(e4.error || e4.cue.once && e4.hasPlayed);
-            })).length) {
+            }))).length) {
               this.resolveOffsets(e3, t3);
               var o2 = 0, l2 = 0;
-              if (e3.forEach(function(t4, u3) {
+              if (e3.forEach((function(t4, u3) {
                 var d3 = t4.cue.pre, h3 = t4.cue.post, f3 = e3[u3 - 1] || null, c3 = t4.appendInPlace, g2 = h3 ? a2 : t4.startOffset, v2 = t4.duration, m2 = t4.timelineOccupancy === lu.Range ? v2 : 0, p2 = d3 && n2.live ? r4 + (t4.resumeOffset || 0) : 0, y2 = p2 || t4.resumptionOffset, E2 = (null == f3 ? void 0 : f3.startTime) === g2, T2 = g2 + t4.cumulativeDuration, S2 = c3 ? T2 + v2 : g2 + y2;
                 if (d3 || !h3 && g2 <= 0) {
                   var A2 = l2;
@@ -11199,7 +11199,7 @@ var require_hls_min = __commonJS({
                 }
                 var C2 = p2 || t4.resumeTime;
                 o2 = h3 || C2 > a2 ? a2 : !d3 && S2 && t4.appendInPlaceStarted && C2 - S2 > pu ? S2 : C2;
-              }), o2 < a2) {
+              })), o2 < a2) {
                 var u2, d2 = o2, h2 = l2, f2 = a2 - o2;
                 l2 += f2;
                 var c2 = s2;
@@ -11212,22 +11212,22 @@ var require_hls_min = __commonJS({
             this.durations = { primary: e3, playout: t3, integrated: r4 };
           }, r3.resolveOffsets = function(e3, t3) {
             var r4 = this, i3 = t3.main.details, n2 = i3.live ? 1 / 0 : i3.edge, a2 = 0, s2 = -1;
-            e3.forEach(function(o2, l2) {
+            e3.forEach((function(o2, l2) {
               var u2 = o2.cue.pre, d2 = o2.cue.post, h2 = u2 ? 0 : d2 ? n2 : o2.startTime;
               r4.updateAssetDurations(o2), s2 === h2 ? o2.cumulativeDuration = a2 : (a2 = 0, s2 = h2), !d2 && o2.snapOptions.in && (o2.resumeAnchor = Er(null, i3.fragments, o2.startOffset + o2.resumptionOffset, 0, 0) || void 0), o2.appendInPlace && !o2.appendInPlaceStarted && (r4.primaryCanResumeInPlaceAt(o2, t3) || (o2.appendInPlace = false)), !o2.appendInPlace && l2 + 1 < e3.length && e3[l2 + 1].startTime - e3[l2].resumeTime < pu && (e3[l2 + 1].appendInPlace = false, e3[l2 + 1].appendInPlace && r4.warn("Could not change append strategy for abutting event " + o2));
               var f2 = x(o2.resumeOffset) ? o2.resumeOffset : o2.duration;
               a2 += f2;
-            });
+            }));
           }, r3.primaryCanResumeInPlaceAt = function(e3, t3) {
             var r4 = this, i3 = e3.resumeTime, n2 = e3.startTime + e3.resumptionOffset;
-            return Math.abs(i3 - n2) > ou ? (this.log('"' + e3.identifier + '" resumption ' + i3 + " not aligned with estimated timeline end " + n2), false) : !Object.keys(t3).some(function(n3) {
+            return Math.abs(i3 - n2) > ou ? (this.log('"' + e3.identifier + '" resumption ' + i3 + " not aligned with estimated timeline end " + n2), false) : !Object.keys(t3).some((function(n3) {
               var a2 = t3[n3].details, s2 = a2.edge;
               if (i3 >= s2) return r4.log('"' + e3.identifier + '" resumption ' + i3 + " past " + n3 + " playlist end " + s2), false;
               var o2 = Er(null, a2.fragments, i3);
               if (!o2) return r4.log('"' + e3.identifier + '" resumption ' + i3 + " does not align with any fragments in " + n3 + " playlist (" + a2.fragStart + "-" + a2.fragmentEnd + ")"), true;
               var l2 = "audio" === n3 ? 0.175 : 0;
               return !(Math.abs(o2.start - i3) < ou + l2 || Math.abs(o2.end - i3) < ou + l2 || (r4.log('"' + e3.identifier + '" resumption ' + i3 + " not aligned with " + n3 + " fragment bounds (" + o2.start + "-" + o2.end + " sn: " + o2.sn + " cc: " + o2.cc + ")"), 0));
-            });
+            }));
           }, r3.updateAssetDurations = function(e3) {
             if (e3.assetListLoaded) {
               for (var t3 = e3.timelineStart, r4 = 0, i3 = false, n2 = false, a2 = 0; a2 < e3.assetList.length; a2++) {
@@ -11251,11 +11251,11 @@ var require_hls_min = __commonJS({
             }
             return null;
           } }]);
-        }(ue);
+        })(ue);
         function Eu(e2) {
           return "[" + (e2.event ? '"' + e2.event.identifier + '"' : "primary") + ": " + e2.start.toFixed(2) + "-" + e2.end.toFixed(2) + "]";
         }
-        var Tu = function() {
+        var Tu = (function() {
           function e2(e3) {
             this.hls = void 0, this.hls = e3;
           }
@@ -11289,16 +11289,16 @@ var require_hls_min = __commonJS({
           }, t2.assignAssetListError = function(e3, t3, r3, i3, n2, a2) {
             return e3.error = r3, { type: U.NETWORK_ERROR, details: t3, fatal: false, interstitial: e3, url: i3, error: r3, networkDetails: a2, stats: n2 };
           }, e2;
-        }();
+        })();
         function Su(e2) {
           var t2;
-          null == e2 || null == (t2 = e2.play()) || t2.catch(function() {
-          });
+          null == e2 || null == (t2 = e2.play()) || t2.catch((function() {
+          }));
         }
         function Au(e2, t2) {
           return "[" + e2 + "] Advancing timeline position to " + t2;
         }
-        var Iu = function(e2) {
+        var Iu = (function(e2) {
           function t2(t3, r4) {
             var i3;
             return (i3 = e2.call(this, "interstitials", t3.logger) || this).HlsPlayerClass = void 0, i3.hls = void 0, i3.assetListLoader = void 0, i3.mediaSelection = null, i3.altSelection = null, i3.media = null, i3.detachedData = null, i3.requiredTracks = null, i3.manager = null, i3.playerQueue = [], i3.bufferedPos = -1, i3.timelinePos = -1, i3.schedule = void 0, i3.playingItem = null, i3.bufferingItem = null, i3.waitingItem = null, i3.endedItem = null, i3.playingAsset = null, i3.endedAsset = null, i3.bufferingAsset = null, i3.bufferPastEdge = false, i3.shouldPlay = false, i3.onPlay = function() {
@@ -11351,22 +11351,22 @@ var require_hls_min = __commonJS({
             }, i3.onScheduleUpdate = function(e3, t4) {
               var r5 = i3.schedule;
               if (r5) {
-                var n2 = i3.playingItem, a2 = r5.events || [], s2 = r5.items || [], o2 = r5.durations, l2 = e3.map(function(e4) {
+                var n2 = i3.playingItem, a2 = r5.events || [], s2 = r5.items || [], o2 = r5.durations, l2 = e3.map((function(e4) {
                   return e4.identifier;
-                }), u2 = !(!a2.length && !l2.length);
-                (u2 || t4) && i3.log("INTERSTITIALS_UPDATED (" + a2.length + "): " + a2 + "\nSchedule: " + s2.map(function(e4) {
+                })), u2 = !(!a2.length && !l2.length);
+                (u2 || t4) && i3.log("INTERSTITIALS_UPDATED (" + a2.length + "): " + a2 + "\nSchedule: " + s2.map((function(e4) {
                   return Eu(e4);
-                }) + " pos: " + i3.timelinePos), l2.length && i3.log("Removed events " + l2);
+                })) + " pos: " + i3.timelinePos), l2.length && i3.log("Removed events " + l2);
                 var d2 = null, h2 = null;
                 n2 && (d2 = i3.updateItem(n2, i3.timelinePos), i3.itemsMatch(n2, d2) ? i3.playingItem = d2 : i3.waitingItem = null);
                 var f2 = i3.waitingItem;
                 f2 && (i3.waitingItem = i3.updateItem(f2), i3.waitingItem || n2 || (i3.log("INTERSTITIAL_ENDED unresolved " + Eu(f2)), i3.hls.trigger(G.INTERSTITIAL_ENDED, { event: f2.event, schedule: s2.slice(0), scheduleIndex: -1 })));
                 var c2 = i3.bufferingItem;
-                if (c2 && (h2 = i3.updateItem(c2, i3.bufferedPos), i3.itemsMatch(c2, h2) ? i3.bufferingItem = h2 : c2.event && (i3.bufferingItem = i3.playingItem, i3.clearInterstitial(c2.event, null))), e3.forEach(function(e4) {
-                  e4.assetList.forEach(function(e5) {
+                if (c2 && (h2 = i3.updateItem(c2, i3.bufferedPos), i3.itemsMatch(c2, h2) ? i3.bufferingItem = h2 : c2.event && (i3.bufferingItem = i3.playingItem, i3.clearInterstitial(c2.event, null))), e3.forEach((function(e4) {
+                  e4.assetList.forEach((function(e5) {
                     i3.clearAssetPlayer(e5.identifier, null);
-                  });
-                }), i3.playerQueue.forEach(function(e4) {
+                  }));
+                })), i3.playerQueue.forEach((function(e4) {
                   if (e4.interstitial.appendInPlace) {
                     var t5 = e4.assetItem.timelineStart, r6 = e4.timelineOffset - t5;
                     if (r6) try {
@@ -11375,7 +11375,7 @@ var require_hls_min = __commonJS({
                       Math.abs(r6) > ou && i3.warn(n3 + ' ("' + e4.assetId + '" ' + e4.timelineOffset + "->" + t5 + ")");
                     }
                   }
-                }), u2 || t4) {
+                })), u2 || t4) {
                   if (i3.hls.trigger(G.INTERSTITIALS_UPDATED, { events: a2.slice(0), schedule: s2.slice(0), durations: o2, removedIds: l2 }), i3.isInterstitial(n2) && l2.indexOf(n2.event.identifier) > -1) return i3.warn('Interstitial "' + n2.event.identifier + '" removed while playing'), void i3.primaryFallback(n2.event);
                   n2 && i3.trimInPlace(d2, n2), c2 && h2 !== d2 && i3.trimInPlace(h2, c2), i3.checkBuffer();
                 }
@@ -11451,12 +11451,12 @@ var require_hls_min = __commonJS({
                 if (d2) s2 = this.detachedData, this.log("using detachedData: MediaSource " + ar(s2));
                 else if (!this.detachedData || o2.media === t3) {
                   var f2 = this.playerQueue;
-                  f2.length > 1 && f2.forEach(function(e4) {
+                  f2.length > 1 && f2.forEach((function(e4) {
                     if (l2 && e4.interstitial.appendInPlace !== u2) {
                       var t4 = e4.interstitial;
                       n2.clearInterstitial(e4.interstitial, null), t4.appendInPlace = false, t4.appendInPlace && n2.warn("Could not change append strategy for queued assets " + t4);
                     }
-                  }), this.hls.detachMedia(), this.detachedData = { media: t3 };
+                  })), this.hls.detachMedia(), this.detachedData = { media: t3 };
                 }
               }
               var g2 = s2 && "mediaSource" in s2 && "closed" !== (null == (i3 = s2.mediaSource) ? void 0 : i3.readyState);
@@ -11594,10 +11594,10 @@ var require_hls_min = __commonJS({
             var a2 = this, s2 = this.schedule;
             if (s2) {
               var o2 = t3[e3] || null, l2 = this.primaryMedia, u2 = this.playerQueue;
-              if (u2.length && u2.forEach(function(t4) {
+              if (u2.length && u2.forEach((function(t4) {
                 var r5 = t4.interstitial, i4 = s2.findEventIndex(r5.identifier);
                 (i4 < e3 || i4 > e3 + 1) && a2.clearInterstitial(r5, o2);
-              }), this.isInterstitial(o2)) {
+              })), this.isInterstitial(o2)) {
                 this.timelinePos = Math.min(Math.max(this.timelinePos, o2.start), o2.end);
                 var d2 = o2.event;
                 if (void 0 === r4) {
@@ -11710,16 +11710,16 @@ var require_hls_min = __commonJS({
             } else this.altSelection = c(c({}, this.altSelection), {}, { subtitles: r4 });
           }, r3.onAudioTrackSwitching = function(e3, t3) {
             var r4 = lr(t3);
-            this.playerQueue.forEach(function(e4) {
+            this.playerQueue.forEach((function(e4) {
               var i3 = e4.hls;
               return i3 && (i3.setAudioOption(t3) || i3.setAudioOption(r4));
-            });
+            }));
           }, r3.onSubtitleTrackSwitch = function(e3, t3) {
             var r4 = lr(t3);
-            this.playerQueue.forEach(function(e4) {
+            this.playerQueue.forEach((function(e4) {
               var i3 = e4.hls;
               return i3 && (i3.setSubtitleOption(t3) || -1 !== t3.id && i3.setSubtitleOption(r4));
-            });
+            }));
           }, r3.onBufferCodecs = function(e3, t3) {
             var r4 = t3.tracks;
             r4 && (this.requiredTracks = r4);
@@ -11758,9 +11758,9 @@ var require_hls_min = __commonJS({
           }, r3.trimInPlace = function(e3, t3) {
             var r4 = this;
             if (this.isInterstitial(e3) && e3.event.appendInPlace && t3.end - e3.end > 0.25) {
-              e3.event.assetList.forEach(function(t4, i4) {
+              e3.event.assetList.forEach((function(t4, i4) {
                 e3.event.isAssetPastPlayoutLimit(i4) && r4.clearAssetPlayer(t4.identifier, null);
-              });
+              }));
               var i3 = e3.end + 0.25, n2 = Gr.bufferInfo(this.primaryMedia, i3, 0);
               (n2.end > i3 || (n2.nextStart || 0) > i3) && (this.log("trim buffered interstitial " + Eu(e3) + " (was " + Eu(t3) + ")"), this.attachPrimary(i3, null, true), this.flushFrontBuffer(i3));
             }
@@ -11813,10 +11813,10 @@ var require_hls_min = __commonJS({
             }
           }, r3.assetsBuffered = function(e3, t3) {
             var r4 = this;
-            return 0 !== e3.event.assetList.length && !e3.event.assetList.some(function(e4) {
+            return 0 !== e3.event.assetList.length && !e3.event.assetList.some((function(e4) {
               var i3 = r4.getAssetPlayer(e4.identifier);
               return !(null != i3 && i3.bufferedInPlaceToEnd(t3));
-            });
+            }));
           }, r3.setBufferingItem = function(e3) {
             var t3 = this, r4 = this.bufferingItem, i3 = this.schedule;
             if (!this.itemsMatch(e3, r4) && i3) {
@@ -11827,13 +11827,13 @@ var require_hls_min = __commonJS({
               var l2 = o2 ? o2.remaining : r4 ? r4.end - this.timelinePos : 0;
               if (this.log("INTERSTITIALS_BUFFERED_TO_BOUNDARY " + Eu(e3) + (r4 ? " (" + l2.toFixed(2) + " remaining)" : "")), !this.playbackDisabled) if (s2) {
                 var u2 = i3.findAssetIndex(e3.event, this.bufferedPos);
-                e3.event.assetList.forEach(function(e4, r5) {
+                e3.event.assetList.forEach((function(e4, r5) {
                   var i4 = t3.getAssetPlayer(e4.identifier);
                   i4 && (r5 === u2 && i4.loadSource(), i4.resumeBuffering());
-                });
-              } else this.hls.resumeBuffering(), this.playerQueue.forEach(function(e4) {
+                }));
+              } else this.hls.resumeBuffering(), this.playerQueue.forEach((function(e4) {
                 return e4.pauseBuffering();
-              });
+              }));
               this.hls.trigger(G.INTERSTITIALS_BUFFERED_TO_BOUNDARY, { events: a2.slice(0), schedule: n2.slice(0), bufferingIndex: this.findItemIndex(e3), playingIndex: this.findItemIndex(this.playingItem) });
             } else this.bufferingItem !== e3 && (this.bufferingItem = e3);
             return r4;
@@ -11890,9 +11890,9 @@ var require_hls_min = __commonJS({
             var t3 = this, r4 = this.requiredTracks;
             if (r4) {
               var i3 = this.primaryDetails;
-              i3 && e3 >= i3.edge || (this.log("Removing front buffer starting at " + e3), Object.keys(r4).forEach(function(r5) {
+              i3 && e3 >= i3.edge || (this.log("Removing front buffer starting at " + e3), Object.keys(r4).forEach((function(r5) {
                 t3.hls.trigger(G.BUFFER_FLUSHING, { startOffset: e3, endOffset: 1 / 0, type: r5 });
-              }));
+              })));
             }
           }, r3.getAssetPlayerQueueIndex = function(e3) {
             for (var t3 = this.playerQueue, r4 = 0; r4 < t3.length; r4++) if (e3 === t3[r4].assetId) return r4;
@@ -11933,15 +11933,15 @@ var require_hls_min = __commonJS({
                 (y2 || null === u3 || l2 > u3) && (y2 = false, i3.log('Interstitial asset "' + g2 + '" duration change ' + u3 + " > " + l2), t3.duration = l2, i3.updateSchedule());
               }
             };
-            p2.on(G.LEVEL_UPDATED, function(e4, t4) {
+            p2.on(G.LEVEL_UPDATED, (function(e4, t4) {
               var r5 = t4.details;
               return E2(r5);
-            }), p2.on(G.LEVEL_PTS_UPDATED, function(e4, t4) {
+            })), p2.on(G.LEVEL_PTS_UPDATED, (function(e4, t4) {
               var r5 = t4.details;
               return E2(r5);
-            }), p2.on(G.EVENT_CUE_ENTER, function() {
+            })), p2.on(G.EVENT_CUE_ENTER, (function() {
               return i3.onInterstitialCueEnter();
-            });
+            }));
             var T2 = function(e4, t4) {
               var r5 = i3.getAssetPlayer(g2);
               if (r5 && t4.tracks) {
@@ -11950,13 +11950,13 @@ var require_hls_min = __commonJS({
                 i3.bufferingAsset === r5.assetItem && n3 && !r5.media && i3.bufferAssetPlayer(r5, n3);
               }
             };
-            p2.on(G.BUFFER_CODECS, T2), p2.on(G.BUFFERED_TO_END, function() {
+            p2.on(G.BUFFER_CODECS, T2), p2.on(G.BUFFERED_TO_END, (function() {
               var t4 = i3.getAssetPlayer(g2);
               if (i3.log("buffered to end of asset " + t4), t4 && i3.schedule) {
                 var r5 = i3.getEventItem(e3.identifier);
                 r5 && i3.advanceAssetBuffering(r5, t4.assetItem);
               }
-            });
+            }));
             var S2 = function(t4) {
               return function() {
                 if (i3.getAssetPlayer(g2) && i3.schedule) {
@@ -11966,25 +11966,25 @@ var require_hls_min = __commonJS({
                 }
               };
             };
-            return p2.once(G.MEDIA_ENDED, S2(r4)), p2.once(G.PLAYOUT_LIMIT_REACHED, S2(1 / 0)), p2.on(G.ERROR, function(t4, n3) {
+            return p2.once(G.MEDIA_ENDED, S2(r4)), p2.once(G.PLAYOUT_LIMIT_REACHED, S2(1 / 0)), p2.on(G.ERROR, (function(t4, n3) {
               if (i3.schedule) {
                 var a3 = i3.getAssetPlayer(g2);
                 if (n3.details === B.BUFFER_STALLED_ERROR) return null != a3 && a3.appendInPlace ? void i3.handleInPlaceStall(e3) : (i3.onTimeupdate(), void i3.checkBuffer(true));
                 n3.details !== B.BUFFER_SEEK_OVER_HOLE && i3.handleAssetItemError(n3, e3, i3.findEventIndex(e3.identifier), r4, "Asset player error " + n3.error + " " + e3);
               }
-            }), p2.on(G.DESTROYING, function() {
+            })), p2.on(G.DESTROYING, (function() {
               if (i3.getAssetPlayer(g2) && i3.schedule) {
                 var t4 = new Error("Asset player destroyed unexpectedly " + g2), n3 = { fatal: true, type: U.OTHER_ERROR, details: B.INTERSTITIAL_ASSET_ITEM_ERROR, error: t4 };
                 i3.handleAssetItemError(n3, e3, i3.findEventIndex(e3.identifier), r4, t4.message);
               }
-            }), this.log("INTERSTITIAL_ASSET_PLAYER_CREATED " + vu(t3)), this.hls.trigger(G.INTERSTITIAL_ASSET_PLAYER_CREATED, { asset: t3, assetListIndex: r4, event: e3, player: p2 }), p2;
+            })), this.log("INTERSTITIAL_ASSET_PLAYER_CREATED " + vu(t3)), this.hls.trigger(G.INTERSTITIAL_ASSET_PLAYER_CREATED, { asset: t3, assetListIndex: r4, event: e3, player: p2 }), p2;
           }, r3.clearInterstitial = function(e3, t3) {
             this.clearAssetPlayers(e3, t3), e3.reset();
           }, r3.clearAssetPlayers = function(e3, t3) {
             var r4 = this;
-            e3.assetList.forEach(function(e4) {
+            e3.assetList.forEach((function(e4) {
               r4.clearAssetPlayer(e4.identifier, t3);
-            });
+            }));
           }, r3.resetAssetPlayer = function(e3) {
             var t3 = this.getAssetPlayerQueueIndex(e3);
             if (-1 !== t3) {
@@ -12055,9 +12055,9 @@ var require_hls_min = __commonJS({
                 var s2 = (null == a2 ? void 0 : a2.identifier) || "", o2 = this.getAssetPlayerQueueIndex(s2), u2 = this.playerQueue[o2] || null, d2 = this.schedule.items, h2 = l({}, e3, { fatal: false, errorAction: Nr(true), asset: a2, assetListIndex: i3, event: t3, schedule: d2, scheduleIndex: r4, player: u2 });
                 if (this.hls.trigger(G.INTERSTITIAL_ASSET_ERROR, h2), e3.fatal) {
                   var f2 = this.playingAsset, c2 = this.bufferingAsset, g2 = new Error(n2);
-                  if (a2 && (this.clearAssetPlayer(s2, null), a2.error = g2), t3.assetList.some(function(e4) {
+                  if (a2 && (this.clearAssetPlayer(s2, null), a2.error = g2), t3.assetList.some((function(e4) {
                     return !e4.error;
-                  })) for (var v2 = i3; v2 < t3.assetList.length; v2++) this.resetAssetPlayer(t3.assetList[v2].identifier);
+                  }))) for (var v2 = i3; v2 < t3.assetList.length; v2++) this.resetAssetPlayer(t3.assetList[v2].identifier);
                   else t3.error = g2;
                   this.updateSchedule(true), t3.error ? this.primaryFallback(t3) : (null == f2 ? void 0 : f2.identifier) === s2 ? this.advanceAfterAssetEnded(t3, r4, i3) : (null == c2 ? void 0 : c2.identifier) === s2 && this.isInterstitial(this.bufferingItem) && this.advanceAssetBuffering(this.bufferingItem, c2);
                 }
@@ -12078,10 +12078,10 @@ var require_hls_min = __commonJS({
             var r4, i3, n2 = this, a2 = t3.event, s2 = a2.identifier, o2 = t3.assetListResponse.ASSETS;
             if (null != (r4 = this.schedule) && r4.hasEvent(s2)) {
               var l2 = a2.timelineStart, u2 = a2.duration, d2 = 0;
-              o2.forEach(function(e4, t4) {
+              o2.forEach((function(e4, t4) {
                 var r5 = parseFloat(e4.DURATION);
                 n2.createAsset(a2, t4, d2, l2 + d2, r5, e4.URI), d2 += r5;
-              }), a2.duration = d2, this.log("Loaded asset-list with duration: " + d2 + " (was: " + u2 + ") " + a2);
+              })), a2.duration = d2, this.log("Loaded asset-list with duration: " + d2 + " (was: " + u2 + ") " + a2);
               var h2 = this.waitingItem, f2 = (null == h2 ? void 0 : h2.event.identifier) === s2;
               this.updateSchedule();
               var c2 = null == (i3 = this.bufferingItem) ? void 0 : i3.event;
@@ -12204,9 +12204,9 @@ var require_hls_min = __commonJS({
               return e4 ? e4.playout.end - e4.playout.start : 0;
             }, get assetPlayers() {
               var t4, r5 = null == (t4 = o2()) ? void 0 : t4.event.assetList;
-              return r5 ? r5.map(function(t5) {
+              return r5 ? r5.map((function(t5) {
                 return e3.getAssetPlayer(t5.identifier);
-              }) : [];
+              })) : [];
             }, get playingIndex() {
               var t4, r5 = null == (t4 = o2()) ? void 0 : t4.event;
               return r5 && e3.effectivePlayingAsset ? r5.findAssetIndex(e3.effectivePlayingAsset) : -1;
@@ -12257,14 +12257,14 @@ var require_hls_min = __commonJS({
             }, get duration() {
               return a2("integrated");
             }, get seekableStart() {
-              return function(t4, r5) {
+              return (function(t4, r5) {
                 var i4;
                 if (0 !== t4 && "primary" !== r5 && null != (i4 = e3.schedule) && i4.length) {
                   var n3, a3 = e3.schedule.findItemIndexAtTime(t4), s3 = null == (n3 = e3.schedule.items) ? void 0 : n3[a3];
                   if (s3) return t4 + (s3[r5].start - s3.start);
                 }
                 return t4;
-              }(e3.seekableStart, "integrated");
+              })(e3.seekableStart, "integrated");
             } }, skip: function() {
               var t4 = e3.effectivePlayingItem, r5 = null == t4 ? void 0 : t4.event;
               if (r5 && !r5.restrictions.skip) {
@@ -12310,7 +12310,7 @@ var require_hls_min = __commonJS({
             var e3;
             return this.primaryLive && (null == (e3 = this.primaryDetails) ? void 0 : e3.fragmentStart) || 0;
           } }]);
-        }(ue), Lu = function() {
+        })(ue), Lu = (function() {
           function e2(e3) {
             var t3 = this;
             this.hls = void 0, this.media = null, this.currentTime = 0, this.stallCount = 0, this._latency = null, this._targetLatencyUpdated = false, this.onTimeupdate = function() {
@@ -12354,9 +12354,9 @@ var require_hls_min = __commonJS({
             var r3 = t3.details;
             r3.advanced && this.onTimeupdate(), !r3.live && this.media && this.media.removeEventListener("timeupdate", this.onTimeupdate);
           }, t2.onAssetStarted = function(e3, t3) {
-            var r3, i3 = this.hls, n2 = this.media || t3.event.appendInPlace && (null == i3 || null == (r3 = i3.interstitialsManager) ? void 0 : r3.playerQueue.reduce(function(e4, t4) {
+            var r3, i3 = this.hls, n2 = this.media || t3.event.appendInPlace && (null == i3 || null == (r3 = i3.interstitialsManager) ? void 0 : r3.playerQueue.reduce((function(e4, t4) {
               return e4 || t4.media;
-            }, null));
+            }), null));
             i3 && n2 && n2.playbackRate > 1 && n2.playbackRate <= i3.config.maxLiveSyncPlaybackRate && this.changeMediaPlaybackRate(n2, 1);
           }, t2.onError = function(e3, t3) {
             var r3;
@@ -12411,7 +12411,7 @@ var require_hls_min = __commonJS({
             var r3 = e3.buffered.length;
             return (r3 ? e3.buffered.end(r3 - 1) : t3.edge) - this.currentTime;
           } }]);
-        }(), Ru = function(e2) {
+        })(), Ru = (function(e2) {
           function t2(t3, r4, i3) {
             var n2;
             return (n2 = e2.call(this, t3, r4, i3, "subtitle-stream-controller", H.SUBTITLE) || this).currentTrackId = -1, n2.tracksBuffered = [], n2.mainDetails = null, n2.registerListeners(), n2;
@@ -12457,24 +12457,24 @@ var require_hls_min = __commonJS({
             if (0 === r4 && i3 !== Number.POSITIVE_INFINITY) {
               var n2 = i3 - 1;
               if (n2 <= 0) return;
-              t3.endOffsetSubtitles = Math.max(0, n2), this.tracksBuffered.forEach(function(e4) {
+              t3.endOffsetSubtitles = Math.max(0, n2), this.tracksBuffered.forEach((function(e4) {
                 if (e4) for (var t4 = 0; t4 < e4.length; ) if (e4[t4].end <= n2) e4.shift();
                 else {
                   if (!(e4[t4].start < n2)) break;
                   e4[t4].start = n2, t4++;
                 }
-              }), this.fragmentTracker.removeFragmentsInRange(r4, n2, H.SUBTITLE);
+              })), this.fragmentTracker.removeFragmentsInRange(r4, n2, H.SUBTITLE);
             }
           }, r3.onError = function(e3, t3) {
             var r4 = t3.frag;
             (null == r4 ? void 0 : r4.type) === H.SUBTITLE && (t3.details === B.FRAG_GAP && this.fragmentTracker.addAsGap(r4), this.fragCurrent && this.fragCurrent.abortRequests(), this.state !== Un.STOPPED && (this.state = Un.IDLE));
           }, r3.onSubtitleTracksUpdated = function(e3, t3) {
             var r4 = t3.subtitleTracks;
-            this.levels && Ss(this.levels, r4) ? this.levels = r4.map(function(e4) {
+            this.levels && Ss(this.levels, r4) ? this.levels = r4.map((function(e4) {
               return new rr(e4);
-            }) : (this.tracksBuffered = [], this.levels = r4.map(function(e4) {
+            })) : (this.tracksBuffered = [], this.levels = r4.map((function(e4) {
               return new rr(e4);
-            }), this.fragmentTracker.removeFragmentsInRange(0, Number.POSITIVE_INFINITY, H.SUBTITLE), this.fragPrevious = null, this.mediaBuffer = null);
+            })), this.fragmentTracker.removeFragmentsInRange(0, Number.POSITIVE_INFINITY, H.SUBTITLE), this.fragPrevious = null, this.mediaBuffer = null);
           }, r3.onSubtitleTrackSwitch = function(e3, t3) {
             var r4;
             if (this.currentTrackId = t3.id, this.abortCurrentFrag(), null != (r4 = this.levels) && r4.length && -1 !== this.currentTrackId) {
@@ -12508,11 +12508,11 @@ var require_hls_min = __commonJS({
             return !!(null != t3 && t3.key && t3.iv && xi(t3.method));
           }, r3.decryptPayload = function(e3, t3, r4) {
             var i3 = this, n2 = t3.decryptdata, a2 = performance.now();
-            this.decrypter.decrypt(new Uint8Array(e3), n2.key.buffer, n2.iv.buffer, Fi(n2.method)).then(function(e4) {
+            this.decrypter.decrypt(new Uint8Array(e3), n2.key.buffer, n2.iv.buffer, Fi(n2.method)).then((function(e4) {
               i3.fragContextChanged(t3) || i3.hls.trigger(G.FRAG_DECRYPTED, { frag: t3, part: r4, payload: e4, stats: { tstart: a2, tdecrypt: performance.now() } });
-            }).catch(function(e4) {
+            })).catch((function(e4) {
               i3.hls.trigger(G.ERROR, { type: U.MEDIA_ERROR, details: B.FRAG_DECRYPT_ERROR, fatal: false, error: e4, reason: e4.message, frag: t3, part: r4 }), r4 || (i3.warn(e4.name + ": " + e4.message), i3.state = Un.IDLE);
-            });
+            }));
           }, r3.doTick = function() {
             if (this.state === Un.IDLE && this.levels) {
               var e3;
@@ -12537,7 +12537,7 @@ var require_hls_min = __commonJS({
           }, a(t2, [{ key: "mediaBufferTimeRanges", get: function() {
             return new bu(this.tracksBuffered[this.currentTrackId] || []);
           } }]);
-        }(Bn), bu = function(e2) {
+        })(Bn), bu = function(e2) {
           this.buffered = void 0;
           var t2 = function(t3, r3, i3) {
             if ((r3 >>>= 0) > i3 - 1) throw new DOMException("Failed to execute '" + t3 + "' on 'TimeRanges': The index provided (" + r3 + ") is greater than the maximum bound (" + i3 + ")");
@@ -12550,7 +12550,7 @@ var require_hls_min = __commonJS({
           }, start: function(r3) {
             return t2("start", r3, e2.length);
           } };
-        }, ku = function() {
+        }, ku = (function() {
           if (null != Gi && Gi.VTTCue) return self.VTTCue;
           var e2 = ["", "lr", "rl"], t2 = ["start", "middle", "end", "left", "right"];
           function r3(e3, t3) {
@@ -12603,9 +12603,9 @@ var require_hls_min = __commonJS({
             } })), Object.defineProperty(o2, "vertical", n2({}, l2, { get: function() {
               return v2;
             }, set: function(t4) {
-              var i4 = function(t5) {
+              var i4 = (function(t5) {
                 return r3(e2, t5);
-              }(t4);
+              })(t4);
               if (false === i4) throw new SyntaxError("An invalid or illegal string was specified.");
               v2 = i4, this.hasBeenReset = true;
             } })), Object.defineProperty(o2, "snapToLines", n2({}, l2, { get: function() {
@@ -12650,7 +12650,7 @@ var require_hls_min = __commonJS({
           return a2.prototype.getCueAsHTML = function() {
             return self.WebVTT.convertCueToDOMTree(self, this.text);
           }, a2;
-        }(), Du = function() {
+        })(), Du = (function() {
           function e2() {
           }
           return e2.prototype.decode = function(e3, t2) {
@@ -12658,7 +12658,7 @@ var require_hls_min = __commonJS({
             if ("string" != typeof e3) throw new Error("Error - expected string data.");
             return decodeURIComponent(encodeURIComponent(e3));
           }, e2;
-        }();
+        })();
         function Pu(e2) {
           function t2(e3, t3, r4, i3) {
             return 3600 * (0 | e3) + 60 * (0 | t3) + (0 | r4) + parseFloat(i3 || 0);
@@ -12666,7 +12666,7 @@ var require_hls_min = __commonJS({
           var r3 = e2.match(/^(?:(\d+):)?(\d{2}):(\d{2})(\.\d+)?/);
           return r3 ? parseFloat(r3[2]) > 59 ? t2(r3[2], r3[3], 0, r3[4]) : t2(r3[1], r3[2], r3[3], r3[4]) : null;
         }
-        var _u = function() {
+        var _u = (function() {
           function e2() {
             this.values = /* @__PURE__ */ Object.create(null);
           }
@@ -12691,7 +12691,7 @@ var require_hls_min = __commonJS({
             }
             return false;
           }, e2;
-        }();
+        })();
         function Cu(e2, t2, r3, i3) {
           var n2 = i3 ? e2.split(i3) : [e2];
           for (var a2 in n2) if ("string" == typeof n2[a2]) {
@@ -12711,9 +12711,9 @@ var require_hls_min = __commonJS({
             e2 = e2.replace(/^\s+/, "");
           }
           if (a2(), t2.startTime = n2(), a2(), "-->" !== e2.slice(0, 3)) throw new Error("Malformed time stamp (time stamps must be separated by '-->'): " + i3);
-          e2 = e2.slice(3), a2(), t2.endTime = n2(), a2(), function(e3, t3) {
+          e2 = e2.slice(3), a2(), t2.endTime = n2(), a2(), (function(e3, t3) {
             var i4 = new _u();
-            Cu(e3, function(e4, t4) {
+            Cu(e3, (function(e4, t4) {
               var n4;
               switch (e4) {
                 case "region":
@@ -12737,17 +12737,17 @@ var require_hls_min = __commonJS({
                 case "align":
                   i4.alt(e4, t4, ["start", Ou, "end", "left", "right"]);
               }
-            }, /:/, /\s/), t3.region = i4.get("region", null), t3.vertical = i4.get("vertical", "");
+            }), /:/, /\s/), t3.region = i4.get("region", null), t3.vertical = i4.get("vertical", "");
             var n3 = i4.get("line", "auto");
             "auto" === n3 && -1 === wu.line && (n3 = -1), t3.line = n3, t3.lineAlign = i4.get("lineAlign", "start"), t3.snapToLines = i4.get("snapToLines", true), t3.size = i4.get("size", 100), t3.align = i4.get("align", Ou);
             var a3 = i4.get("position", "auto");
             "auto" === a3 && 50 === wu.position && (a3 = "start" === t3.align || "left" === t3.align ? 0 : "end" === t3.align || "right" === t3.align ? 100 : 50), t3.position = a3;
-          }(e2, t2);
+          })(e2, t2);
         }
         function xu(e2) {
           return e2.replace(/<br(?: \/)?>/gi, "\n");
         }
-        var Fu = function() {
+        var Fu = (function() {
           function e2() {
             this.state = "INITIAL", this.buffer = "", this.decoder = new Du(), this.regionList = [], this.cue = null, this.oncue = void 0, this.onparsingerror = void 0, this.onflush = void 0;
           }
@@ -12773,8 +12773,8 @@ var require_hls_min = __commonJS({
                 if (!/\r\n|\n/.test(t3.buffer)) return this;
                 switch (a2 ? a2 = false : i3 = r3(), t3.state) {
                   case "HEADER":
-                    /:/.test(i3) ? Cu(i3, function(e4, t4) {
-                    }, /:/) : i3 || (t3.state = "ID");
+                    /:/.test(i3) ? Cu(i3, (function(e4, t4) {
+                    }), /:/) : i3 || (t3.state = "ID");
                     continue;
                   case "NOTE":
                     i3 || (t3.state = "ID");
@@ -12828,7 +12828,7 @@ var require_hls_min = __commonJS({
             }
             return e3.onflush && e3.onflush(), this;
           }, e2;
-        }(), Nu = /\r\n|\n\r|\n|\r/g, Uu = "Missing initPTS for VTT ";
+        })(), Nu = /\r\n|\n\r|\n|\r/g, Uu = "Missing initPTS for VTT ";
         function Bu(e2, t2, r3) {
           return su(e2.toString()) + su(t2.toString()) + su(r3);
         }
@@ -12853,18 +12853,18 @@ var require_hls_min = __commonJS({
             u2 = e3;
           }, d2.onflush = function() {
             u2 ? s2(u2) : a2(f2);
-          }, h2.forEach(function(e3) {
+          }, h2.forEach((function(e3) {
             if (y2) {
               if (e3.startsWith("X-TIMESTAMP-MAP=")) {
-                y2 = false, p2 = true, e3.slice(16).split(",").forEach(function(e4) {
+                y2 = false, p2 = true, e3.slice(16).split(",").forEach((function(e4) {
                   e4.startsWith("LOCAL:") ? g2 = e4.slice(6) : e4.startsWith("MPEGTS:") && (v2 = parseInt(e4.slice(7)));
-                });
+                }));
                 try {
-                  m2 = function(e4) {
+                  m2 = (function(e4) {
                     var t3 = parseInt(e4.slice(-3)), r4 = parseInt(e4.slice(-6, -4)), i4 = parseInt(e4.slice(-9, -7)), n3 = e4.length > 9 ? parseInt(e4.substring(0, e4.indexOf(":"))) : 0;
                     if (!(x(t3) && x(r4) && x(i4) && x(n3))) throw Error("Malformed X-TIMESTAMP-MAP: Local:" + e4);
                     return t3 += 1e3 * r4, (t3 += 6e4 * i4) + 36e5 * n3;
-                  }(g2) / 1e3;
+                  })(g2) / 1e3;
                 } catch (e4) {
                   u2 = e4;
                 }
@@ -12873,32 +12873,32 @@ var require_hls_min = __commonJS({
               "" === e3 && (y2 = false);
             }
             d2.parse(e3 + "\n");
-          }), d2.flush();
+          })), d2.flush();
         }
         var Ku = "stpp.ttml.im1t", Vu = /^(\d{2,}):(\d{2}):(\d{2}):(\d{2})\.?(\d+)?$/, Hu = /^(\d*(?:\.\d*)?)(h|m|s|ms|f|t)$/, Yu = { left: "start", center: "center", right: "end", start: "start", end: "end" };
         function ju(e2, t2, r3, i3) {
           var n2 = Je(new Uint8Array(e2), ["mdat"]);
           if (0 !== n2.length) {
-            var a2, s2, o2, u2, d2 = n2.map(function(e3) {
+            var a2, s2, o2, u2, d2 = n2.map((function(e3) {
               return Re(e3);
-            }), h2 = (a2 = t2.baseTime, s2 = 1, void 0 === (o2 = t2.timescale) && (o2 = 1), void 0 === u2 && (u2 = false), ja(a2, s2, 1 / o2, u2));
+            })), h2 = (a2 = t2.baseTime, s2 = 1, void 0 === (o2 = t2.timescale) && (o2 = 1), void 0 === u2 && (u2 = false), ja(a2, s2, 1 / o2, u2));
             try {
-              d2.forEach(function(e3) {
-                return r3(function(e4, t3) {
+              d2.forEach((function(e3) {
+                return r3((function(e4, t3) {
                   var r4 = new DOMParser().parseFromString(e4, "text/xml"), i4 = r4.getElementsByTagName("tt")[0];
                   if (!i4) throw new Error("Invalid ttml");
-                  var n3 = { frameRate: 30, subFrameRate: 1, tickRate: 1 }, a3 = Object.keys(n3).reduce(function(e5, t4) {
+                  var n3 = { frameRate: 30, subFrameRate: 1, tickRate: 1 }, a3 = Object.keys(n3).reduce((function(e5, t4) {
                     return e5[t4] = i4.getAttribute("ttp:" + t4) || n3[t4], e5;
-                  }, {}), s3 = (i4.getAttribute("ttp:frameRateMultiplier") || "").trim().split(/\s+/).map(Number);
+                  }), {}), s3 = (i4.getAttribute("ttp:frameRateMultiplier") || "").trim().split(/\s+/).map(Number);
                   2 === s3.length && s3[0] > 0 && s3[1] > 0 && (a3.frameRate = Number(a3.frameRate) * s3[0] / s3[1]), !i4.getAttribute("ttp:tickRate") && i4.getAttribute("ttp:frameRate") && (a3.tickRate = Number(a3.frameRate) * Number(a3.subFrameRate));
                   var o3 = "preserve" !== i4.getAttribute("xml:space"), u3 = qu(Wu(i4, "styling", "style")), d3 = qu(Wu(i4, "layout", "region")), h3 = Wu(i4, "body", "[begin]");
-                  return [].map.call(h3, function(e5) {
-                    var r5 = function(e6, t4) {
+                  return [].map.call(h3, (function(e5) {
+                    var r5 = (function(e6, t4) {
                       var r6 = Xu(e6, t4);
-                      return t4 ? r6.split("\n").map(function(e7) {
+                      return t4 ? r6.split("\n").map((function(e7) {
                         return e7.replace(/ {2,}/g, " ").trim();
-                      }).join("\n") : r6;
-                    }(e5, o3);
+                      })).join("\n") : r6;
+                    })(e5, o3);
                     if (!r5 || !e5.hasAttribute("begin")) return null;
                     var i5 = $u(e5.getAttribute("begin"), a3), n4 = $u(e5.getAttribute("dur"), a3), s4 = $u(e5.getAttribute("end"), a3);
                     if (null === i5) throw Qu(e5);
@@ -12908,23 +12908,23 @@ var require_hls_min = __commonJS({
                     }
                     var h4 = new ku(i5 - t3, s4 - t3, r5);
                     h4.id = Bu(h4.startTime, h4.endTime, h4.text);
-                    var f2 = function(e6, t4, r6) {
+                    var f2 = (function(e6, t4, r6) {
                       var i6 = "http://www.w3.org/ns/ttml#styling", n5 = null, a4 = ["displayAlign", "textAlign", "color", "backgroundColor", "fontSize", "fontFamily"], s5 = null != e6 && e6.hasAttribute("style") ? e6.getAttribute("style") : null;
-                      return s5 && r6.hasOwnProperty(s5) && (n5 = r6[s5]), a4.reduce(function(r7, a5) {
+                      return s5 && r6.hasOwnProperty(s5) && (n5 = r6[s5]), a4.reduce((function(r7, a5) {
                         var s6 = zu(t4, i6, a5) || zu(e6, i6, a5) || zu(n5, i6, a5);
                         return s6 && (r7[a5] = s6), r7;
-                      }, {});
-                    }(d3[e5.getAttribute("region")], u3[e5.getAttribute("style")], u3), c2 = f2.textAlign;
+                      }), {});
+                    })(d3[e5.getAttribute("region")], u3[e5.getAttribute("style")], u3), c2 = f2.textAlign;
                     if (c2) {
                       var g2 = Yu[c2];
                       g2 && (h4.lineAlign = g2), h4.align = c2;
                     }
                     return l(h4, f2), h4;
-                  }).filter(function(e5) {
+                  })).filter((function(e5) {
                     return null !== e5;
-                  });
-                }(e3, h2));
-              });
+                  }));
+                })(e3, h2));
+              }));
             } catch (e3) {
               i3(e3);
             }
@@ -12935,16 +12935,16 @@ var require_hls_min = __commonJS({
           return i3 ? [].slice.call(i3.querySelectorAll(r3)) : [];
         }
         function qu(e2) {
-          return e2.reduce(function(e3, t2) {
+          return e2.reduce((function(e3, t2) {
             var r3 = t2.getAttribute("xml:id");
             return r3 && (e3[r3] = t2), e3;
-          }, {});
+          }), {});
         }
         function Xu(e2, t2) {
-          return [].slice.call(e2.childNodes).reduce(function(e3, r3, i3) {
+          return [].slice.call(e2.childNodes).reduce((function(e3, r3, i3) {
             var n2;
             return "br" === r3.nodeName && i3 ? e3 + "\n" : null != (n2 = r3.childNodes) && n2.length ? e3 + Xu(r3, t2) : e3 + (t2 ? r3.textContent.replace(/\s+/g, " ") : r3.textContent);
-          }, "");
+          }), "");
         }
         function zu(e2, t2, r3) {
           return e2 && e2.hasAttributeNS(t2, r3) ? e2.getAttributeNS(t2, r3) : null;
@@ -12954,12 +12954,12 @@ var require_hls_min = __commonJS({
         }
         function $u(e2, t2) {
           if (!e2) return null;
-          if (Vu.test(e2)) return function(e3, t3) {
+          if (Vu.test(e2)) return (function(e3, t3) {
             var r4 = Vu.exec(e3), i3 = (0 | r4[4]) + (0 | r4[5]) / t3.subFrameRate;
             return 3600 * (0 | r4[1]) + 60 * (0 | r4[2]) + (0 | r4[3]) + i3 / t3.frameRate;
-          }(e2, t2);
+          })(e2, t2);
           var r3 = Pu(e2);
-          return null === r3 && Hu.test(e2) && (r3 = function(e3, t3) {
+          return null === r3 && Hu.test(e2) && (r3 = (function(e3, t3) {
             var r4 = Hu.exec(e3), i3 = Number(r4[1]);
             switch (r4[2]) {
               case "h":
@@ -12974,9 +12974,9 @@ var require_hls_min = __commonJS({
                 return i3 / t3.tickRate;
             }
             return i3;
-          }(e2, t2)), r3;
+          })(e2, t2)), r3;
         }
-        var Ju = function(e2) {
+        var Ju = (function(e2) {
           function t2(t3) {
             var r4;
             return (r4 = e2.call(this, t3, "subtitle-track-controller") || this).media = null, r4.tracks = [], r4.groupIds = null, r4.tracksInGroup = [], r4.trackId = -1, r4.currentTrack = null, r4.selectDefaultTrack = true, r4.queuedDefaultTrack = -1, r4.useTextTrackPolling = false, r4.subtitlePollingInterval = -1, r4._subtitleDisplay = true, r4.asyncPollTrackChange = function() {
@@ -13013,9 +13013,9 @@ var require_hls_min = __commonJS({
           }, r3.createTracksInGroup = function() {
             var e3, t3 = this;
             if (this.media && this.hls.config.renderTextTracksNatively) {
-              this.tracksInGroup.forEach(function(e4) {
+              this.tracksInGroup.forEach((function(e4) {
                 e4.trackNode || (e4.trackNode = Bl(t3.media, Gl(e4), e4.name, e4.lang));
-              });
+              }));
               var r4 = null == (e3 = this.currentTrack) || null == (e3 = e3.trackNode) ? void 0 : e3.track;
               "disabled" === (null == r4 ? void 0 : r4.mode) && (r4.mode = this._subtitleDisplay ? "showing" : "hidden");
             }
@@ -13030,10 +13030,10 @@ var require_hls_min = __commonJS({
             var r4 = this.media;
             if (r4) {
               var i3 = !!t3.transferMedia;
-              self.clearInterval(this.subtitlePollingInterval), this.useTextTrackPolling || r4.textTracks.removeEventListener("change", this.asyncPollTrackChange), this.trackId > -1 && (this.queuedDefaultTrack = this.trackId, this.setSubtitleTrack(-1)), this.media = null, i3 || this.hls.config.renderTextTracksNatively && this.tracksInGroup.forEach(function(e4) {
+              self.clearInterval(this.subtitlePollingInterval), this.useTextTrackPolling || r4.textTracks.removeEventListener("change", this.asyncPollTrackChange), this.trackId > -1 && (this.queuedDefaultTrack = this.trackId, this.setSubtitleTrack(-1)), this.media = null, i3 || this.hls.config.renderTextTracksNatively && this.tracksInGroup.forEach((function(e4) {
                 var t4 = e4.trackNode;
                 t4 && (t4.track.mode = "hidden", t4.remove(), e4.trackNode = void 0);
-              });
+              }));
             }
           }, r3.onManifestLoading = function() {
             this.tracks = [], this.groupIds = null, this.tracksInGroup = [], this.trackId = -1, this.currentTrack = null, this.selectDefaultTrack = true;
@@ -13053,23 +13053,23 @@ var require_hls_min = __commonJS({
             var t3 = this, r4 = this.hls.levels[e3];
             if (r4) {
               var i3 = r4.subtitleGroups || null, n2 = this.groupIds, a2 = this.currentTrack;
-              if (!i3 || (null == n2 ? void 0 : n2.length) !== (null == i3 ? void 0 : i3.length) || null != i3 && i3.some(function(e4) {
+              if (!i3 || (null == n2 ? void 0 : n2.length) !== (null == i3 ? void 0 : i3.length) || null != i3 && i3.some((function(e4) {
                 return -1 === (null == n2 ? void 0 : n2.indexOf(e4));
-              })) {
+              }))) {
                 this.groupIds = i3;
                 var s2 = [];
-                if (this.tracks.forEach(function(e4) {
+                if (this.tracks.forEach((function(e4) {
                   (e4.textCodec === Ku ? t3.hls.config.enableIMSC1 : t3.hls.config.enableWebVTT) && (!i3 || i3.indexOf(e4.groupId) > -1 ? (e4.id = s2.length, s2.push(e4)) : e4.trackNode && (e4.trackNode.remove(), e4.trackNode = void 0));
-                }), s2.length === this.tracksInGroup.length) {
+                })), s2.length === this.tracksInGroup.length) {
                   for (var o2 = false, l2 = 0; l2 < s2.length; l2++) if (s2[l2] !== this.tracksInGroup[l2]) {
                     o2 = true;
                     break;
                   }
                   if (!o2) return;
                 }
-                s2.length && this.selectDefaultTrack && !s2.some(function(e4) {
+                s2.length && this.selectDefaultTrack && !s2.some((function(e4) {
                   return e4.default;
-                }) && (this.selectDefaultTrack = false), this.tracksInGroup = s2, this.trackId = -1, this.currentTrack = null;
+                })) && (this.selectDefaultTrack = false), this.tracksInGroup = s2, this.trackId = -1, this.currentTrack = null;
                 var u2 = this.hls.config.subtitlePreference;
                 if (!a2 && u2) {
                   this.selectDefaultTrack = false;
@@ -13132,12 +13132,12 @@ var require_hls_min = __commonJS({
             var e3 = this;
             if (this.media && this.hls.config.renderTextTracksNatively) {
               var t3 = this.currentTrack;
-              this.tracksInGroup.forEach(function(r4) {
+              this.tracksInGroup.forEach((function(r4) {
                 if (r4.trackNode) {
                   var i3 = r4 === t3 ? e3._subtitleDisplay ? "showing" : "hidden" : "disabled", n2 = r4.trackNode.track;
                   n2.mode !== i3 && (n2.mode = i3);
                 }
-              });
+              }));
             }
           }, r3.setSubtitleTrack = function(e3, t3) {
             void 0 === t3 && (t3 = false);
@@ -13169,9 +13169,9 @@ var require_hls_min = __commonJS({
           }, set: function(e3) {
             this.selectDefaultTrack = false, this.setSubtitleTrack(e3, true);
           } }]);
-        }(Ts), Zu = { 42: 225, 92: 233, 94: 237, 95: 243, 96: 250, 123: 231, 124: 247, 125: 209, 126: 241, 127: 9608, 128: 174, 129: 176, 130: 189, 131: 191, 132: 8482, 133: 162, 134: 163, 135: 9834, 136: 224, 137: 32, 138: 232, 139: 226, 140: 234, 141: 238, 142: 244, 143: 251, 144: 193, 145: 201, 146: 211, 147: 218, 148: 220, 149: 252, 150: 8216, 151: 161, 152: 42, 153: 8217, 154: 9473, 155: 169, 156: 8480, 157: 8226, 158: 8220, 159: 8221, 160: 192, 161: 194, 162: 199, 163: 200, 164: 202, 165: 203, 166: 235, 167: 206, 168: 207, 169: 239, 170: 212, 171: 217, 172: 249, 173: 219, 174: 171, 175: 187, 176: 195, 177: 227, 178: 205, 179: 204, 180: 236, 181: 210, 182: 242, 183: 213, 184: 245, 185: 123, 186: 125, 187: 92, 188: 94, 189: 95, 190: 124, 191: 8764, 192: 196, 193: 228, 194: 214, 195: 246, 196: 223, 197: 165, 198: 164, 199: 9475, 200: 197, 201: 229, 202: 216, 203: 248, 204: 9487, 205: 9491, 206: 9495, 207: 9499 }, ed = function(e2) {
+        })(Ts), Zu = { 42: 225, 92: 233, 94: 237, 95: 243, 96: 250, 123: 231, 124: 247, 125: 209, 126: 241, 127: 9608, 128: 174, 129: 176, 130: 189, 131: 191, 132: 8482, 133: 162, 134: 163, 135: 9834, 136: 224, 137: 32, 138: 232, 139: 226, 140: 234, 141: 238, 142: 244, 143: 251, 144: 193, 145: 201, 146: 211, 147: 218, 148: 220, 149: 252, 150: 8216, 151: 161, 152: 42, 153: 8217, 154: 9473, 155: 169, 156: 8480, 157: 8226, 158: 8220, 159: 8221, 160: 192, 161: 194, 162: 199, 163: 200, 164: 202, 165: 203, 166: 235, 167: 206, 168: 207, 169: 239, 170: 212, 171: 217, 172: 249, 173: 219, 174: 171, 175: 187, 176: 195, 177: 227, 178: 205, 179: 204, 180: 236, 181: 210, 182: 242, 183: 213, 184: 245, 185: 123, 186: 125, 187: 92, 188: 94, 189: 95, 190: 124, 191: 8764, 192: 196, 193: 228, 194: 214, 195: 246, 196: 223, 197: 165, 198: 164, 199: 9475, 200: 197, 201: 229, 202: 216, 203: 248, 204: 9487, 205: 9491, 206: 9495, 207: 9499 }, ed = function(e2) {
           return String.fromCharCode(Zu[e2] || e2);
-        }, td = 15, rd = 42, id = { 17: 1, 18: 3, 21: 5, 22: 7, 23: 9, 16: 11, 19: 12, 20: 14 }, nd = { 17: 2, 18: 4, 21: 6, 22: 8, 23: 10, 19: 13, 20: 15 }, ad = { 25: 1, 26: 3, 29: 5, 30: 7, 31: 9, 24: 11, 27: 12, 28: 14 }, sd = { 25: 2, 26: 4, 29: 6, 30: 8, 31: 10, 27: 13, 28: 15 }, od = ["white", "green", "blue", "cyan", "red", "yellow", "magenta", "black", "transparent"], ld = function() {
+        }, td = 15, rd = 42, id = { 17: 1, 18: 3, 21: 5, 22: 7, 23: 9, 16: 11, 19: 12, 20: 14 }, nd = { 17: 2, 18: 4, 21: 6, 22: 8, 23: 10, 19: 13, 20: 15 }, ad = { 25: 1, 26: 3, 29: 5, 30: 7, 31: 9, 24: 11, 27: 12, 28: 14 }, sd = { 25: 2, 26: 4, 29: 6, 30: 8, 31: 10, 27: 13, 28: 15 }, od = ["white", "green", "blue", "cyan", "red", "yellow", "magenta", "black", "transparent"], ld = (function() {
           function e2() {
             this.time = null, this.verboseLevel = 0;
           }
@@ -13181,10 +13181,10 @@ var require_hls_min = __commonJS({
               me.log(this.time + " [" + e3 + "] " + r3);
             }
           }, e2;
-        }(), ud = function(e2) {
+        })(), ud = function(e2) {
           for (var t2 = [], r3 = 0; r3 < e2.length; r3++) t2.push(e2[r3].toString(16));
           return t2;
-        }, dd = Object.freeze({ foreground: "white", underline: false, italics: false, background: "black", flash: false }), hd = function() {
+        }, dd = Object.freeze({ foreground: "white", underline: false, italics: false, background: "black", flash: false }), hd = (function() {
           function e2() {
             this.styles = dd;
           }
@@ -13222,7 +13222,7 @@ var require_hls_min = __commonJS({
             var t3 = this.styles;
             this.styles = { foreground: t3.foreground, underline: t3.underline, italics: t3.italics, background: t3.background, flash: e3 };
           } }]);
-        }(), fd = function() {
+        })(), fd = (function() {
           function e2() {
             this.uchar = " ", this.penState = new hd();
           }
@@ -13236,7 +13236,7 @@ var require_hls_min = __commonJS({
           }, t2.copy = function(e3) {
             this.uchar = e3.uchar, this.penState.styles = e3.penState.styles;
           }, e2;
-        }(), cd = function() {
+        })(), cd = (function() {
           function e2(e3) {
             this.chars = [], this.pos = 0, this.currPenState = new hd(), this.cueStartTime = null, this.logger = void 0;
             for (var t3 = 0; t3 < rd; t3++) this.chars.push(new fd());
@@ -13273,9 +13273,9 @@ var require_hls_min = __commonJS({
             var t3 = this;
             e3 >= 144 && this.backSpace();
             var r3 = ed(e3);
-            this.pos >= rd ? this.logger.log(0, function() {
+            this.pos >= rd ? this.logger.log(0, (function() {
               return "Cannot insert " + e3.toString(16) + " (" + r3 + ") at position " + t3.pos + ". Skipping it!";
-            }) : (this.chars[this.pos].setChar(r3, this.currPenState), this.moveCursor(1));
+            })) : (this.chars[this.pos].setChar(r3, this.currPenState), this.moveCursor(1));
           }, t2.clearFromPos = function(e3) {
             var t3;
             for (t3 = e3; t3 < rd; t3++) this.chars[t3].reset();
@@ -13292,7 +13292,7 @@ var require_hls_min = __commonJS({
           }, t2.setPenStyles = function(e3) {
             this.currPenState.setStyles(e3), this.chars[this.pos].setPenState(this.currPenState);
           }, e2;
-        }(), gd = function() {
+        })(), gd = (function() {
           function e2(e3) {
             this.rows = [], this.currRow = 14, this.nrRollUpRows = null, this.lastOutputScreen = null, this.logger = void 0;
             for (var t3 = 0; t3 < td; t3++) this.rows.push(new cd(e3));
@@ -13332,9 +13332,9 @@ var require_hls_min = __commonJS({
           }, t2.setCursor = function(e3) {
             this.logger.log(2, "setCursor: " + e3), this.rows[this.currRow].setCursor(e3);
           }, t2.setPAC = function(e3) {
-            this.logger.log(2, function() {
+            this.logger.log(2, (function() {
               return "pacData = " + ar(e3);
-            });
+            }));
             var t3 = e3.row - 1;
             if (this.nrRollUpRows && t3 < this.nrRollUpRows - 1 && (t3 = this.nrRollUpRows - 1), this.nrRollUpRows && this.currRow !== t3) {
               for (var r3 = 0; r3 < td; r3++) this.rows[r3].clear();
@@ -13353,17 +13353,17 @@ var require_hls_min = __commonJS({
             var h2 = { foreground: e3.color, underline: e3.underline, italics: e3.italics, background: "black", flash: false };
             this.setPen(h2);
           }, t2.setBkgData = function(e3) {
-            this.logger.log(2, function() {
+            this.logger.log(2, (function() {
               return "bkgData = " + ar(e3);
-            }), this.backSpace(), this.setPen(e3), this.insertChar(32);
+            })), this.backSpace(), this.setPen(e3), this.insertChar(32);
           }, t2.setRollUpRows = function(e3) {
             this.nrRollUpRows = e3;
           }, t2.rollUp = function() {
             var e3 = this;
             if (null !== this.nrRollUpRows) {
-              this.logger.log(1, function() {
+              this.logger.log(1, (function() {
                 return e3.getDisplayText();
-              });
+              }));
               var t3 = this.currRow + 1 - this.nrRollUpRows, r3 = this.rows.splice(t3, 1)[0];
               r3.clear(), this.rows.splice(this.currRow, 0, r3), this.logger.log(2, "Rolling up");
             } else this.logger.log(3, "roll_up but nrRollUpRows not set yet");
@@ -13377,7 +13377,7 @@ var require_hls_min = __commonJS({
           }, t2.getTextAndFormat = function() {
             return this.rows;
           }, e2;
-        }(), vd = function() {
+        })(), vd = (function() {
           function e2(e3, t3, r3) {
             this.chNr = void 0, this.outputFilter = void 0, this.mode = void 0, this.verbose = void 0, this.displayedMemory = void 0, this.nonDisplayedMemory = void 0, this.lastOutputScreen = void 0, this.currRollUpRow = void 0, this.writeScreen = void 0, this.cueStartTime = void 0, this.logger = void 0, this.chNr = e3, this.outputFilter = t3, this.mode = null, this.verbose = 0, this.displayedMemory = new gd(r3), this.nonDisplayedMemory = new gd(r3), this.lastOutputScreen = new gd(r3), this.currRollUpRow = this.displayedMemory.rows[14], this.writeScreen = this.displayedMemory, this.mode = null, this.cueStartTime = null, this.logger = r3;
           }
@@ -13393,17 +13393,17 @@ var require_hls_min = __commonJS({
           }, t2.setBkgData = function(e3) {
             this.writeScreen.setBkgData(e3);
           }, t2.setMode = function(e3) {
-            e3 !== this.mode && (this.mode = e3, this.logger.log(2, function() {
+            e3 !== this.mode && (this.mode = e3, this.logger.log(2, (function() {
               return "MODE=" + e3;
-            }), "MODE_POP-ON" === this.mode ? this.writeScreen = this.nonDisplayedMemory : (this.writeScreen = this.displayedMemory, this.writeScreen.reset()), "MODE_ROLL-UP" !== this.mode && (this.displayedMemory.nrRollUpRows = null, this.nonDisplayedMemory.nrRollUpRows = null), this.mode = e3);
+            })), "MODE_POP-ON" === this.mode ? this.writeScreen = this.nonDisplayedMemory : (this.writeScreen = this.displayedMemory, this.writeScreen.reset()), "MODE_ROLL-UP" !== this.mode && (this.displayedMemory.nrRollUpRows = null, this.nonDisplayedMemory.nrRollUpRows = null), this.mode = e3);
           }, t2.insertChars = function(e3) {
             for (var t3 = this, r3 = 0; r3 < e3.length; r3++) this.writeScreen.insertChar(e3[r3]);
             var i3 = this.writeScreen === this.displayedMemory ? "DISP" : "NON_DISP";
-            this.logger.log(2, function() {
+            this.logger.log(2, (function() {
               return i3 + ": " + t3.writeScreen.getDisplayText(true);
-            }), "MODE_PAINT-ON" !== this.mode && "MODE_ROLL-UP" !== this.mode || (this.logger.log(1, function() {
+            })), "MODE_PAINT-ON" !== this.mode && "MODE_ROLL-UP" !== this.mode || (this.logger.log(1, (function() {
               return "DISPLAYED: " + t3.displayedMemory.getDisplayText(true);
-            }), this.outputDataUpdate());
+            })), this.outputDataUpdate());
           }, t2.ccRCL = function() {
             this.logger.log(2, "RCL - Resume Caption Loading"), this.setMode("MODE_POP-ON");
           }, t2.ccBS = function() {
@@ -13432,9 +13432,9 @@ var require_hls_min = __commonJS({
             var e3 = this;
             if (this.logger.log(2, "EOC - End Of Caption"), "MODE_POP-ON" === this.mode) {
               var t3 = this.displayedMemory;
-              this.displayedMemory = this.nonDisplayedMemory, this.nonDisplayedMemory = t3, this.writeScreen = this.nonDisplayedMemory, this.logger.log(1, function() {
+              this.displayedMemory = this.nonDisplayedMemory, this.nonDisplayedMemory = t3, this.writeScreen = this.nonDisplayedMemory, this.logger.log(1, (function() {
                 return "DISP: " + e3.displayedMemory.getDisplayText();
-              });
+              }));
             }
             this.outputDataUpdate(true);
           }, t2.ccTO = function(e3) {
@@ -13454,7 +13454,7 @@ var require_hls_min = __commonJS({
           }, t2.cueSplitAtTime = function(e3) {
             this.outputFilter && (this.displayedMemory.isEmpty() || (this.outputFilter.newCue && this.outputFilter.newCue(this.cueStartTime, e3, this.displayedMemory), this.cueStartTime = e3));
           }, e2;
-        }(), md = function() {
+        })(), md = (function() {
           function e2(e3, t3, r3) {
             this.channels = [null, null, null], this.currentChannel = 0, this.cmdHistory = { a: null, b: null }, this.logger = void 0, this.field = void 0, this.outputFilters = void 0, this.logger = new ld(), this.field = e3, this.outputFilters = [null, t3, r3];
           }
@@ -13473,25 +13473,25 @@ var require_hls_min = __commonJS({
             for (var i3 = function(e4) {
               var i4 = 127 & t3[e4], n3 = 127 & t3[e4 + 1], a2 = false, s2 = null;
               if (0 === i4 && 0 === n3) return 0;
-              r3.logger.log(3, function() {
+              r3.logger.log(3, (function() {
                 return "[" + ud([t3[e4], t3[e4 + 1]]) + "] -> (" + ud([i4, n3]) + ")";
-              });
+              }));
               var o2 = r3.cmdHistory;
               if (i4 >= 16 && i4 <= 31) {
-                if (function(e5, t4, r4) {
+                if ((function(e5, t4, r4) {
                   return r4.a === e5 && r4.b === t4;
-                }(i4, n3, o2)) return pd(null, null, o2), r3.logger.log(3, function() {
+                })(i4, n3, o2)) return pd(null, null, o2), r3.logger.log(3, (function() {
                   return "Repeated command (" + ud([i4, n3]) + ") is dropped";
-                }), 0;
+                })), 0;
                 pd(i4, n3, r3.cmdHistory), (a2 = r3.parseCmd(i4, n3)) || (a2 = r3.parseMidrow(i4, n3)), a2 || (a2 = r3.parsePAC(i4, n3)), a2 || (a2 = r3.parseBackgroundAttributes(i4, n3));
               } else pd(null, null, o2);
               if (!a2 && (s2 = r3.parseChars(i4, n3))) {
                 var l2 = r3.currentChannel;
                 l2 && l2 > 0 ? r3.getChannel(l2).insertChars(s2) : r3.logger.log(2, "No channel found yet. TEXT-MODE?");
               }
-              a2 || s2 || r3.logger.log(2, function() {
+              a2 || s2 || r3.logger.log(2, (function() {
                 return "Couldn't parse cleaned data " + ud([i4, n3]) + " orig: " + ud([t3[e4], t3[e4 + 1]]);
-              });
+              }));
             }, n2 = 0; n2 < t3.length; n2 += 2) i3(n2);
           }, t2.parseCmd = function(e3, t3) {
             if (!((20 === e3 || 28 === e3 || 21 === e3 || 29 === e3) && t3 >= 32 && t3 <= 47 || (23 === e3 || 31 === e3) && t3 >= 33 && t3 <= 35)) return false;
@@ -13502,9 +13502,9 @@ var require_hls_min = __commonJS({
             if ((17 === e3 || 25 === e3) && t3 >= 32 && t3 <= 47) {
               if ((r3 = 17 === e3 ? 1 : 2) !== this.currentChannel) return this.logger.log(0, "Mismatch channel in midrow parsing"), false;
               var i3 = this.channels[r3];
-              return !!i3 && (i3.ccMIDROW(t3), this.logger.log(3, function() {
+              return !!i3 && (i3.ccMIDROW(t3), this.logger.log(3, (function() {
                 return "MIDROW (" + ud([e3, t3]) + ")";
-              }), true);
+              })), true);
             }
             return false;
           }, t2.parsePAC = function(e3, t3) {
@@ -13517,11 +13517,11 @@ var require_hls_min = __commonJS({
             return r3 = t3 > 95 ? t3 - 96 : t3 - 64, i3.underline = 1 == (1 & r3), r3 <= 13 ? i3.color = ["white", "green", "blue", "cyan", "red", "yellow", "magenta", "white"][Math.floor(r3 / 2)] : r3 <= 15 ? (i3.italics = true, i3.color = "white") : i3.indent = 4 * Math.floor((r3 - 16) / 2), i3;
           }, t2.parseChars = function(e3, t3) {
             var r3, i3, n2 = null, a2 = null;
-            return e3 >= 25 ? (r3 = 2, a2 = e3 - 8) : (r3 = 1, a2 = e3), a2 >= 17 && a2 <= 19 ? (i3 = 17 === a2 ? t3 + 80 : 18 === a2 ? t3 + 112 : t3 + 144, this.logger.log(2, function() {
+            return e3 >= 25 ? (r3 = 2, a2 = e3 - 8) : (r3 = 1, a2 = e3), a2 >= 17 && a2 <= 19 ? (i3 = 17 === a2 ? t3 + 80 : 18 === a2 ? t3 + 112 : t3 + 144, this.logger.log(2, (function() {
               return "Special char '" + ed(i3) + "' in channel " + r3;
-            }), n2 = [i3]) : e3 >= 32 && e3 <= 127 && (n2 = 0 === t3 ? [e3] : [e3, t3]), n2 && this.logger.log(3, function() {
+            })), n2 = [i3]) : e3 >= 32 && e3 <= 127 && (n2 = 0 === t3 ? [e3] : [e3, t3]), n2 && this.logger.log(3, (function() {
               return "Char codes =  " + ud(n2).join(",");
-            }), n2;
+            })), n2;
           }, t2.parseBackgroundAttributes = function(e3, t3) {
             var r3;
             if (!((16 === e3 || 24 === e3) && t3 >= 32 && t3 <= 47 || (23 === e3 || 31 === e3) && t3 >= 45 && t3 <= 47)) return false;
@@ -13541,11 +13541,11 @@ var require_hls_min = __commonJS({
               r3 && r3.cueSplitAtTime(e3);
             }
           }, e2;
-        }();
+        })();
         function pd(e2, t2, r3) {
           r3.a = e2, r3.b = t2;
         }
-        var yd = function() {
+        var yd = (function() {
           function e2(e3, t3) {
             this.timelineController = void 0, this.cueRanges = [], this.trackName = void 0, this.startTime = null, this.endTime = null, this.screen = null, this.timelineController = e3, this.trackName = t3;
           }
@@ -13557,7 +13557,7 @@ var require_hls_min = __commonJS({
           }, t2.reset = function() {
             this.cueRanges = [], this.startTime = null;
           }, e2;
-        }(), Ed = function() {
+        })(), Ed = (function() {
           function e2(e3) {
             this.hls = void 0, this.media = null, this.config = void 0, this.enabled = true, this.Cues = void 0, this.tracks = [], this.initPTS = [], this.unparsedFrags = [], this.captionsTracks = {}, this.cueCache = {}, this.nonNativeCaptionsTracks = {}, this.cea608Parser1 = void 0, this.cea608Parser2 = void 0, this.lastCc = -1, this.lastSn = -1, this.lastPartIndex = -1, this.prevCC = -1, this.vttCCs = { ccOffset: 0, presentationOffset: 0, 0: { start: 0, prevCC: -1, new: true } }, this.captionsProperties = void 0, this.hls = e3, this.config = e3.config, this.Cues = e3.config.cueHandler, this.cueCache = {}, this.captionsProperties = { textTrack1: { label: this.config.captionsTextTrack1Label, languageCode: this.config.captionsTextTrack1LanguageCode }, textTrack2: { label: this.config.captionsTextTrack2Label, languageCode: this.config.captionsTextTrack2LanguageCode }, textTrack3: { label: this.config.captionsTextTrack3Label, languageCode: this.config.captionsTextTrack3LanguageCode }, textTrack4: { label: this.config.captionsTextTrack4Label, languageCode: this.config.captionsTextTrack4LanguageCode } }, e3.on(G.MEDIA_ATTACHING, this.onMediaAttaching, this), e3.on(G.MEDIA_DETACHING, this.onMediaDetaching, this), e3.on(G.MANIFEST_LOADING, this.onManifestLoading, this), e3.on(G.MANIFEST_LOADED, this.onManifestLoaded, this), e3.on(G.SUBTITLE_TRACKS_UPDATED, this.onSubtitleTracksUpdated, this), e3.on(G.FRAG_LOADING, this.onFragLoading, this), e3.on(G.FRAG_LOADED, this.onFragLoaded, this), e3.on(G.FRAG_PARSING_USERDATA, this.onFragParsingUserdata, this), e3.on(G.FRAG_DECRYPTED, this.onFragDecrypted, this), e3.on(G.INIT_PTS_FOUND, this.onInitPtsFound, this), e3.on(G.SUBTITLE_TRACKS_CLEARED, this.onSubtitleTracksCleared, this), e3.on(G.BUFFER_APPENDED, this.onBufferAppended, this), e3.on(G.BUFFER_FLUSHING, this.onBufferFlushing, this);
           }
@@ -13588,9 +13588,9 @@ var require_hls_min = __commonJS({
             }
           }, t2.onInitPtsFound = function(e3, t3) {
             var r3 = this, i3 = t3.id, n2 = t3.timestampOffsets, a2 = this.unparsedFrags;
-            i3 === H.MAIN && (this.initPTS = n2), a2.length && (this.unparsedFrags = [], a2.forEach(function(e4) {
+            i3 === H.MAIN && (this.initPTS = n2), a2.length && (this.unparsedFrags = [], a2.forEach((function(e4) {
               r3.initPTS[e4.frag.cc] ? r3.onFragLoaded(G.FRAG_LOADED, e4) : r3.hls.trigger(G.SUBTITLE_FRAG_PROCESSED, { success: false, frag: e4.frag, part: null, error: new Error("Subtitle discontinuity domain does not match main") });
-            }));
+            })));
           }, t2.createCaptionsTrack = function(e3) {
             this.config.renderTextTracksNatively ? this.createNativeTrack(e3) : this.createNonNativeTrack(e3);
           }, t2.createNativeTrack = function(e3) {
@@ -13622,21 +13622,21 @@ var require_hls_min = __commonJS({
           }, t2.onSubtitleTracksUpdated = function(e3, t3) {
             var r3 = t3.subtitleTracks || [];
             if (r3.length && !this.config.renderTextTracksNatively && !Ss(this.tracks, r3)) {
-              var i3 = r3.map(function(e4) {
+              var i3 = r3.map((function(e4) {
                 return { label: e4.name, kind: e4.type.toLowerCase(), default: e4.default, subtitleTrack: e4 };
-              });
+              }));
               this.hls.trigger(G.NON_NATIVE_TEXT_TRACKS_FOUND, { tracks: i3 });
             }
             this.tracks = r3;
           }, t2.onManifestLoaded = function(e3, t3) {
             var r3 = this;
-            this.config.enableCEA708Captions && t3.captions && t3.captions.forEach(function(e4) {
+            this.config.enableCEA708Captions && t3.captions && t3.captions.forEach((function(e4) {
               var t4 = /(?:CC|SERVICE)([1-4])/.exec(e4.instreamId);
               if (t4) {
                 var i3 = "textTrack" + t4[1], n2 = r3.captionsProperties[i3];
                 n2 && (n2.label = e4.name, e4.lang && (n2.languageCode = e4.lang), n2.media = e4);
               }
-            });
+            }));
           }, t2.closedCaptionsForLevel = function(e3) {
             var t3 = this.hls.levels[e3.level];
             return null == t3 ? void 0 : t3.attrs["CLOSED-CAPTIONS"];
@@ -13661,38 +13661,38 @@ var require_hls_min = __commonJS({
             var t3 = this, r3 = e3.frag, i3 = e3.payload, n2 = "part" in e3 ? e3.part : null;
             if (this.initPTS[r3.cc]) {
               var a2 = this.hls;
-              ju(i3, this.initPTS[r3.cc], function(e4) {
+              ju(i3, this.initPTS[r3.cc], (function(e4) {
                 t3._appendCues(e4, r3.level), a2.trigger(G.SUBTITLE_FRAG_PROCESSED, { success: true, frag: r3, part: n2 });
-              }, function(e4) {
+              }), (function(e4) {
                 a2.logger.log("Cannot parse IMSC1 (sn: " + r3.sn + " @" + r3.start + "): " + e4), a2.trigger(G.SUBTITLE_FRAG_PROCESSED, { success: false, frag: r3, part: n2, error: e4 });
-              });
+              }));
             } else this.unparsedFrags.push(e3);
           }, t2._parseVTTs = function(e3) {
             var t3, r3 = this, i3 = e3.frag, n2 = e3.payload, a2 = "part" in e3 ? e3.part : null, s2 = this.initPTS, o2 = this.unparsedFrags, l2 = s2.length - 1;
             if (s2[i3.cc] || -1 !== l2) {
               var u2 = this.hls, d2 = null == (t3 = i3.initSegment) ? void 0 : t3.data;
-              Gu(d2 ? ht(d2, new Uint8Array(n2)).buffer : n2, this.initPTS[i3.cc], this.vttCCs, i3.cc, (a2 && !d2 ? a2 : i3).start, function(e4) {
+              Gu(d2 ? ht(d2, new Uint8Array(n2)).buffer : n2, this.initPTS[i3.cc], this.vttCCs, i3.cc, (a2 && !d2 ? a2 : i3).start, (function(e4) {
                 r3._appendCues(e4, i3.level), u2.trigger(G.SUBTITLE_FRAG_PROCESSED, { success: true, frag: i3, part: a2 });
-              }, function(t4) {
+              }), (function(t4) {
                 var n3 = t4.message.startsWith("Missing initPTS");
                 u2.logger.log((n3 ? "Deferred parsing of" : "Cannot parse") + " VTT cue (sn: " + i3.sn + " @" + i3.start + "): " + t4), n3 ? o2.push(e3) : (r3.config.enableIMSC1 && r3._fallbackToIMSC1(e3), u2.trigger(G.SUBTITLE_FRAG_PROCESSED, { success: false, frag: i3, part: a2, error: t4 }));
-              });
+              }));
             } else o2.push(e3);
           }, t2._fallbackToIMSC1 = function(e3) {
             var t3 = this, r3 = e3.frag, i3 = e3.payload, n2 = this.tracks[r3.level];
-            n2.textCodec || ju(i3, this.initPTS[r3.cc], function() {
+            n2.textCodec || ju(i3, this.initPTS[r3.cc], (function() {
               n2.textCodec = Ku, t3._parseIMSC1(e3);
-            }, function() {
+            }), (function() {
               n2.textCodec = "wvtt";
-            });
+            }));
           }, t2._appendCues = function(e3, t3) {
             var r3 = this.hls;
             if (this.config.renderTextTracksNatively) {
               var i3, n2 = null == (i3 = this.tracks[t3].trackNode) ? void 0 : i3.track;
               if (!n2 || "disabled" === n2.mode) return;
-              e3.forEach(function(e4) {
+              e3.forEach((function(e4) {
                 return Kl(n2, e4);
-              });
+              }));
             } else {
               var a2 = this.tracks[t3];
               if (!a2) return;
@@ -13720,11 +13720,11 @@ var require_hls_min = __commonJS({
               var r3, i3 = t3.type, n2 = t3.timeRanges;
               if ("video" === i3 && null != (r3 = n2[i3]) && r3.length) {
                 var a2 = this.captionsTracks, s2 = this.cueCache;
-                Object.keys(s2).forEach(function(e4) {
+                Object.keys(s2).forEach((function(e4) {
                   var t4, r4 = null == (t4 = a2[e4]) ? void 0 : t4.track;
                   if (r4) for (var i4 = s2[e4], n3 = 0; n3 < i4.length; n3++) Kl(r4, i4[n3]);
                   delete s2[e4];
-                });
+                }));
               }
             }
           }, t2.onBufferFlushing = function(e3, t3) {
@@ -13732,19 +13732,19 @@ var require_hls_min = __commonJS({
             if (s2 && !(s2.currentTime < i3)) {
               if (!a2 || "video" === a2) {
                 var o2 = this.captionsTracks, l2 = this.cueCache;
-                Object.keys(o2).forEach(function(e4) {
+                Object.keys(o2).forEach((function(e4) {
                   return Vl(o2[e4].track, r3, i3);
-                }), Object.keys(l2).forEach(function(e4) {
+                })), Object.keys(l2).forEach((function(e4) {
                   for (var t4 = l2[e4], n3 = t4.length; n3--; ) {
                     var a3 = t4[n3];
                     a3.startTime >= r3 && a3.endTime <= i3 && t4.splice(n3, 1);
                   }
-                });
+                }));
               }
-              this.config.renderTextTracksNatively && 0 === r3 && void 0 !== n2 && this.tracks.forEach(function(e4) {
+              this.config.renderTextTracksNatively && 0 === r3 && void 0 !== n2 && this.tracks.forEach((function(e4) {
                 var t4, i4 = null == (t4 = e4.trackNode) ? void 0 : t4.track;
                 i4 && Vl(i4, r3, n2);
-              });
+              }));
             }
           }, t2.extractCea608Data = function(e3) {
             for (var t3 = [[], []], r3 = 31 & e3[0], i3 = 2, n2 = 0; n2 < r3; n2++) {
@@ -13756,19 +13756,19 @@ var require_hls_min = __commonJS({
             }
             return t3;
           }, e2;
-        }(), Td = /\s/, Sd = { newCue: function(e2, t2, r3, i3) {
+        })(), Td = /\s/, Sd = { newCue: function(e2, t2, r3, i3) {
           for (var n2, a2, s2, o2, l2, u2 = [], d2 = self.VTTCue || self.TextTrackCue, h2 = 0; h2 < i3.rows.length; h2++) if (s2 = true, o2 = 0, l2 = "", !(n2 = i3.rows[h2]).isEmpty()) {
             for (var f2, c2 = 0; c2 < n2.chars.length; c2++) Td.test(n2.chars[c2].uchar) && s2 ? o2++ : (l2 += n2.chars[c2].uchar, s2 = false);
             n2.cueStartTime = t2, t2 === r3 && (r3 += 1e-4), o2 >= 16 ? o2-- : o2++;
             var g2 = xu(l2.trim()), v2 = Bu(t2, r3, g2);
             null != e2 && null != (f2 = e2.cues) && f2.getCueById(v2) || ((a2 = new d2(t2, r3, g2)).id = v2, a2.line = h2 + 1, a2.align = "left", a2.position = 10 + Math.min(80, 10 * Math.floor(8 * o2 / 32)), u2.push(a2));
           }
-          return e2 && u2.length && (u2.sort(function(e3, t3) {
+          return e2 && u2.length && (u2.sort((function(e3, t3) {
             return "auto" === e3.line || "auto" === t3.line ? 0 : e3.line > 8 && t3.line > 8 ? t3.line - e3.line : e3.line - t3.line;
-          }), u2.forEach(function(t3) {
+          })), u2.forEach((function(t3) {
             return Kl(e2, t3);
-          })), u2;
-        } }, Ad = function() {
+          }))), u2;
+        } }, Ad = (function() {
           function e2() {
             this.requestTimeout = void 0, this.retryTimeout = void 0, this.retryDelay = 0, this.config = null, this.callbacks = null, this.context = null, this.stats = new K();
           }
@@ -13795,11 +13795,11 @@ var require_hls_min = __commonJS({
             }
           }, t2.retry = function(e3) {
             var t3 = this, r3 = this.context, i3 = this.stats;
-            this.retryDelay = re(e3, i3.retry), i3.retry++, me.warn((status ? "HTTP Status " + status : "Timeout") + " while loading " + (null == r3 ? void 0 : r3.url) + ", retrying " + i3.retry + "/" + e3.maxNumRetry + " in " + this.retryDelay + "ms"), this.abortInternal(), this.resetInternalLoader(), self.clearTimeout(this.retryTimeout), this.retryTimeout = self.setTimeout(function() {
+            this.retryDelay = re(e3, i3.retry), i3.retry++, me.warn((status ? "HTTP Status " + status : "Timeout") + " while loading " + (null == r3 ? void 0 : r3.url) + ", retrying " + i3.retry + "/" + e3.maxNumRetry + " in " + this.retryDelay + "ms"), this.abortInternal(), this.resetInternalLoader(), self.clearTimeout(this.retryTimeout), this.retryTimeout = self.setTimeout((function() {
               return t3.loadInternal();
-            }, this.retryDelay);
+            }), this.retryDelay);
           }, e2;
-        }(), Id = /(\d+)-(\d+)\/(\d+)/, Ld = function(e2) {
+        })(), Id = /(\d+)-(\d+)\/(\d+)/, Ld = (function(e2) {
           function t2(t3) {
             var r4;
             return (r4 = e2.call(this) || this).fetchSetup = void 0, r4.request = null, r4.response = null, r4.controller = null, r4.fetchSetup = t3.fetchSetup || Rd, r4;
@@ -13818,37 +13818,37 @@ var require_hls_min = __commonJS({
             var e3 = this, t3 = this.config, r4 = this.context, i3 = this.stats;
             if (t3 && r4) {
               i3.loading.first = 0, i3.loaded = 0, i3.aborted = false, this.controller = new self.AbortController();
-              var n2 = function(e4, t4) {
+              var n2 = (function(e4, t4) {
                 var r5 = { method: "GET", mode: "cors", credentials: "same-origin", signal: t4, headers: new self.Headers(l({}, e4.headers)) };
                 return e4.rangeEnd && r5.headers.set("Range", "bytes=" + e4.rangeStart + "-" + String(e4.rangeEnd - 1)), r5;
-              }(r4, this.controller.signal), a2 = "arraybuffer" === r4.responseType, s2 = a2 ? "byteLength" : "length", o2 = t3.loadPolicy, u2 = o2.maxTimeToFirstByteMs, d2 = o2.maxLoadTimeMs;
-              this.request = this.fetchSetup(r4, n2), self.clearTimeout(this.requestTimeout), t3.timeout = u2 && x(u2) ? u2 : d2, this.requestTimeout = self.setTimeout(function() {
+              })(r4, this.controller.signal), a2 = "arraybuffer" === r4.responseType, s2 = a2 ? "byteLength" : "length", o2 = t3.loadPolicy, u2 = o2.maxTimeToFirstByteMs, d2 = o2.maxLoadTimeMs;
+              this.request = this.fetchSetup(r4, n2), self.clearTimeout(this.requestTimeout), t3.timeout = u2 && x(u2) ? u2 : d2, this.requestTimeout = self.setTimeout((function() {
                 e3.loadtimeout();
-              }, t3.timeout), (os(this.request) ? this.request.then(self.fetch) : self.fetch(this.request)).then(function(n3) {
+              }), t3.timeout), (os(this.request) ? this.request.then(self.fetch) : self.fetch(this.request)).then((function(n3) {
                 var s3;
                 e3.response = n3;
                 var o3 = Math.max(self.performance.now(), i3.loading.start);
-                if (self.clearTimeout(e3.requestTimeout), t3.timeout = d2, e3.requestTimeout = self.setTimeout(function() {
+                if (self.clearTimeout(e3.requestTimeout), t3.timeout = d2, e3.requestTimeout = self.setTimeout((function() {
                   e3.loadtimeout();
-                }, d2 - (o3 - i3.loading.start)), !n3.ok) {
+                }), d2 - (o3 - i3.loading.start)), !n3.ok) {
                   var l2 = n3.status, u3 = n3.statusText;
                   throw new bd(u3 || "fetch, bad network response", l2, n3);
                 }
-                i3.loading.first = o3, i3.total = function(e4) {
+                i3.loading.first = o3, i3.total = (function(e4) {
                   var t4 = e4.get("Content-Range");
                   if (t4) {
-                    var r5 = function(e5) {
+                    var r5 = (function(e5) {
                       var t5 = Id.exec(e5);
                       if (t5) return parseInt(t5[2]) - parseInt(t5[1]) + 1;
-                    }(t4);
+                    })(t4);
                     if (x(r5)) return r5;
                   }
                   var i4 = e4.get("Content-Length");
                   if (i4) return parseInt(i4);
-                }(n3.headers) || i3.total;
+                })(n3.headers) || i3.total;
                 var h2 = null == (s3 = e3.callbacks) ? void 0 : s3.onProgress;
                 return h2 && x(t3.highWaterMark) ? e3.loadProgressively(n3, i3, r4, t3.highWaterMark, h2) : a2 ? n3.arrayBuffer() : "json" === r4.responseType ? n3.json() : n3.text();
-              }).then(function(n3) {
+              })).then((function(n3) {
                 var a3, o3, l2 = e3.response;
                 if (!l2) throw new Error("loader destroyed");
                 self.clearTimeout(e3.requestTimeout), i3.loading.end = Math.max(self.performance.now(), i3.loading.first);
@@ -13856,12 +13856,12 @@ var require_hls_min = __commonJS({
                 u3 && (i3.loaded = i3.total = u3);
                 var d3 = { url: l2.url, data: n3, code: l2.status }, h2 = null == (a3 = e3.callbacks) ? void 0 : a3.onProgress;
                 h2 && !x(t3.highWaterMark) && h2(i3, r4, n3, l2), null == (o3 = e3.callbacks) || o3.onSuccess(d3, i3, r4, l2);
-              }).catch(function(n3) {
+              })).catch((function(n3) {
                 if (self.clearTimeout(e3.requestTimeout), !i3.aborted) {
                   var a3, s3 = n3 && n3.code || 0, o3 = n3 ? n3.message : null, l2 = t3.loadPolicy.errorRetry;
                   ne(l2, i3.retry, false, { url: r4.url, data: void 0, code: s3 }) ? e3.retry(l2) : (me.error(s3 + " while loading " + r4.url), null == (a3 = e3.callbacks) || a3.onError({ code: s3, text: o3 }, r4, n3 ? n3.details : null, i3));
                 }
-              });
+              }));
             }
           }, r3.getCacheAge = function() {
             var e3 = null;
@@ -13875,27 +13875,27 @@ var require_hls_min = __commonJS({
           }, r3.loadProgressively = function(e3, t3, r4, i3, n2) {
             void 0 === i3 && (i3 = 0);
             var a2 = new Vn(), s2 = e3.body.getReader(), o2 = function() {
-              return s2.read().then(function(s3) {
+              return s2.read().then((function(s3) {
                 if (s3.done) return a2.dataLength && n2(t3, r4, a2.flush().buffer, e3), Promise.resolve(new ArrayBuffer(0));
                 var l2 = s3.value, u2 = l2.length;
                 return t3.loaded += u2, u2 < i3 || a2.dataLength ? (a2.push(l2), a2.dataLength >= i3 && n2(t3, r4, a2.flush().buffer, e3)) : n2(t3, r4, l2.buffer, e3), o2();
-              }).catch(function() {
+              })).catch((function() {
                 return Promise.reject();
-              });
+              }));
             };
             return o2();
           }, t2;
-        }(Ad);
+        })(Ad);
         function Rd(e2, t2) {
           return new self.Request(e2.url, t2);
         }
-        var bd = function(e2) {
+        var bd = (function(e2) {
           function t2(t3, r3, i3) {
             var n2;
             return (n2 = e2.call(this, t3) || this).code = void 0, n2.details = void 0, n2.code = r3, n2.details = i3, n2;
           }
           return d(t2, e2), t2;
-        }(E(Error)), kd = /^age:\s*[\d.]+\s*$/im, Dd = function(e2) {
+        })(E(Error)), kd = /^age:\s*[\d.]+\s*$/im, Dd = (function(e2) {
           function t2(t3) {
             var r4;
             return (r4 = e2.call(this) || this).xhrSetup = void 0, r4.loader = null, r4.xhrSetup = t3.xhrSetup || null, r4;
@@ -13917,16 +13917,16 @@ var require_hls_min = __commonJS({
               var i3 = this.loader = new self.XMLHttpRequest(), n2 = this.stats;
               n2.loading.first = 0, n2.loaded = 0, n2.aborted = false;
               var a2 = this.xhrSetup;
-              a2 ? Promise.resolve().then(function() {
+              a2 ? Promise.resolve().then((function() {
                 if (e3.loader === i3 && !e3.stats.aborted) return a2.call(e3, i3, r4.url, r4);
-              }).catch(function(t4) {
+              })).catch((function(t4) {
                 if (e3.loader === i3 && !e3.stats.aborted) return i3.open("GET", r4.url, true), a2.call(e3, i3, r4.url, r4);
-              }).then(function() {
+              })).then((function() {
                 e3.loader !== i3 || e3.stats.aborted || e3.openAndSendXhr(i3, r4, t3);
-              }).catch(function(t4) {
+              })).catch((function(t4) {
                 var a3;
                 null == (a3 = e3.callbacks) || a3.onError({ code: i3.status, text: t4.message }, r4, i3, n2);
-              }) : this.openAndSendXhr(i3, r4, t3);
+              })) : this.openAndSendXhr(i3, r4, t3);
             }
           }, r3.openAndSendXhr = function(e3, t3, r4) {
             e3.readyState || e3.open("GET", t3.url, true);
@@ -13970,7 +13970,7 @@ var require_hls_min = __commonJS({
           }, r3.getResponseHeader = function(e3) {
             return this.loader && new RegExp("^" + e3 + ":\\s*[\\d.]+\\s*$", "im").test(this.loader.getAllResponseHeaders()) ? this.loader.getResponseHeader(e3) : null;
           }, t2;
-        }(Ad), Pd = c(c({ autoStartLoad: true, startPosition: -1, defaultAudioCodec: void 0, debug: false, capLevelOnFPSDrop: false, capLevelToPlayerSize: false, ignoreDevicePixelRatio: false, maxDevicePixelRatio: Number.POSITIVE_INFINITY, preferManagedMediaSource: false, initialLiveManifestSize: 1, maxBufferLength: 30, backBufferLength: 1 / 0, frontBufferFlushThreshold: 1 / 0, loopBackBufferFlush: void 0, startOnSegmentBoundary: false, nextAudioTrackBufferFlushForwardOffset: 0.25, maxBufferSize: 6e7, maxFragLookUpTolerance: 0.25, maxBufferHole: 0.1, detectStallWithCurrentTimeMs: 1250, highBufferWatchdogPeriod: 2, nudgeOffset: 0.1, nudgeMaxRetry: 3, nudgeOnVideoHole: true, skipBufferHolePadding: 0.1, liveSyncMode: "edge", liveSyncDurationCount: 3, liveSyncOnStallIncrease: 1, liveMaxLatencyDurationCount: 1 / 0, liveMaxUnchangedPlaylistRefresh: 1 / 0, liveSyncDuration: void 0, liveMaxLatencyDuration: void 0, maxLiveSyncPlaybackRate: 1, liveDurationInfinity: false, liveBackBufferLength: null, maxMaxBufferLength: 600, enableWorker: true, workerPath: null, enableSoftwareAES: true, startLevel: void 0, startFragPrefetch: false, fpsDroppedMonitoringPeriod: 5e3, fpsDroppedMonitoringThreshold: 0.2, appendErrorMaxRetry: 3, appendTimeout: 1 / 0, ignorePlaylistParsingErrors: false, loader: Dd, fLoader: void 0, pLoader: void 0, xhrSetup: void 0, licenseXhrSetup: void 0, licenseResponseCallback: void 0, stretchShortVideoTrack: false, maxAudioFramesDrift: 1, forceKeyFrameOnDiscontinuity: true, handleMpegTsVideoIntegrityErrors: "process", abrEwmaFastLive: 3, abrEwmaSlowLive: 9, abrEwmaFastVoD: 3, abrEwmaSlowVoD: 9, abrEwmaDefaultEstimate: 5e5, abrEwmaDefaultEstimateMax: 5e6, abrBandWidthFactor: 0.95, abrBandWidthUpFactor: 0.7, abrMaxWithRealBitrate: false, abrSwitchInterval: 0, maxStarvationDelay: 4, maxLoadingDelay: 4, minAutoBitrate: 0, emeEnabled: false, widevineLicenseUrl: void 0, drmSystems: {}, drmSystemOptions: {}, requestMediaKeySystemAccessFunc: $i, requireKeySystemAccessOnStart: false, reuseKeySessions: false, testBandwidth: true, progressive: false, lowLatencyMode: true, cmcd: void 0, enableDateRangeMetadataCues: true, enableEmsgMetadataCues: true, enableEmsgKLVMetadata: false, enableID3MetadataCues: true, emsgKLVSchemaUri: void 0, enableInterstitialPlayback: true, interstitialAppendInPlace: true, interstitialLiveLookAhead: 10, iframeCacheLimit: 2097152, useMediaCapabilities: true, preserveManualLevelOnError: false, errorPenaltyExpireMs: 0, certLoadPolicy: { default: { maxTimeToFirstByteMs: 8e3, maxLoadTimeMs: 2e4, timeoutRetry: null, errorRetry: null } }, keyLoadPolicy: { default: { maxTimeToFirstByteMs: 8e3, maxLoadTimeMs: 2e4, timeoutRetry: { maxNumRetry: 1, retryDelayMs: 1e3, maxRetryDelayMs: 2e4, backoff: "linear" }, errorRetry: { maxNumRetry: 8, retryDelayMs: 1e3, maxRetryDelayMs: 2e4, backoff: "linear" } } }, manifestLoadPolicy: { default: { maxTimeToFirstByteMs: 1 / 0, maxLoadTimeMs: 2e4, timeoutRetry: { maxNumRetry: 2, retryDelayMs: 0, maxRetryDelayMs: 0 }, errorRetry: { maxNumRetry: 1, retryDelayMs: 1e3, maxRetryDelayMs: 8e3 } } }, playlistLoadPolicy: { default: { maxTimeToFirstByteMs: 1e4, maxLoadTimeMs: 2e4, timeoutRetry: { maxNumRetry: 2, retryDelayMs: 0, maxRetryDelayMs: 0 }, errorRetry: { maxNumRetry: 2, retryDelayMs: 1e3, maxRetryDelayMs: 8e3 } } }, fragLoadPolicy: { default: { maxTimeToFirstByteMs: 1e4, maxLoadTimeMs: 12e4, timeoutRetry: { maxNumRetry: 4, retryDelayMs: 0, maxRetryDelayMs: 0 }, errorRetry: { maxNumRetry: 6, retryDelayMs: 1e3, maxRetryDelayMs: 8e3 } } }, steeringManifestLoadPolicy: { default: { maxTimeToFirstByteMs: 1e4, maxLoadTimeMs: 2e4, timeoutRetry: { maxNumRetry: 2, retryDelayMs: 0, maxRetryDelayMs: 0 }, errorRetry: { maxNumRetry: 1, retryDelayMs: 1e3, maxRetryDelayMs: 8e3 } } }, interstitialAssetListLoadPolicy: { default: { maxTimeToFirstByteMs: 1e4, maxLoadTimeMs: 3e4, timeoutRetry: { maxNumRetry: 0, retryDelayMs: 0, maxRetryDelayMs: 0 }, errorRetry: { maxNumRetry: 0, retryDelayMs: 1e3, maxRetryDelayMs: 8e3 } } }, manifestLoadingTimeOut: 1e4, manifestLoadingMaxRetry: 1, manifestLoadingRetryDelay: 1e3, manifestLoadingMaxRetryTimeout: 64e3, levelLoadingTimeOut: 1e4, levelLoadingMaxRetry: 4, levelLoadingRetryDelay: 1e3, levelLoadingMaxRetryTimeout: 64e3, fragLoadingTimeOut: 2e4, fragLoadingMaxRetry: 6, fragLoadingRetryDelay: 1e3, fragLoadingMaxRetryTimeout: 64e3, streamController: eu, abrController: mr, bufferController: Xr, capLevelController: Ls, errorController: Mr, fpsController: Ol, id3TrackController: Wl, gapController: Ml, latencyController: Lu }, { cueHandler: Sd, enableWebVTT: true, enableIMSC1: true, enableCEA708Captions: true, captionsTextTrack1Label: "English", captionsTextTrack1LanguageCode: "en", captionsTextTrack2Label: "Spanish", captionsTextTrack2LanguageCode: "es", captionsTextTrack3Label: "Unknown CC", captionsTextTrack3LanguageCode: "", captionsTextTrack4Label: "Unknown CC", captionsTextTrack4LanguageCode: "", renderTextTracksNatively: true }), {}, { subtitleStreamController: Ru, subtitleTrackController: Ju, timelineController: Ed, audioStreamController: Es, audioTrackController: Is, emeController: _l, cmcdController: Ll, contentSteeringController: Rl, iframeController: au, interstitialsController: Iu });
+        })(Ad), Pd = c(c({ autoStartLoad: true, startPosition: -1, defaultAudioCodec: void 0, debug: false, capLevelOnFPSDrop: false, capLevelToPlayerSize: false, ignoreDevicePixelRatio: false, maxDevicePixelRatio: Number.POSITIVE_INFINITY, preferManagedMediaSource: false, initialLiveManifestSize: 1, maxBufferLength: 30, backBufferLength: 1 / 0, frontBufferFlushThreshold: 1 / 0, loopBackBufferFlush: void 0, startOnSegmentBoundary: false, nextAudioTrackBufferFlushForwardOffset: 0.25, maxBufferSize: 6e7, maxFragLookUpTolerance: 0.25, maxBufferHole: 0.1, detectStallWithCurrentTimeMs: 1250, highBufferWatchdogPeriod: 2, nudgeOffset: 0.1, nudgeMaxRetry: 3, nudgeOnVideoHole: true, skipBufferHolePadding: 0.1, liveSyncMode: "edge", liveSyncDurationCount: 3, liveSyncOnStallIncrease: 1, liveMaxLatencyDurationCount: 1 / 0, liveMaxUnchangedPlaylistRefresh: 1 / 0, liveSyncDuration: void 0, liveMaxLatencyDuration: void 0, maxLiveSyncPlaybackRate: 1, liveDurationInfinity: false, liveBackBufferLength: null, maxMaxBufferLength: 600, enableWorker: true, workerPath: null, enableSoftwareAES: true, startLevel: void 0, startFragPrefetch: false, fpsDroppedMonitoringPeriod: 5e3, fpsDroppedMonitoringThreshold: 0.2, appendErrorMaxRetry: 3, appendTimeout: 1 / 0, ignorePlaylistParsingErrors: false, loader: Dd, fLoader: void 0, pLoader: void 0, xhrSetup: void 0, licenseXhrSetup: void 0, licenseResponseCallback: void 0, stretchShortVideoTrack: false, maxAudioFramesDrift: 1, forceKeyFrameOnDiscontinuity: true, handleMpegTsVideoIntegrityErrors: "process", abrEwmaFastLive: 3, abrEwmaSlowLive: 9, abrEwmaFastVoD: 3, abrEwmaSlowVoD: 9, abrEwmaDefaultEstimate: 5e5, abrEwmaDefaultEstimateMax: 5e6, abrBandWidthFactor: 0.95, abrBandWidthUpFactor: 0.7, abrMaxWithRealBitrate: false, abrSwitchInterval: 0, maxStarvationDelay: 4, maxLoadingDelay: 4, minAutoBitrate: 0, emeEnabled: false, widevineLicenseUrl: void 0, drmSystems: {}, drmSystemOptions: {}, requestMediaKeySystemAccessFunc: $i, requireKeySystemAccessOnStart: false, reuseKeySessions: false, testBandwidth: true, progressive: false, lowLatencyMode: true, cmcd: void 0, enableDateRangeMetadataCues: true, enableEmsgMetadataCues: true, enableEmsgKLVMetadata: false, enableID3MetadataCues: true, emsgKLVSchemaUri: void 0, enableInterstitialPlayback: true, interstitialAppendInPlace: true, interstitialLiveLookAhead: 10, iframeCacheLimit: 2097152, useMediaCapabilities: true, preserveManualLevelOnError: false, errorPenaltyExpireMs: 0, certLoadPolicy: { default: { maxTimeToFirstByteMs: 8e3, maxLoadTimeMs: 2e4, timeoutRetry: null, errorRetry: null } }, keyLoadPolicy: { default: { maxTimeToFirstByteMs: 8e3, maxLoadTimeMs: 2e4, timeoutRetry: { maxNumRetry: 1, retryDelayMs: 1e3, maxRetryDelayMs: 2e4, backoff: "linear" }, errorRetry: { maxNumRetry: 8, retryDelayMs: 1e3, maxRetryDelayMs: 2e4, backoff: "linear" } } }, manifestLoadPolicy: { default: { maxTimeToFirstByteMs: 1 / 0, maxLoadTimeMs: 2e4, timeoutRetry: { maxNumRetry: 2, retryDelayMs: 0, maxRetryDelayMs: 0 }, errorRetry: { maxNumRetry: 1, retryDelayMs: 1e3, maxRetryDelayMs: 8e3 } } }, playlistLoadPolicy: { default: { maxTimeToFirstByteMs: 1e4, maxLoadTimeMs: 2e4, timeoutRetry: { maxNumRetry: 2, retryDelayMs: 0, maxRetryDelayMs: 0 }, errorRetry: { maxNumRetry: 2, retryDelayMs: 1e3, maxRetryDelayMs: 8e3 } } }, fragLoadPolicy: { default: { maxTimeToFirstByteMs: 1e4, maxLoadTimeMs: 12e4, timeoutRetry: { maxNumRetry: 4, retryDelayMs: 0, maxRetryDelayMs: 0 }, errorRetry: { maxNumRetry: 6, retryDelayMs: 1e3, maxRetryDelayMs: 8e3 } } }, steeringManifestLoadPolicy: { default: { maxTimeToFirstByteMs: 1e4, maxLoadTimeMs: 2e4, timeoutRetry: { maxNumRetry: 2, retryDelayMs: 0, maxRetryDelayMs: 0 }, errorRetry: { maxNumRetry: 1, retryDelayMs: 1e3, maxRetryDelayMs: 8e3 } } }, interstitialAssetListLoadPolicy: { default: { maxTimeToFirstByteMs: 1e4, maxLoadTimeMs: 3e4, timeoutRetry: { maxNumRetry: 0, retryDelayMs: 0, maxRetryDelayMs: 0 }, errorRetry: { maxNumRetry: 0, retryDelayMs: 1e3, maxRetryDelayMs: 8e3 } } }, manifestLoadingTimeOut: 1e4, manifestLoadingMaxRetry: 1, manifestLoadingRetryDelay: 1e3, manifestLoadingMaxRetryTimeout: 64e3, levelLoadingTimeOut: 1e4, levelLoadingMaxRetry: 4, levelLoadingRetryDelay: 1e3, levelLoadingMaxRetryTimeout: 64e3, fragLoadingTimeOut: 2e4, fragLoadingMaxRetry: 6, fragLoadingRetryDelay: 1e3, fragLoadingMaxRetryTimeout: 64e3, streamController: eu, abrController: mr, bufferController: Xr, capLevelController: Ls, errorController: Mr, fpsController: Ol, id3TrackController: Wl, gapController: Ml, latencyController: Lu }, { cueHandler: Sd, enableWebVTT: true, enableIMSC1: true, enableCEA708Captions: true, captionsTextTrack1Label: "English", captionsTextTrack1LanguageCode: "en", captionsTextTrack2Label: "Spanish", captionsTextTrack2LanguageCode: "es", captionsTextTrack3Label: "Unknown CC", captionsTextTrack3LanguageCode: "", captionsTextTrack4Label: "Unknown CC", captionsTextTrack4LanguageCode: "", renderTextTracksNatively: true }), {}, { subtitleStreamController: Ru, subtitleTrackController: Ju, timelineController: Ed, audioStreamController: Es, audioTrackController: Is, emeController: _l, cmcdController: Ll, contentSteeringController: Rl, iframeController: au, interstitialsController: Iu });
         function _d(e2, t2, r3) {
           if ((t2.liveSyncDurationCount || t2.liveMaxLatencyDurationCount) && (t2.liveSyncDuration || t2.liveMaxLatencyDuration)) throw new Error("Illegal hls.js config: don't mix up liveSyncDurationCount/liveMaxLatencyDurationCount and liveSyncDuration/liveMaxLatencyDuration");
           if (void 0 !== t2.liveMaxLatencyDurationCount && (void 0 === t2.liveSyncDurationCount || t2.liveMaxLatencyDurationCount <= t2.liveSyncDurationCount)) throw new Error('Illegal hls.js config: "liveMaxLatencyDurationCount" must be greater than "liveSyncDurationCount"');
@@ -13980,9 +13980,9 @@ var require_hls_min = __commonJS({
             n2 !== i3 && r3.warn('hls.js config: "liveMaxUnchangedPlaylistRefresh" clamped from ' + i3 + " to " + n2 + "."), t2.liveMaxUnchangedPlaylistRefresh = n2;
           }
           var a2, s2, o2, l2 = Cd(e2), u2 = ["TimeOut", "MaxRetry", "RetryDelay", "MaxRetryTimeout"];
-          return ["manifest", "level", "frag"].forEach(function(e3) {
+          return ["manifest", "level", "frag"].forEach((function(e3) {
             var i4 = ("level" === e3 ? "playlist" : e3) + "LoadPolicy", n3 = void 0 === t2[i4], a3 = [];
-            u2.forEach(function(r4) {
+            u2.forEach((function(r4) {
               var s3 = e3 + "Loading" + r4, o3 = t2[s3];
               if (void 0 !== o3 && n3) {
                 a3.push(s3);
@@ -14001,25 +14001,25 @@ var require_hls_min = __commonJS({
                     u3.errorRetry.maxRetryDelayMs = o3, u3.timeoutRetry.maxRetryDelayMs = o3;
                 }
               }
-            }), a3.length && r3.warn('hls.js config: "' + a3.join('", "') + '" setting(s) are deprecated, use "' + i4 + '": ' + ar(t2[i4]));
-          }), c(c({}, l2), t2);
+            })), a3.length && r3.warn('hls.js config: "' + a3.join('", "') + '" setting(s) are deprecated, use "' + i4 + '": ' + ar(t2[i4]));
+          })), c(c({}, l2), t2);
         }
         function Cd(e2) {
-          return e2 && "object" == typeof e2 ? Array.isArray(e2) ? e2.map(Cd) : Object.keys(e2).reduce(function(t2, r3) {
+          return e2 && "object" == typeof e2 ? Array.isArray(e2) ? e2.map(Cd) : Object.keys(e2).reduce((function(t2, r3) {
             return t2[r3] = Cd(e2[r3]), t2;
-          }, {}) : e2;
+          }), {}) : e2;
         }
         function wd(e2, t2) {
           var r3 = e2.loader;
-          r3 !== Ld && r3 !== Dd ? (t2.log("[config]: Custom loader detected, cannot enable progressive streaming"), e2.progressive = false) : function() {
+          r3 !== Ld && r3 !== Dd ? (t2.log("[config]: Custom loader detected, cannot enable progressive streaming"), e2.progressive = false) : (function() {
             if (self.fetch && self.AbortController && self.ReadableStream && self.Request) try {
               return new self.ReadableStream({}), true;
             } catch (e3) {
             }
             return false;
-          }() && (e2.loader = Ld, e2.progressive = true, e2.enableSoftwareAES = true, t2.log("[config]: Progressive streaming enabled, using FetchLoader"));
+          })() && (e2.loader = Ld, e2.progressive = true, e2.enableSoftwareAES = true, t2.log("[config]: Progressive streaming enabled, using FetchLoader"));
         }
-        var Od = function(e2) {
+        var Od = (function(e2) {
           function t2(t3, r4) {
             var i3;
             return (i3 = e2.call(this, t3, "level-controller") || this)._levels = [], i3._firstLevel = -1, i3._maxAutoLevel = -1, i3._startLevel = void 0, i3.currentLevel = null, i3.currentLevelIndex = -1, i3.manualLevelIndex = -1, i3.steering = void 0, i3.lastABRSwitchTime = -1, i3._iframeVariants = [], i3.onParsedComplete = void 0, i3.steering = r4, i3._registerListeners(), i3;
@@ -14035,16 +14035,16 @@ var require_hls_min = __commonJS({
           }, r3.destroy = function() {
             this._unregisterListeners(), this.steering = null, this.resetLevels(), e2.prototype.destroy.call(this);
           }, r3.stopLoad = function() {
-            this._levels.forEach(function(e3) {
+            this._levels.forEach((function(e3) {
               e3.loadError = 0, e3.fragmentError = 0;
-            }), e2.prototype.stopLoad.call(this);
+            })), e2.prototype.stopLoad.call(this);
           }, r3.resetLevels = function() {
             this._startLevel = void 0, this.manualLevelIndex = -1, this.currentLevelIndex = -1, this.currentLevel = null, this._levels = [], this._maxAutoLevel = -1, this._iframeVariants = [];
           }, r3.onManifestLoading = function(e3, t3) {
             this.resetLevels();
           }, r3.onManifestLoaded = function(e3, t3) {
             var r4 = this, i3 = this.hls.config.preferManagedMediaSource, n2 = [], a2 = {}, s2 = {}, o2 = false, l2 = false, u2 = false, d2 = false;
-            t3.levels.forEach(function(e4) {
+            t3.levels.forEach((function(e4) {
               var t4 = e4.attrs, h2 = Fd(e4, i3), f2 = e4.audioCodec, c2 = e4.videoCodec, g2 = e4.imageCodec, v2 = e4.width, m2 = e4.height;
               if (h2) {
                 o2 || (o2 = !(!v2 || !m2)), l2 || (l2 = !!c2), u2 || (u2 = !!f2), d2 || (d2 = !!g2);
@@ -14061,7 +14061,7 @@ var require_hls_min = __commonJS({
                   a2[I2] = b2, s2[I2] = 1, n2.push(b2);
                 }
               } else r4.log('Some or all CODECS not supported "' + t4.CODECS + '"');
-            }), this.filterAndSortMediaOptions(n2, t3, o2, l2, u2, d2);
+            })), this.filterAndSortMediaOptions(n2, t3, o2, l2, u2, d2);
           }, r3.createLevel = function(e3) {
             var t3 = new rr(e3), r4 = e3.supplemental;
             if (null != r4 && r4.videoCodec && !xd(r4.videoCodec, this.hls.config.preferManagedMediaSource)) {
@@ -14071,28 +14071,28 @@ var require_hls_min = __commonJS({
             return t3;
           }, r3.filterAndSortMediaOptions = function(e3, t3, r4, i3, n2, a2) {
             var s2, o2 = this, l2 = [], u2 = [], d2 = e3, h2 = (null == (s2 = t3.stats) ? void 0 : s2.parsing) || {}, f2 = this.hls.config.preferManagedMediaSource;
-            if ((r4 || i3) && n2 && (d2 = d2.filter(function(e4) {
+            if ((r4 || i3) && n2 && (d2 = d2.filter((function(e4) {
               var t4, r5 = e4.videoCodec, i4 = e4.videoRange, n3 = e4.width, a3 = e4.height;
               return (!!r5 || !(!n3 || !a3)) && !!(t4 = i4) && Qt.indexOf(t4) > -1;
-            })), i3 && a2 && (d2 = d2.filter(function(e4) {
+            }))), i3 && a2 && (d2 = d2.filter((function(e4) {
               return !e4.imageCodec;
-            })), 0 === d2.length) return Promise.resolve().then(function() {
+            }))), 0 === d2.length) return Promise.resolve().then((function() {
               if (o2.hls) {
                 var e4 = "no level with compatible codecs found in manifest", r5 = e4;
-                t3.levels.length && (r5 = "one or more CODECS in variant not supported: " + ar(t3.levels.map(function(e5) {
+                t3.levels.length && (r5 = "one or more CODECS in variant not supported: " + ar(t3.levels.map((function(e5) {
                   return e5.attrs.CODECS;
-                }).filter(function(e5, t4, r6) {
+                })).filter((function(e5, t4, r6) {
                   return r6.indexOf(e5) === t4;
-                })), o2.warn(r5), e4 += " (" + r5 + ")");
+                }))), o2.warn(r5), e4 += " (" + r5 + ")");
                 var i4 = new Error(e4);
                 o2.hls.trigger(G.ERROR, { type: U.MEDIA_ERROR, details: B.MANIFEST_INCOMPATIBLE_CODECS_ERROR, fatal: true, url: t3.url, error: i4, reason: r5 });
               }
-            }), void (h2.end = performance.now());
-            t3.audioTracks && Nd(l2 = t3.audioTracks.filter(function(e4) {
+            })), void (h2.end = performance.now());
+            t3.audioTracks && Nd(l2 = t3.audioTracks.filter((function(e4) {
               return !e4.audioCodec || Md(e4.audioCodec, f2);
-            })), t3.subtitles && Nd(u2 = t3.subtitles);
+            }))), t3.subtitles && Nd(u2 = t3.subtitles);
             var c2 = d2.slice(0);
-            d2.sort(function(e4, t4) {
+            d2.sort((function(e4, t4) {
               if (e4.attrs["HDCP-LEVEL"] !== t4.attrs["HDCP-LEVEL"]) return (e4.attrs["HDCP-LEVEL"] || "") > (t4.attrs["HDCP-LEVEL"] || "") ? 1 : -1;
               if (r4 && e4.height !== t4.height) return e4.height - t4.height;
               if (e4.frameRate !== t4.frameRate) return e4.frameRate - t4.frameRate;
@@ -14106,7 +14106,7 @@ var require_hls_min = __commonJS({
                 if (a3 !== s3) return s3 - a3;
               }
               return e4.averageBitrate !== t4.averageBitrate ? e4.averageBitrate - t4.averageBitrate : 0;
-            });
+            }));
             var g2 = c2[0];
             if (this.steering && (d2 = this.steering.filterParsedLevels(d2)).length !== c2.length) {
               for (var v2 = 0; v2 < c2.length; v2++) if (c2[v2].pathwayId === d2[0].pathwayId) {
@@ -14125,13 +14125,13 @@ var require_hls_min = __commonJS({
               }
               break;
             }
-            var S2 = t3.iframeVariants.filter(function(e4) {
+            var S2 = t3.iframeVariants.filter((function(e4) {
               return Fd(e4, f2);
-            });
+            }));
             this._iframeVariants = S2;
-            var A2 = n2 && !i3, I2 = this.hls.config, L2 = !(!I2.audioStreamController || !I2.audioTrackController), R2 = { levels: d2, audioTracks: l2, subtitleTracks: u2, iframeVariants: S2, sessionData: t3.sessionData, sessionKeys: t3.sessionKeys, firstLevel: this._firstLevel, stats: t3.stats, audio: n2, video: i3, altAudio: L2 && !A2 && l2.some(function(e4) {
+            var A2 = n2 && !i3, I2 = this.hls.config, L2 = !(!I2.audioStreamController || !I2.audioTrackController), R2 = { levels: d2, audioTracks: l2, subtitleTracks: u2, iframeVariants: S2, sessionData: t3.sessionData, sessionKeys: t3.sessionKeys, firstLevel: this._firstLevel, stats: t3.stats, audio: n2, video: i3, altAudio: L2 && !A2 && l2.some((function(e4) {
               return !!e4.url;
-            }) };
+            })) };
             h2.end = performance.now(), this.hls.trigger(G.MANIFEST_PARSED, R2);
           }, r3.onError = function(e3, t3) {
             !t3.fatal && t3.context && t3.context.type === V.LEVEL && t3.context.level === this.level && this.checkRetry(t3);
@@ -14139,9 +14139,9 @@ var require_hls_min = __commonJS({
             var r4 = t3.frag;
             if (r4.type === H.MAIN) {
               var i3 = r4.elementaryStreams;
-              if (!Object.keys(i3).some(function(e4) {
+              if (!Object.keys(i3).some((function(e4) {
                 return !!i3[e4];
-              })) return;
+              }))) return;
               var n2 = this._levels[r4.level];
               null != n2 && n2.loadError && (this.log("Resetting level error count of " + n2.loadError + " on frag buffered"), n2.loadError = 0);
             }
@@ -14162,11 +14162,11 @@ var require_hls_min = __commonJS({
           }, r3.removeLevel = function(e3) {
             var t3, r4 = this;
             if (1 !== this._levels.length) {
-              var i3 = this._levels.filter(function(t4, i4) {
-                return i4 !== e3 || (r4.steering && r4.steering.removeLevel(t4), t4 === r4.currentLevel && (r4.currentLevel = null, r4.currentLevelIndex = -1, t4.details && t4.details.fragments.forEach(function(e4) {
+              var i3 = this._levels.filter((function(t4, i4) {
+                return i4 !== e3 || (r4.steering && r4.steering.removeLevel(t4), t4 === r4.currentLevel && (r4.currentLevel = null, r4.currentLevelIndex = -1, t4.details && t4.details.fragments.forEach((function(e4) {
                   return e4.level = -1;
-                })), false);
-              });
+                }))), false);
+              }));
               Cn(i3), this._levels = i3, this.currentLevelIndex > -1 && null != (t3 = this.currentLevel) && t3.details && (this.currentLevelIndex = this.currentLevel.details.fragments[0].level), this.manualLevelIndex > -1 && (this.manualLevelIndex = this.currentLevelIndex);
               var n2 = i3.length - 1;
               this._firstLevel = Math.min(this._firstLevel, n2), this._startLevel && (this._startLevel = Math.min(this._startLevel, n2)), this.hls.trigger(G.LEVELS_UPDATED, { levels: i3 });
@@ -14227,9 +14227,9 @@ var require_hls_min = __commonJS({
             return this.steering ? this.steering.pathwayPriority : null;
           }, set: function(e3) {
             if (this.steering) {
-              var t3 = this.steering.pathways(), r4 = e3.filter(function(e4) {
+              var t3 = this.steering.pathways(), r4 = e3.filter((function(e4) {
                 return -1 !== t3.indexOf(e4);
-              });
+              }));
               if (e3.length < 1) return void this.warn("pathwayPriority " + e3 + " should contain at least one pathway from list: " + t3);
               this.steering.pathwayPriority = r4;
             }
@@ -14247,7 +14247,7 @@ var require_hls_min = __commonJS({
             }
             this.level = e3, -1 === this.manualLevelIndex && (this.hls.nextAutoLevel = e3);
           } }]);
-        }(Ts);
+        })(Ts);
         function Md(e2, t2) {
           return Pt(e2, "audio", t2);
         }
@@ -14256,24 +14256,24 @@ var require_hls_min = __commonJS({
         }
         function Fd(e2, t2) {
           var r3 = e2.audioCodec, i3 = e2.videoCodec;
-          r3 && (e2.audioCodec = r3 = Ft(r3, t2) || void 0), i3 && (i3 = e2.videoCodec = function(e3) {
+          r3 && (e2.audioCodec = r3 = Ft(r3, t2) || void 0), i3 && (i3 = e2.videoCodec = (function(e3) {
             for (var t3 = e3.split(","), r4 = 0; r4 < t3.length; r4++) {
               var i4 = t3[r4].split(".");
               i4.length > 2 && "avc1" === i4[0] && (t3[r4] = "avc1." + parseInt(i4[1]).toString(16) + ("000" + parseInt(i4[2]).toString(16)).slice(-4));
             }
             return t3.join(",");
-          }(i3));
+          })(i3));
           var n2 = e2.unknownCodecs;
           return !((null == n2 ? void 0 : n2.length) || r3 && !Md(r3, t2) || i3 && !xd(i3, t2));
         }
         function Nd(e2) {
           var t2 = {};
-          e2.forEach(function(e3) {
+          e2.forEach((function(e3) {
             var r3 = e3.groupId || "";
             e3.id = t2[r3] = t2[r3] || 0, t2[r3]++;
-          });
+          }));
         }
-        var Ud = function(e2) {
+        var Ud = (function(e2) {
           function t2(t3, r4) {
             var i3;
             return (i3 = e2.call(this, "key-loader", r4) || this).config = void 0, i3.keyLoaderInfo = {}, i3.emeController = null, i3.config = t3, i3;
@@ -14299,9 +14299,9 @@ var require_hls_min = __commonJS({
             return this.emeController ? this.emeController.loadClear(e3, t3, r4) : null;
           }, r3.load = function(e3, t3) {
             var r4 = this;
-            return !e3.decryptdata && e3.encrypted && this.emeController && this.config.emeEnabled ? this.emeController.selectKeySystemFormat(e3).then(function(i3) {
+            return !e3.decryptdata && e3.encrypted && this.emeController && this.config.emeEnabled ? this.emeController.selectKeySystemFormat(e3).then((function(i3) {
               return r4.loadInternal(e3, t3, i3);
-            }) : this.loadInternal(e3, t3);
+            })) : this.loadInternal(e3, t3);
           }, r3.loadInternal = function(e3, t3, r4) {
             var i3 = this;
             r4 && e3.setKeyFormat(r4);
@@ -14315,9 +14315,9 @@ var require_hls_min = __commonJS({
               case "SAMPLE-AES":
               case "SAMPLE-AES-CENC":
               case "SAMPLE-AES-CTR":
-                return "identity" === n2.keyFormat ? this.loadKeyHTTP(s2) : t3 ? t3.then(function() {
+                return "identity" === n2.keyFormat ? this.loadKeyHTTP(s2) : t3 ? t3.then((function() {
                   return i3.loadKeyEME(s2);
-                }) : this.loadKeyEME(s2);
+                })) : this.loadKeyEME(s2);
               case "AES-128":
               case "AES-256":
               case "AES-256-CTR":
@@ -14329,17 +14329,17 @@ var require_hls_min = __commonJS({
             if (this.emeController && this.config.emeEnabled) {
               var t3;
               if (!e3.decryptdata.keyId && null != (t3 = e3.initSegment) && t3.data) {
-                var r4 = function(e4) {
+                var r4 = (function(e4) {
                   var t4 = [];
-                  return ot(e4, function(e5) {
+                  return ot(e4, (function(e5) {
                     return t4.push(e5.subarray(8, 24));
-                  }), t4;
-                }(e3.initSegment.data);
+                  })), t4;
+                })(e3.initSegment.data);
                 if (r4.length) {
                   var i3 = r4[0], n2 = e3.decryptdata.uri;
-                  if (i3.some(function(e4) {
+                  if (i3.some((function(e4) {
                     return 0 !== e4;
-                  })) this.log("Using keyId found in init segment " + xe(i3) + " keyUri: " + n2), en.setKeyIdForUri(n2, i3);
+                  }))) this.log("Using keyId found in init segment " + xe(i3) + " keyUri: " + n2), en.setKeyIdForUri(n2, i3);
                   else {
                     var a2 = en.addKeyIdForUri(n2);
                     this.log("Patching empty keyId with " + xe(a2) + " keyUri: " + n2), i3 = a2;
@@ -14347,9 +14347,9 @@ var require_hls_min = __commonJS({
                   e3.decryptdata.keyId = i3;
                 }
               }
-              return this.emeController.loadKey(e3).then(function() {
+              return this.emeController.loadKey(e3).then((function() {
                 return { frag: e3, keyInfo: { decryptdata: e3.decryptdata } };
-              });
+              }));
             }
             return Promise.reject(Bd(e3, B.KEY_LOAD_ERROR, new Error("emeEnabled with controller: " + (this.emeController && this.config.emeEnabled) + ")")));
           }, r3.loadKeyHTTP = function(e3) {
@@ -14358,15 +14358,15 @@ var require_hls_min = __commonJS({
             var n2 = this.keyLoaderInfo[i3];
             if (n2) {
               if (n2.decryptdata.key) return r4.key = n2.decryptdata.key, n2.keyLoadPromise = null, Promise.resolve({ frag: e3, keyInfo: n2 });
-              if (n2.keyLoadPromise) return n2.keyLoadPromise.then(function(t4) {
+              if (n2.keyLoadPromise) return n2.keyLoadPromise.then((function(t4) {
                 return r4.key = n2.decryptdata.key, c(c({}, t4), {}, { frag: e3 });
-              });
+              }));
             }
             this.log("Loading" + (r4.keyId ? " keyId: " + xe(r4.keyId) : "") + " URI: " + r4.uri + " from " + e3.type + " " + e3.level);
             var a2 = this.config, s2 = new (0, a2.loader)(a2);
             e3.keyLoader = s2;
             var o2 = this.keyLoaderInfo[i3] = { decryptdata: r4, keyLoadPromise: null, loader: s2 };
-            return o2.keyLoadPromise = new Promise(function(r5, n3) {
+            return o2.keyLoadPromise = new Promise((function(r5, n3) {
               var l2 = { type: V.KEY, keyInfo: o2, frag: e3, responseType: "arraybuffer", url: i3 }, u2 = a2.keyLoadPolicy.default, d2 = { loadPolicy: u2, timeout: u2.maxLoadTimeMs, maxRetry: 0, retryDelay: 0, maxRetryDelay: 0 }, h2 = { onSuccess: function(e4, i4, a3, s3) {
                 var o3 = a3.frag, l3 = a3.keyInfo, u3 = a3.url;
                 if (!o3.decryptdata || l3 !== t3.keyLoaderInfo[u3]) return t3.resetLoader(a3), n3(Bd(o3, B.KEY_LOAD_ERROR, new Error("after key load, decryptdata unset or changed"), s3));
@@ -14379,12 +14379,12 @@ var require_hls_min = __commonJS({
                 t3.resetLoader(i4), n3(Bd(e3, B.INTERNAL_ABORTED, new Error("key loading aborted"), a3));
               } };
               s2.load(l2, d2, h2);
-            });
+            }));
           }, r3.resetLoader = function(e3) {
             var t3 = e3.frag, r4 = e3.keyInfo, i3 = e3.url, n2 = r4.loader;
             t3.keyLoader === n2 && (t3.keyLoader = r4.loader = r4.keyLoadPromise = null), delete this.keyLoaderInfo[i3], n2 && n2.destroy();
           }, t2;
-        }(ue);
+        })(ue);
         function Bd(e2, t2, r3, i3, n2) {
           return void 0 === t2 && (t2 = B.KEY_LOAD_ERROR), new Ti({ type: U.NETWORK_ERROR, details: t2, fatal: false, frag: e2, response: n2, error: r3, networkDetails: i3 || null });
         }
@@ -14402,7 +14402,7 @@ var require_hls_min = __commonJS({
           var r3 = e2.url;
           return void 0 !== r3 && 0 !== r3.indexOf("data:") || (r3 = t2.url), r3;
         }
-        var Vd = function() {
+        var Vd = (function() {
           function e2(e3) {
             this.hls = void 0, this.loaders = /* @__PURE__ */ Object.create(null), this.variableList = null, this.onManifestLoaded = this.checkAutostartLoad, this.hls = e3, this.registerListeners();
           }
@@ -14446,9 +14446,9 @@ var require_hls_min = __commonJS({
             var r3 = this.loaders[V.LEVEL];
             if (r3) {
               var i3 = r3.context;
-              i3 && !t3.levels.some(function(e4) {
+              i3 && !t3.levels.some((function(e4) {
                 return e4 === i3.levelOrTrack;
-              }) && (r3.abort(), delete this.loaders[V.LEVEL]);
+              })) && (r3.abort(), delete this.loaders[V.LEVEL]);
             }
           }, t2.load = function(e3) {
             var t3, r3, i3, n2 = this, a2 = this.hls.config, s2 = this.getInternalLoader(e3);
@@ -14484,17 +14484,17 @@ var require_hls_min = __commonJS({
             var n2 = this, a2 = this.hls, s2 = e3.data, o2 = Kd(e3, r3), l2 = ln.parseMasterPlaylist(s2, o2);
             if (l2.playlistParsingError) return t3.parsing.end = performance.now(), void this.handleManifestParsingError(e3, r3, l2.playlistParsingError, i3, t3);
             var u2 = l2.contentSteering, d2 = l2.levels, h2 = l2.iframeVariants, f2 = l2.sessionData, c2 = l2.sessionKeys, g2 = l2.startTimeOffset, v2 = l2.variableList;
-            this.variableList = v2, d2.forEach(function(e4) {
+            this.variableList = v2, d2.forEach((function(e4) {
               var t4 = e4.unknownCodecs;
               if (t4) for (var r4 = n2.hls.config.preferManagedMediaSource, i4 = e4.audioCodec, a3 = e4.videoCodec, s3 = t4.length; s3--; ) {
                 var o3 = t4[s3];
                 Pt(o3, "audio", r4) ? (e4.audioCodec = i4 = i4 ? i4 + "," + o3 : o3, kt.audio[i4.substring(0, 4)] = 2, t4.splice(s3, 1)) : Pt(o3, "video", r4) && (e4.videoCodec = a3 = a3 ? a3 + "," + o3 : o3, kt.video[a3.substring(0, 4)] = 2, t4.splice(s3, 1));
               }
-            });
+            }));
             var m2 = ln.parseMasterPlaylistMedia(s2, o2, l2), p2 = m2.AUDIO, y2 = void 0 === p2 ? [] : p2, E2 = m2.SUBTITLES, T2 = m2["CLOSED-CAPTIONS"];
-            y2.length && (y2.some(function(e4) {
+            y2.length && (y2.some((function(e4) {
               return !e4.url;
-            }) || !d2[0].audioCodec || d2[0].attrs.AUDIO || (this.hls.logger.log("[playlist-loader]: audio codec signaled in quality level, but no embedded audio track signaled, create one"), y2.unshift({ type: "main", name: "main", groupId: "main", default: false, autoselect: false, forced: false, id: -1, attrs: new _i({}), bitrate: 0, url: "" }))), a2.trigger(G.MANIFEST_LOADED, { levels: d2, audioTracks: y2, subtitles: E2, iframeVariants: h2, captions: T2, contentSteering: u2, url: o2, stats: t3, networkDetails: i3, sessionData: f2, sessionKeys: c2, startTimeOffset: g2, variableList: v2 });
+            })) || !d2[0].audioCodec || d2[0].attrs.AUDIO || (this.hls.logger.log("[playlist-loader]: audio codec signaled in quality level, but no embedded audio track signaled, create one"), y2.unshift({ type: "main", name: "main", groupId: "main", default: false, autoselect: false, forced: false, id: -1, attrs: new _i({}), bitrate: 0, url: "" }))), a2.trigger(G.MANIFEST_LOADED, { levels: d2, audioTracks: y2, subtitles: E2, iframeVariants: h2, captions: T2, contentSteering: u2, url: o2, stats: t3, networkDetails: i3, sessionData: f2, sessionKeys: c2, startTimeOffset: g2, variableList: v2 });
           }, t2.handleTrackOrLevelPlaylist = function(e3, t3, r3, i3, n2) {
             var a2 = this.hls, s2 = r3.id, o2 = r3.level, l2 = r3.type, u2 = Kd(e3, r3), d2 = x(o2) ? o2 : x(s2) ? s2 : 0, h2 = Gd(r3), f2 = ln.parseLevelPlaylist(e3.data, u2, d2, h2, 0, this.variableList);
             if (l2 === V.MANIFEST) {
@@ -14561,7 +14561,7 @@ var require_hls_min = __commonJS({
               s2.trigger(G.ERROR, { type: U.NETWORK_ERROR, details: B.LEVEL_EMPTY_ERROR, fatal: false, url: c2, error: y2, reason: y2.message, response: t3, context: i3, level: v2, parent: g2, networkDetails: n2, stats: r3 });
             }
           }, e2;
-        }(), Hd = function() {
+        })(), Hd = (function() {
           function e2(t3) {
             void 0 === t3 && (t3 = {}), this.config = void 0, this.userConfig = void 0, this.logger = void 0, this._url = null, this.streamController = void 0, this.coreComponents = void 0, this.networkControllers = void 0, this._emitter = new w(), this._autoLevelCapping = -1, this._maxHdcpLevel = null, this.abrController = void 0, this.bufferController = void 0, this.capLevelController = void 0, this.latencyController = void 0, this.levelController = void 0, this.audioStreamController = void 0, this.subtititleStreamController = void 0, this.audioTrackController = void 0, this.subtitleTrackController = void 0, this.interstitialsController = void 0, this.iframeController = void 0, this.gapController = void 0, this.emeController = void 0, this.cmcdController = void 0, this._media = null, this._sessionId = void 0, this.triggeringException = void 0, this.started = false;
             var r3 = this.logger = ve(t3.debug || false, "Hls instance", t3.loggerId || t3.assetPlayerId), i3 = this.config = _d(e2.DefaultConfig, t3, r3);
@@ -14582,15 +14582,15 @@ var require_hls_min = __commonJS({
           e2.isMSESupported = function() {
             return Xl();
           }, e2.isSupported = function() {
-            return function() {
+            return (function() {
               if (!Xl()) return false;
               var e3 = pe();
-              return "function" == typeof (null == e3 ? void 0 : e3.isTypeSupported) && (["avc1.42E01E,mp4a.40.2", "av01.0.01M.08", "vp09.00.50.08"].some(function(t3) {
+              return "function" == typeof (null == e3 ? void 0 : e3.isTypeSupported) && (["avc1.42E01E,mp4a.40.2", "av01.0.01M.08", "vp09.00.50.08"].some((function(t3) {
                 return e3.isTypeSupported(Ct(t3, "video"));
-              }) || ["mp4a.40.2", "fLaC"].some(function(t3) {
+              })) || ["mp4a.40.2", "fLaC"].some((function(t3) {
                 return e3.isTypeSupported(Ct(t3, "audio"));
-              }));
-            }();
+              })));
+            })();
           }, e2.getMediaSource = function() {
             return pe();
           };
@@ -14628,11 +14628,11 @@ var require_hls_min = __commonJS({
           }, t2.listenerCount = function(e3) {
             return this._emitter.listenerCount(e3);
           }, t2.destroy = function() {
-            this.logger.log("destroy"), this.trigger(G.DESTROYING, void 0), this.detachMedia(), this.removeAllListeners(), this._autoLevelCapping = -1, this._url = null, this.networkControllers.forEach(function(e4) {
+            this.logger.log("destroy"), this.trigger(G.DESTROYING, void 0), this.detachMedia(), this.removeAllListeners(), this._autoLevelCapping = -1, this._url = null, this.networkControllers.forEach((function(e4) {
               return e4.destroy();
-            }), this.networkControllers.length = 0, this.coreComponents.forEach(function(e4) {
+            })), this.networkControllers.length = 0, this.coreComponents.forEach((function(e4) {
               return e4.destroy();
-            }), this.coreComponents.length = 0, this.iframeController = void 0;
+            })), this.coreComponents.length = 0, this.iframeController = void 0;
             var e3 = this.config;
             e3.xhrSetup = e3.fetchSetup = void 0, this.userConfig = null;
           }, t2.attachMedia = function(e3) {
@@ -14665,13 +14665,13 @@ var require_hls_min = __commonJS({
             this.logger.log("stopLoad"), this.started = false;
             for (var e3 = 0; e3 < this.networkControllers.length && (this.networkControllers[e3].stopLoad(), !this.started && this.networkControllers); e3++) ;
           }, t2.resumeBuffering = function() {
-            this.bufferingEnabled || (this.logger.log("resume buffering"), this.networkControllers.forEach(function(e3) {
+            this.bufferingEnabled || (this.logger.log("resume buffering"), this.networkControllers.forEach((function(e3) {
               e3.resumeBuffering && e3.resumeBuffering();
-            }));
+            })));
           }, t2.pauseBuffering = function() {
-            this.bufferingEnabled && (this.logger.log("pause buffering"), this.networkControllers.forEach(function(e3) {
+            this.bufferingEnabled && (this.logger.log("pause buffering"), this.networkControllers.forEach((function(e3) {
               e3.pauseBuffering && e3.pauseBuffering();
-            }));
+            })));
           }, t2.swapAudioCodec = function() {
             this.logger.log("swapAudioCodec"), this.streamController.swapAudioCodec();
           }, t2.recoverMediaError = function() {
@@ -14887,10 +14887,10 @@ var require_hls_min = __commonJS({
           }, set: function(t3) {
             e2.defaultConfig = t3;
           } }]);
-        }();
+        })();
         return Hd.defaultConfig = void 0, Hd;
       }, "object" == typeof exports && "undefined" != typeof module ? module.exports = i() : "function" == typeof define && define.amd ? define(i) : (r = "undefined" != typeof globalThis ? globalThis : r || self).Hls = i();
-    }(false);
+    })(false);
   }
 });
 
@@ -17068,7 +17068,13 @@ var SEGMENT_HEADROOM = 6;
 var NOTICE_UNAVAILABLE = "Tradu\xE7\xE3o autom\xE1tica indispon\xEDvel \u2014 usando a legenda original";
 var NOTICE_NO_DOCUMENT = "Legenda ainda n\xE3o dispon\xEDvel \u2014 tente outra faixa";
 var NOTICE_HEAD_STALLED = "Download parado \u2014 a legenda aparece quando ele voltar";
-var NOTICE_TRANSLATING = "Traduzindo\u2026 mostrando a legenda original";
+var NOTICE_TRANSLATING = "Traduzindo\u2026";
+var BLOCK_LOADING = "Traduzindo\u2026";
+var BLOCK_RETRY_MS = 250;
+var BLOCK_RETRY_MAX_MS = 2e3;
+var BLOCK_RETRY_TRIES = 5;
+var BLOCK_PREFETCH_DELAY_MS = 50;
+var BLOCK_TARGET_TOLERANCE = 8;
 var CAPTION_FONT = "clamp(17px, 2.4vh, 34px)";
 var CAPTION_FONT_BIG = "clamp(24px, 3.4vh, 52px)";
 var CAPTION_SHADOW = "0 0 3px #000, 0 0 7px rgba(0, 0, 0, 0.85), 2px 2px 3px #000, -2px 2px 3px #000, 2px -2px 3px #000, -2px -2px 3px #000";
@@ -17129,8 +17135,21 @@ function createSubs(ctx) {
     fbTimer: null,
     fbTries: 0,
     fbDelay: 0,
-    // Translated cues read from the rendition's own fragments, for the stretch
-    // of the file they cover: `{ cues, from, until }`. A bridge to the document.
+    // Live translated blocks (spec 45): resolved windows around the playhead,
+    // the job currently loading the block the viewer needs and one background
+    // prefetch of the next block. `epoch` invalidates late answers after a
+    // track change, seek elsewhere or the translated document taking over.
+    blk: {
+      epoch: 0,
+      blocks: [],
+      rows: null,
+      primary: null,
+      prefetch: null,
+      prefetchTimer: null,
+      failed: false
+    },
+    // Embedded rendition cues (a partial file whose whole document is not
+    // writable yet): `{ cues, from, until }`. A bridge to the document.
     seg: null,
     segBusy: false,
     segAt: 0,
@@ -17517,9 +17536,11 @@ function createSubs(ctx) {
     }
     const track = byId(value);
     if (!track) return;
-    if (!track.translated && state.fbTarget) {
+    if (!track.translated) {
+      const wasTranslated = isTranslatedId(state.choice);
       stopStandby();
       setLiveNotice("");
+      if (wasTranslated) clear();
     }
     const same = String(state.choice) === value;
     if (same && state.doc && String(state.doc.id) === value) {
@@ -17532,6 +17553,7 @@ function createSubs(ctx) {
       state.docWaitAt = 0;
       state.retryDelay = 0;
       resetSegmentBridge();
+      clearTranslatedBlocks();
     }
     state.choice = value;
     state.choiceKey = trackKey(track);
@@ -17629,7 +17651,8 @@ function createSubs(ctx) {
     }
     if (translated) state.segClosed = true;
     if (String(state.choice) === String(value)) {
-      setNotice(state.seg ? "" : state.fallback ? NOTICE_UNAVAILABLE : NOTICE_NO_DOCUMENT);
+      const live = isTranslatedId(value) && (state.blk.blocks.length > 0 || state.blk.failed);
+      setNotice(live ? state.blk.failed ? NOTICE_UNAVAILABLE : "" : state.seg ? "" : state.fallback ? NOTICE_UNAVAILABLE : NOTICE_NO_DOCUMENT);
     }
     ctx.ui.markSelection();
   }
@@ -17647,6 +17670,7 @@ function createSubs(ctx) {
     stopStandby();
     setLiveNotice("");
     if (state.notice === NOTICE_NO_DOCUMENT) setNotice("");
+    if (isTranslatedId(value) && state.notice === NOTICE_UNAVAILABLE) setNotice("");
     paint();
     ctx.ui.markSelection();
   }
@@ -17746,6 +17770,231 @@ function createSubs(ctx) {
       return;
     }
     readSegments();
+    paint();
+  }
+  function translatedDocConfirmed() {
+    return !!(state.doc && String(state.doc.id) === String(state.choice));
+  }
+  function blockCovers(block, time) {
+    return !!block && time >= block.from && time < block.until;
+  }
+  function blockAt(time) {
+    const blocks = state.blk.blocks;
+    for (let i = 0; i < blocks.length; i++) {
+      if (blockCovers(blocks[i], time)) return blocks[i];
+    }
+    return null;
+  }
+  function cancelBlockJob(job) {
+    if (!job) return;
+    job.cancelled = true;
+    if (job.timer) clearTimeout(job.timer);
+    job.timer = null;
+  }
+  function clearTranslatedBlocks() {
+    const blk = state.blk;
+    blk.epoch++;
+    cancelBlockJob(blk.primary);
+    cancelBlockJob(blk.prefetch);
+    blk.primary = null;
+    blk.prefetch = null;
+    if (blk.prefetchTimer) clearTimeout(blk.prefetchTimer);
+    blk.prefetchTimer = null;
+    blk.blocks = [];
+    blk.rows = null;
+    blk.failed = false;
+  }
+  function blockWindow(rows, time) {
+    const selected = segmentsFor(rows, time, SEGMENT_WINDOW);
+    if (!selected.length) return null;
+    const startIdx = rows.indexOf(selected[0]);
+    if (startIdx < 0) return null;
+    const last = selected[selected.length - 1];
+    const from = Number(selected[0].start) || 0;
+    let until = Number(last.start) + Number(last.duration || 0);
+    if (!(until > from)) {
+      const next = rows[startIdx + selected.length];
+      until = next ? Number(next.start) : from + 1;
+    }
+    return {
+      key: startIdx + ":" + String(selected[0].uri),
+      startIdx,
+      rows: selected,
+      from,
+      until
+    };
+  }
+  function jobCovers(job, time) {
+    if (!job) return false;
+    if (job.window) return time >= job.window.from && time < job.window.until;
+    return Math.abs(Number(job.target) - time) <= BLOCK_TARGET_TOLERANCE;
+  }
+  function jobLive(job) {
+    return !job.cancelled && job.epoch === state.blk.epoch && isTranslatedId(state.choice) && String(state.choice) === job.choice && !translatedDocConfirmed();
+  }
+  function releaseJobRef(job) {
+    const blk = state.blk;
+    if (blk.primary === job) blk.primary = null;
+    if (blk.prefetch === job) blk.prefetch = null;
+  }
+  function startBlockJob(target2, kind) {
+    const blk = state.blk;
+    const job = {
+      epoch: blk.epoch,
+      choice: String(state.choice),
+      kind,
+      target: Number(target2) || 0,
+      window: null,
+      frags: null,
+      fetchingPlaylist: false,
+      tries: 0,
+      delay: 0,
+      timer: null,
+      cancelled: false
+    };
+    if (kind === "primary") {
+      cancelBlockJob(blk.primary);
+      blk.primary = job;
+    } else {
+      cancelBlockJob(blk.prefetch);
+      blk.prefetch = job;
+    }
+    runBlockJob(job);
+    return job;
+  }
+  function runBlockJob(job) {
+    if (!jobLive(job)) return;
+    if (!job.window) {
+      if (job.fetchingPlaylist) return;
+      job.fetchingPlaylist = true;
+      api.text(segmentPlaylistPath("translated")).then((body) => {
+        job.fetchingPlaylist = false;
+        if (!jobLive(job)) return;
+        const rows = parseSubtitlePlaylist(body);
+        if (!rows.length) {
+          blockJobFailed(job);
+          return;
+        }
+        state.blk.rows = rows;
+        const win = blockWindow(rows, job.target);
+        if (!win) {
+          blockJobFailed(job);
+          return;
+        }
+        job.window = win;
+        job.frags = win.rows.map((row) => ({
+          uri: row.uri,
+          cues: null,
+          pending: false,
+          failed: false
+        }));
+        runBlockJob(job);
+      }).catch((err) => {
+        job.fetchingPlaylist = false;
+        if (!jobLive(job)) return;
+        if (err && (err.name === "AbortError" || err.aborted)) return;
+        blockJobFailed(job);
+      });
+      return;
+    }
+    let started = false;
+    for (let i = 0; i < job.frags.length; i++) {
+      const f = job.frags[i];
+      if (f.cues !== null || f.pending) continue;
+      f.pending = true;
+      f.failed = false;
+      started = true;
+      api.text(segmentPath(f.uri)).then((body) => {
+        f.pending = false;
+        if (!jobLive(job)) return;
+        f.cues = parseVtt(body);
+        maybeFinishBlockAttempt(job);
+      }).catch((err) => {
+        f.pending = false;
+        if (!jobLive(job)) return;
+        if (err && (err.name === "AbortError" || err.aborted)) return;
+        f.failed = true;
+        maybeFinishBlockAttempt(job);
+      });
+    }
+    if (!started) maybeFinishBlockAttempt(job);
+  }
+  function blockAttemptSettled(job) {
+    for (let i = 0; i < job.frags.length; i++) {
+      const f = job.frags[i];
+      if (f.pending) return false;
+      if (f.cues === null && !f.failed) return false;
+    }
+    return true;
+  }
+  function maybeFinishBlockAttempt(job) {
+    if (!jobLive(job)) return;
+    if (!job.frags || !blockAttemptSettled(job)) return;
+    let allGood = true;
+    for (let i = 0; i < job.frags.length; i++) {
+      if (job.frags[i].cues === null) {
+        allGood = false;
+        break;
+      }
+    }
+    if (allGood) blockJobDone(job);
+    else blockJobFailed(job);
+  }
+  function blockJobDone(job) {
+    releaseJobRef(job);
+    const win = job.window;
+    const cues = mergeCues(job.frags.map((f) => f.cues || []));
+    let until = win.until;
+    if (cues.length) until = Math.max(until, cues[cues.length - 1].end);
+    const block = {
+      key: win.key,
+      startIdx: win.startIdx,
+      from: win.from,
+      until,
+      cues
+    };
+    const blk = state.blk;
+    blk.blocks = blk.blocks.filter((x) => x.key !== block.key && x.startIdx !== block.startIdx);
+    blk.blocks.push(block);
+    blk.blocks.sort((a, b) => a.from - b.from);
+    blk.failed = false;
+    paint();
+  }
+  function blockJobFailed(job) {
+    if (!jobLive(job)) return;
+    job.tries++;
+    if (job.tries > BLOCK_RETRY_TRIES) {
+      releaseJobRef(job);
+      failTranslatedBlocks();
+      return;
+    }
+    const delay = job.delay || BLOCK_RETRY_MS;
+    job.delay = Math.min(BLOCK_RETRY_MAX_MS, Math.round(delay * 1.6));
+    job.timer = setTimeout(() => {
+      job.timer = null;
+      if (!jobLive(job)) return;
+      runBlockJob(job);
+    }, delay);
+    if (job.timer && typeof job.timer.unref === "function") job.timer.unref();
+    paint();
+  }
+  function failTranslatedBlocks() {
+    const blk = state.blk;
+    if (blk.failed) return;
+    cancelBlockJob(blk.primary);
+    cancelBlockJob(blk.prefetch);
+    blk.primary = null;
+    blk.prefetch = null;
+    if (blk.prefetchTimer) clearTimeout(blk.prefetchTimer);
+    blk.prefetchTimer = null;
+    blk.failed = true;
+    setLiveNotice("");
+    setNotice(NOTICE_UNAVAILABLE);
+    startFallbackOriginal();
+    paint();
+  }
+  function startFallbackOriginal() {
+    const gen = state.gen;
     const track = originalOf(state.tracks);
     if (!track) return;
     const id = String(track.id);
@@ -17754,7 +18003,52 @@ function createSubs(ctx) {
     state.fbTries = 0;
     state.fbDelay = 0;
     readFallback(gen, id);
-    paint();
+  }
+  function ensureBlockPrefetch(block) {
+    const blk = state.blk;
+    const target2 = block.until;
+    if (blk.failed || translatedDocConfirmed()) return;
+    if (blockAt(target2)) return;
+    if (blk.prefetch && jobCovers(blk.prefetch, target2)) return;
+    if (blk.primary && jobCovers(blk.primary, target2)) return;
+    if (blk.prefetchTimer) return;
+    if (blk.rows) {
+      const next = blockWindow(blk.rows, target2);
+      if (!next || next.key === block.key || next.startIdx <= block.startIdx) return;
+      if (next.from < block.until - 0.01) return;
+    }
+    const epoch = blk.epoch;
+    blk.prefetchTimer = setTimeout(() => {
+      blk.prefetchTimer = null;
+      if (epoch !== state.blk.epoch) return;
+      if (!isTranslatedId(state.choice) || translatedDocConfirmed() || state.blk.failed) return;
+      if (blockAt(target2)) return;
+      if (blk.prefetch && jobCovers(blk.prefetch, target2)) return;
+      startBlockJob(target2, "prefetch");
+    }, BLOCK_PREFETCH_DELAY_MS);
+    if (blk.prefetchTimer && typeof blk.prefetchTimer.unref === "function") blk.prefetchTimer.unref();
+  }
+  function ensureTranslatedBlock() {
+    if (!isTranslatedId(state.choice)) return;
+    const blk = state.blk;
+    if (translatedDocConfirmed() || blk.failed) return;
+    const at = Number(video.currentTime) || 0;
+    const covering = blockAt(at);
+    if (covering) {
+      ensureBlockPrefetch(covering);
+      return;
+    }
+    if (blk.primary && jobCovers(blk.primary, at)) return;
+    if (blk.prefetch && jobCovers(blk.prefetch, at)) return;
+    if (blk.prefetch) {
+      cancelBlockJob(blk.prefetch);
+      blk.prefetch = null;
+    }
+    if (blk.prefetchTimer) {
+      clearTimeout(blk.prefetchTimer);
+      blk.prefetchTimer = null;
+    }
+    startBlockJob(at, "primary");
   }
   function readFallback(gen, id) {
     if (state.fbPending) return;
@@ -17800,6 +18094,7 @@ function createSubs(ctx) {
     state.fbDelay = 0;
     state.fallback = null;
     resetSegmentBridge();
+    clearTranslatedBlocks();
   }
   function resetSegmentBridge() {
     state.seg = null;
@@ -17812,8 +18107,11 @@ function createSubs(ctx) {
     const kind = segmentedKind();
     if (!kind) return;
     if (state.doc && String(state.doc.id) === String(state.choice)) return;
+    if (kind === "translated") {
+      ensureTranslatedBlock();
+      return;
+    }
     if (state.segBusy || state.segClosed) return;
-    if (kind === "translated" && state.docWaitAt && !documentRetryOpen(state.docWaitAt, Date.now())) return;
     const at = Number(video.currentTime) || 0;
     const now = Date.now();
     if (now - state.segAt < state.segDelay) return;
@@ -18006,6 +18304,8 @@ function createSubs(ctx) {
     state.painted = null;
     if (!layer) return;
     layer.textContent = "";
+    layer.classList.remove("is-loading");
+    layer.removeAttribute("aria-busy");
     layer.style.display = "none";
   }
   function hideNativeTracks() {
@@ -18018,37 +18318,68 @@ function createSubs(ctx) {
     }
   }
   function captionAt(time) {
-    const sources = [state.doc, state.seg, state.fallback];
-    for (let i = 0; i < sources.length; i++) {
-      const entry = sources[i];
-      if (!entry || !entry.cues) continue;
-      const cue = cueAt(entry.cues, time);
-      if (cue) return { text: cue.text, translated: entry !== state.fallback };
+    if (state.doc && state.doc.cues) {
+      const cue = cueAt(state.doc.cues, time);
+      if (cue) return { text: cue.text, translated: true };
+      if (isTranslatedId(state.choice)) return { text: "", translated: true };
+    }
+    if (isTranslatedId(state.choice)) {
+      if (translatedDocConfirmed()) return { text: "", translated: true };
+      const block = blockAt(time);
+      if (block) {
+        const cue = cueAt(block.cues, time);
+        return { text: cue ? cue.text : "", translated: true };
+      }
+      if (state.blk.failed && state.fallback && state.fallback.cues) {
+        const cue = cueAt(state.fallback.cues, time);
+        if (cue) return { text: cue.text, translated: false };
+      }
+      return { text: "", translated: false };
+    }
+    if (state.seg && state.seg.cues) {
+      const cue = cueAt(state.seg.cues, time);
+      if (cue) return { text: cue.text, translated: true };
     }
     return { text: "", translated: false };
   }
-  function translationPending() {
-    const chosen = byId(state.choice);
-    if (!chosen || !chosen.translated) return false;
-    return !(state.doc && String(state.doc.id) === String(state.choice));
+  function blockLoading(time) {
+    if (!isTranslatedId(state.choice)) return false;
+    if (translatedDocConfirmed()) return false;
+    if (state.blk.failed) return false;
+    return !blockAt(time);
   }
   function paint() {
     hideNativeTracks();
-    const shown = captionAt(Number(video.currentTime) || 0);
+    readSegments();
+    const at = Number(video.currentTime) || 0;
+    const loading = blockLoading(at);
+    const shown = loading ? { text: BLOCK_LOADING, translated: true } : captionAt(at);
     const layer = ensureLayer();
-    if (layer && shown.text !== state.painted) {
-      state.painted = shown.text;
-      if (!shown.text) {
-        layer.textContent = "";
-        layer.style.display = "none";
-      } else {
-        place();
-        layer.textContent = shown.text;
-        layer.style.display = "block";
+    if (layer) {
+      const key = loading ? "L" : shown.text ? "C:" + shown.text : "N";
+      if (key !== state.painted) {
+        state.painted = key;
+        if (loading) {
+          place();
+          layer.textContent = BLOCK_LOADING;
+          layer.classList.add("is-loading");
+          layer.setAttribute("aria-busy", "true");
+          layer.style.display = "block";
+        } else if (shown.text) {
+          place();
+          layer.textContent = shown.text;
+          layer.classList.remove("is-loading");
+          layer.removeAttribute("aria-busy");
+          layer.style.display = "block";
+        } else {
+          layer.textContent = "";
+          layer.classList.remove("is-loading");
+          layer.removeAttribute("aria-busy");
+          layer.style.display = "none";
+        }
       }
     }
-    setLiveNotice(state.notice === NOTICE_HEAD_STALLED ? NOTICE_HEAD_STALLED : translationPending() && !shown.translated ? NOTICE_TRANSLATING : "");
-    readSegments();
+    setLiveNotice(state.notice === NOTICE_HEAD_STALLED ? NOTICE_HEAD_STALLED : loading ? NOTICE_TRANSLATING : "");
   }
   function destroy() {
     stopClock();
