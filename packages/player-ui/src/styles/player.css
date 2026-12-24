@@ -632,6 +632,17 @@
   white-space: nowrap;
 }
 
+/* The translated block loading state (spec 45): same caption box and font as
+   a real cue, only dimmed with a slow opacity breath — no layout shift, and
+   the animation stops under prefers-reduced-motion. */
+.lp-root .pl-captions.is-loading {
+  animation: lp-pl-captions-loading 1400ms ease-in-out infinite;
+}
+@keyframes lp-pl-captions-loading {
+  0%, 100% { opacity: 0.72; }
+  50% { opacity: 1; }
+}
+
 /* The foot of the subtitle menu when there is something to explain — the
    translator is down, the caption document never arrived. A note, not a row:
    muted, smaller, never a focus target (it carries no `.pl-menu-item`). */
@@ -706,6 +717,7 @@
 .lp-root .pl-vol-pop,
 .lp-root .pl-toast,
 .lp-root .pl-vol-tip,
+.lp-root .pl-captions.is-loading,
 .lp-root .pl-menu {
     transition: none !important;
     animation: none !important;
