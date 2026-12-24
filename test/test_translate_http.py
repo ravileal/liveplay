@@ -227,6 +227,29 @@ class HttpTranslatorTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             translator.translate_vtt(body, strict=True)
 
+    def test_yield_hook_is_called_before_each_batch(self):
+        count = 10
+        translations = {"Line %d" % n: "Linha %d" % n for n in range(count)}
+        post, calls = fake_service(translations)
+        translator = HttpTranslator("http://translator:8080", poster=post)
+        seen = []
+
+        def hook():
+            seen.append(calls["count"])
+
+        translator.translate_vtt(document_with_cues(count), batch_cues=3,
+                                 yield_hook=hook)
+
+        # 10 cues / 3 per batch = 4 batches; the hook runs before each one,
+        # including the first, so the document can yield before competing.
+        self.assertEqual([0, 1, 2, 3], seen)
+
+    def test_subtitle_translator_accepts_yield_hook_for_parity(self):
+        translator = translate.SubtitleTranslator("/nonexistent-model-dir")
+        with mock.patch.object(translator, "available", return_value=False):
+            out = translator.translate_vtt(VTT, yield_hook=lambda: None)
+        self.assertEqual(VTT, out)
+
 
 class DocumentFailurePolicyTest(unittest.TestCase):
     """The strict document path retries then splits; a segment still falls back.
@@ -485,6 +508,295 @@ class TranslatePreExtractionTest(unittest.TestCase):
         self.assertEqual(second.status, 200)
         self.assertEqual(len(starts), 1, "one extraction for one track")
         self.assertEqual(len(self.engine._sub_full), 1)
+
+
+class _HlsReply:
+    """Handler stand-in capturing either ``_send_bytes`` or ``_json``."""
+
+    def __init__(self, path="/hls/abc123/0/vtt00000.pt.vtt"):
+        self.path = path
+        self.status = None
+        self.body = None
+        self.ctype = None
+        self.payload = None
+        self.extra_headers = None
+
+    def _json(self, status, payload, extra_headers=None):
+        self.status = int(status)
+        self.payload = payload
+        self.extra_headers = extra_headers
+
+    def _send_bytes(self, body, ctype, status=200, cache="no-store", cors=False):
+        self.status = int(status)
+        self.body = body
+        self.ctype = ctype
+
+    def _segment_not_ready(self):
+        self._json(503, {"error": "segment not ready", "retryAfter": 2},
+                   extra_headers={"Retry-After": "2"})
+
+
+class TranslatedFragmentRouteTest(unittest.TestCase):
+    """The ``.pt.vtt`` HLS route: 200 for non-translatable, 503 for transient."""
+
+    PT_FRAGMENT = (
+        "WEBVTT\n"
+        "\n"
+        "00:00:01.000 --> 00:00:02.000\n"
+        "Você não vai acreditar nisso!\n"
+    )
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.rpc = FakeRpc([{"index": 0, "name": "ep.mkv", "length": 1 << 20}])
+        self.engine = stream.StreamEngine(
+            self.rpc, self.tmp.name, self.tmp.name, "http://127.0.0.1:9")
+        self.engine.ensure_hls = lambda *a, **k: None
+        self.key = ("abc123", 0)
+        self.engine._subs[self.key] = {
+            "index": 2, "lang": "eng", "title": "English subs",
+            "name": "Português (auto)", "translate": True, "duration": 1420.0,
+        }
+        self.out_dir = self.engine._hls_out_dir(*self.key)
+        os.makedirs(self.out_dir, exist_ok=True)
+        self.source_path = os.path.join(self.out_dir, "vtt00000.vtt")
+
+    def _write_source(self, body):
+        with open(self.source_path, "w", encoding="utf-8", newline="") as fh:
+            fh.write(body)
+
+    def _route(self):
+        handler = _HlsReply()
+        with mock.patch.object(main, "ENGINE", self.engine), \
+                mock.patch.object(main, "RPC", None):
+            main.Handler._hls(handler, *self.key, "vtt00000.pt.vtt")
+        return handler
+
+    def test_pt_br_fragment_answers_200_text_vtt_and_caches(self):
+        self._write_source(self.PT_FRAGMENT)
+        translator = StaticTranslator(result=self.PT_FRAGMENT)
+        self.engine._translator = translator
+        # ANTES
+        self.assertEqual({}, self.engine._translated)
+        self.assertEqual([], translator.calls)
+
+        # DURANTE
+        with mock.patch.object(stream.log, "warning") as warning:
+            handler = self._route()
+
+        # DEPOIS: positive (200 text/vtt with the source body) and negative
+        # (no translator call, no 503 payload, refusal not logged).
+        self.assertEqual(200, handler.status)
+        self.assertEqual("text/vtt; charset=utf-8", handler.ctype)
+        self.assertEqual(self.PT_FRAGMENT.encode("utf-8"), handler.body)
+        self.assertIsNone(handler.payload)
+        self.assertEqual([], translator.calls)
+        self.assertEqual(1, len(self.engine._translated))
+        warning.assert_not_called()
+
+    def test_transient_failure_still_answers_503_and_caches_nothing(self):
+        self._write_source(VTT)
+        translator = StaticTranslator(fail=True)
+        self.engine._translator = translator
+        # ANTES
+        self.assertEqual({}, self.engine._translated)
+
+        # DURANTE
+        handler = self._route()
+
+        # DEPOIS: positive (503 not ready + retry hint) and negative (no body,
+        # nothing cached, never a 200 with the source).
+        self.assertEqual(503, handler.status)
+        self.assertIsNone(handler.body)
+        self.assertEqual(2, len(translator.calls))
+        self.assertEqual({}, self.engine._translated)
+        self.assertEqual("segment not ready", handler.payload["error"])
+
+
+class FragmentPriorityTest(unittest.TestCase):
+    """B5/B6: live fragments gate the whole-document translation batches."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.rpc = FakeRpc([{"index": 0, "name": "ep.mkv", "length": 1 << 20}])
+        self.engine = stream.StreamEngine(
+            self.rpc, self.tmp.name, self.tmp.name, "http://127.0.0.1:9")
+        self.frag_key = ("abc123", 0)
+        self.engine._subs[self.frag_key] = {
+            "index": 2, "lang": "eng", "title": "English subs",
+            "name": "Português (auto)", "translate": True, "duration": 1420.0,
+        }
+        self.out_dir = self.engine._hls_out_dir(*self.frag_key)
+        os.makedirs(self.out_dir, exist_ok=True)
+        with open(os.path.join(self.out_dir, "vtt00000.vtt"), "w",
+                  encoding="utf-8") as fh:
+            fh.write("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHello there\n")
+        self.doc_resolved = {"ordinal": 1, "translated": True, "index": 2,
+                             "source_ordinal": 0}
+        self.doc_key = ("h", 0, 1, True)
+        self.doc_path = self.engine._full_subtitle_path(
+            "h", 0, self.doc_resolved)
+        self.doc_entry = {
+            "path": self.doc_path, "thread": None, "proc": None,
+            "started": 0.0, "last_access": 0.0,
+        }
+
+    def _translations(self, count=4):
+        table = {"Line %d" % n: "Linha %d" % n for n in range(count)}
+        table["Hello there"] = "Olá"
+        return table
+
+    def test_document_yields_between_batches_and_fragment_passes_ahead(self):
+        self.engine.fragment_priority_quiet_s = 0.0
+        translations = self._translations(4)
+        first_started = threading.Event()
+        release_first = threading.Event()
+        doc_posts = []
+        frag_posts = []
+
+        def post(_url, payload, _timeout):
+            texts = [cue["text"] for cue in payload["cues"]]
+            if any(text.startswith("Line ") for text in texts):
+                doc_posts.append(texts)
+                if len(doc_posts) == 1:
+                    first_started.set()
+                    if not release_first.wait(5.0):
+                        raise TimeoutError("test did not release the first batch")
+            else:
+                frag_posts.append(texts)
+            return {"cues": [{"id": cue["id"], "text": translations[cue["text"]]}
+                             for cue in payload["cues"]]}
+
+        self.engine._translator = HttpTranslator(
+            "http://translator:8080", poster=post)
+        self.engine._translated_source_document = (
+            lambda *a, **k: document_with_cues(4))
+
+        # ANTES: fragments idle, nothing posted, document absent.
+        self.assertFalse(self.engine.fragments_prioritized())
+        self.assertEqual([], doc_posts)
+        self.assertFalse(os.path.exists(self.doc_path))
+
+        worker = threading.Thread(
+            target=self.engine._run_full_subtitle,
+            args=(self.doc_key, "h", 0, dict(self.doc_resolved),
+                  dict(self.doc_entry)))
+        with mock.patch.object(translate, "TRANSLATOR_BATCH_CUES", 2):
+            worker.start()
+            self.assertTrue(first_started.wait(5.0))
+
+            # DURANTE: fragment becomes active while batch 1 is in flight.
+            # Batch 2 must not start; a fragment request completes meanwhile.
+            with self.engine.fragment_request():
+                self.assertTrue(self.engine.fragments_prioritized())
+                release_first.set()
+                time.sleep(0.2)
+                self.assertEqual(1, len(doc_posts),
+                                 "no document batch while a fragment is active")
+                self.assertTrue(worker.is_alive())
+
+                data = self.engine.translated_vtt(
+                    *self.frag_key, "vtt00000.pt.vtt")
+                self.assertIn("Olá".encode("utf-8"), data)
+                self.assertNotIn(b"Hello there", data)
+                self.assertEqual(1, len(frag_posts))
+                self.assertEqual(1, len(doc_posts),
+                                 "the fragment passed ahead of the document")
+
+            # Release the gate: the document resumes and finishes.
+            worker.join(10.0)
+            self.assertFalse(worker.is_alive())
+
+        # DEPOIS: positive (both batches, file written, no error) and negative
+        # (no leftover .part, gate idle, no extra fragment requests).
+        self.assertEqual(2, len(doc_posts))
+        self.assertTrue(os.path.exists(self.doc_path))
+        self.assertFalse(os.path.exists(self.doc_path + ".part"))
+        self.assertNotIn(self.doc_key, self.engine._sub_full_err)
+        self.assertFalse(self.engine.fragments_prioritized())
+        self.assertEqual(1, len(frag_posts))
+        with open(self.doc_path, encoding="utf-8") as fh:
+            text = fh.read()
+        self.assertIn("Linha 0", text)
+        self.assertIn("Linha 3", text)
+        self.assertNotIn("Line 0", text)
+
+    def test_recent_fragment_activity_holds_the_first_batch_until_quiet(self):
+        self.engine.fragment_priority_quiet_s = 0.4
+        translations = self._translations(4)
+        doc_posts = []
+
+        def post(_url, payload, _timeout):
+            doc_posts.append([cue["text"] for cue in payload["cues"]])
+            return {"cues": [{"id": cue["id"], "text": translations[cue["text"]]}
+                             for cue in payload["cues"]]}
+
+        self.engine._translator = HttpTranslator(
+            "http://translator:8080", poster=post)
+        self.engine._translated_source_document = (
+            lambda *a, **k: document_with_cues(4))
+
+        # ANTES: a recent fragment request marks the gate busy.
+        self.engine.touch_fragment_activity()
+        self.assertTrue(self.engine.fragments_prioritized())
+        self.assertEqual([], doc_posts)
+
+        worker = threading.Thread(
+            target=self.engine._run_full_subtitle,
+            args=(self.doc_key, "h", 0, dict(self.doc_resolved),
+                  dict(self.doc_entry)))
+        worker.start()
+        # DURANTE: the first batch waits out the quiet window.
+        time.sleep(0.05)
+        self.assertEqual([], doc_posts,
+                         "the document must not start a batch during the quiet window")
+        self.assertTrue(worker.is_alive())
+
+        worker.join(5.0)
+        # DEPOIS: fragments idle, document concluded and cached.
+        self.assertFalse(worker.is_alive())
+        self.assertFalse(self.engine.fragments_prioritized())
+        self.assertEqual(1, len(doc_posts))
+        self.assertTrue(os.path.exists(self.doc_path))
+        self.assertNotIn(self.doc_key, self.engine._sub_full_err)
+
+    def test_idle_fragments_document_concludes_and_route_serves(self):
+        candidate = {"index": 2, "codec": "ass", "lang": "eng",
+                     "title": "English"}
+        self.engine._probe_subtitle_streams = lambda _h, _i: ([candidate], 1400.0)
+        self.engine._subs.clear()
+        translated = VTT.replace("Hello\nworld", "Olá\nmundo") \
+                        .replace("<i>Don't you dare!</i>", "<i>Não ouse!</i>")
+        translator = StaticTranslator(result=translated)  # legacy stub, no hook
+        self.engine._translator = translator
+        self.engine._translated_source_document = lambda *a, **k: VTT
+        resolved = self.engine._resolve_subtitle_track("h", 0, "1")
+        key = ("h", 0, int(resolved["ordinal"]), True)
+        entry = {
+            "path": self.engine._full_subtitle_path("h", 0, resolved),
+            "thread": None, "proc": None, "started": 0.0, "last_access": 0.0,
+        }
+
+        # ANTES: fragments idle, no translator call, no document file.
+        self.assertFalse(self.engine.fragments_prioritized())
+        self.assertEqual([], translator.calls)
+        self.assertFalse(os.path.exists(entry["path"]))
+
+        # DURANTE: idle gate lets the whole-document pass run.
+        self.engine._run_full_subtitle(key, "h", 0, dict(resolved), entry)
+
+        # DEPOIS: positive (document cached, strict call, route serves the
+        # translated document) and negative (no error, no .part leak).
+        self.assertTrue(os.path.exists(entry["path"]))
+        self.assertFalse(os.path.exists(entry["path"] + ".part"))
+        self.assertNotIn(key, self.engine._sub_full_err)
+        self.assertEqual(1, len(translator.calls))
+        self.assertTrue(translator.calls[0]["strict"])
+        body = self.engine.subtitle_vtt_document("h", 0, "1")
+        self.assertIn("Olá".encode("utf-8"), body)
+        self.assertNotIn(b"Hello\nworld", body)
 
 
 class StaticTranslator:

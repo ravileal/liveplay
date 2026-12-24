@@ -22,6 +22,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app"))
 
 import stream as stream_mod  # noqa: E402
+import translate as translate_mod  # noqa: E402
 
 
 def _engine(tmpdir):
@@ -249,9 +250,26 @@ SOURCE_FRAGMENT = (
     "{translator note}Hello there\n"
 )
 
+PT_SOURCE_FRAGMENT = (
+    "WEBVTT\n"
+    "\n"
+    "00:00:44.000 --> 00:00:48.000\n"
+    "<i>Você não vai acreditar nisso!</i>\n"
+    "\n"
+    "00:00:48.000 --> 00:00:52.000\n"
+    "Amanhã de manhã, tudo bem?\n"
+)
+
+LYRIC_FRAGMENT = (
+    "WEBVTT\n"
+    "\n"
+    "00:00:44.000 --> 00:00:48.000\n"
+    "CHA-LA HEAD-CHA-LA\n"
+)
+
 
 class _FragmentTranslator:
-    """Only the two methods ``translated_vtt`` uses."""
+    """Only the two methods ``translated_vtt`` uses (legacy stub signature)."""
 
     def __init__(self, answer):
         self.answer = answer
@@ -267,16 +285,50 @@ class _FragmentTranslator:
         return self.answer
 
 
-class TranslatedFragmentTest(unittest.TestCase):
-    """One ``*.pt.vtt`` fragment: a translation that changed nothing is refused.
+class PortugueseDetectionTest(unittest.TestCase):
+    """The pt-BR helper looks only at cue text; common English stays English."""
 
-    Measured live: ``vtt00011.pt.vtt`` was served with the ORIGINAL English text
-    and HTTP 200 (the cue still carried the translator's own
-    ``{translator note}`` braces), so the caption layer painted English while
-    the "traduzindo" notice was hidden, and the untranslated body was cached in
-    memory for the rest of the session. The whole-document path already refused
-    a document equal to its source; the fragment path has to apply the same
-    rule — and never store the refusal in the per-version cache.
+    def test_portuguese_cue_text_is_detected(self):
+        self.assertTrue(translate_mod.is_portuguese_vtt(PT_SOURCE_FRAGMENT))
+
+    def test_common_english_is_not_classified_as_portuguese(self):
+        english = [
+            SOURCE_FRAGMENT,
+            LYRIC_FRAGMENT,
+            "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n"
+            "I don't know what you are talking about.\n",
+            "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n"
+            "The quick brown fox jumps over the lazy dog.\n",
+            "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nNo, do it now.\n",
+        ]
+        for body in english:
+            with self.subTest(body=body):
+                self.assertFalse(translate_mod.is_portuguese_vtt(body))
+
+    def test_headers_notes_timings_and_tags_are_not_cue_text(self):
+        note_only = ("WEBVTT\n"
+                     "NOTE Vocês não vão acreditar nisso\n\n"
+                     "00:00:01.000 --> 00:00:02.000\n"
+                     "Hello there\n")
+        tagged = ("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n"
+                  "<i>Olá</i>\n")
+
+        self.assertFalse(translate_mod.is_portuguese_vtt(note_only))
+        self.assertTrue(translate_mod.is_portuguese_vtt(tagged))
+        self.assertFalse(translate_mod.is_portuguese_vtt(""))
+
+
+class TranslatedFragmentTest(unittest.TestCase):
+    """One ``*.pt.vtt`` fragment: transient failures retry, non-translatable text
+    is a 200 passthrough cached by source version.
+
+    B1: a source already in pt-BR never reaches the translator.
+    B2: a translation that normalises equal to its source (lyrics, proper noun,
+        interjection) is served from the source cache after at most 2 attempts,
+        and the second read comes from the cache.
+    B3: a real translator failure still refuses with FileNotFoundError (503)
+        and caches nothing.
+    B4: a real translation is served and cached as before.
     """
 
     def setUp(self):
@@ -284,45 +336,118 @@ class TranslatedFragmentTest(unittest.TestCase):
         self.engine = _engine(self.tmp)
         self.key = ("abc123", 0)
         self.engine._subs[self.key] = _plan()
-        out_dir = self.engine._hls_out_dir(*self.key)
-        os.makedirs(out_dir, exist_ok=True)
-        with open(os.path.join(out_dir, "vtt00011.vtt"), "w",
-                  encoding="utf-8") as fh:
-            fh.write(SOURCE_FRAGMENT)
+        self.out_dir = self.engine._hls_out_dir(*self.key)
+        os.makedirs(self.out_dir, exist_ok=True)
         self.name = "vtt00011.pt.vtt"
+        self._write_source(SOURCE_FRAGMENT)
+
+    def _write_source(self, body):
+        with open(os.path.join(self.out_dir, "vtt00011.vtt"), "w",
+                  encoding="utf-8", newline="") as fh:
+            fh.write(body)
+
+    def _cache_key(self):
+        path = os.path.join(self.out_dir, "vtt00011.vtt")
+        stat = os.stat(path)
+        return (path, stat.st_mtime_ns, stat.st_size)
 
     def _serve(self, answer):
         translator = _FragmentTranslator(answer)
         self.engine._translator = translator
         return translator
 
-    def test_a_fragment_that_equals_its_source_is_refused_not_cached(self):
-        translator = self._serve(SOURCE_FRAGMENT)
-
-        with self.assertRaises(FileNotFoundError):
-            self.engine.translated_vtt(*self.key, self.name)
-
-        self.assertEqual({}, self.engine._translated,
-                         "English must never be cached as the translated version")
-        self.assertEqual(2, translator.calls,
-                         "the fragment was re-translated once before refusing it")
-
-    def test_the_refusal_does_not_depend_on_line_endings(self):
-        self._serve(SOURCE_FRAGMENT.replace("\n", "\r\n") + "\n")
-
-        with self.assertRaises(FileNotFoundError):
-            self.engine.translated_vtt(*self.key, self.name)
-
+    def test_pt_br_fragment_is_served_and_cached_without_the_translator(self):
+        self._write_source(PT_SOURCE_FRAGMENT)
+        translator = self._serve(PT_SOURCE_FRAGMENT)
+        key = self._cache_key()
+        # ANTES: nothing cached, translator never called, no refusal logged.
         self.assertEqual({}, self.engine._translated)
+        self.assertEqual(0, translator.calls)
+
+        with mock.patch.object(stream_mod.log, "warning") as warning:
+            # DURANTE: the call resolves from the cue-text pt-BR detector.
+            data = self.engine.translated_vtt(*self.key, self.name)
+
+        # DEPOIS: positive (source body, cached) and negative (no translator call,
+        # no refusal warning).
+        self.assertEqual(PT_SOURCE_FRAGMENT.encode("utf-8"), data)
+        self.assertEqual(1, len(self.engine._translated))
+        self.assertEqual(data, self.engine._translated[key])
+        self.assertEqual(0, translator.calls,
+                         "a pt-BR source must not reach the translator")
+        warning.assert_not_called()
+
+        # A second read comes from the cache: same bytes, still zero calls.
+        self.assertEqual(data, self.engine.translated_vtt(*self.key, self.name))
+        self.assertEqual(0, translator.calls)
+        self.assertEqual(1, len(self.engine._translated))
+
+    def test_fragment_equal_to_its_source_is_served_cached_after_two_calls(self):
+        translator = self._serve(SOURCE_FRAGMENT)
+        key = self._cache_key()
+        # ANTES
+        self.assertEqual({}, self.engine._translated)
+        self.assertEqual(0, translator.calls)
+
+        with mock.patch.object(stream_mod.log, "warning") as warning:
+            # DURANTE: one successful attempt returns the unchanged text, retried
+            # up to 2 times and then accepted as non-translatable.
+            data = self.engine.translated_vtt(*self.key, self.name)
+
+        # DEPOIS: positive (source cached, 200 path returns source) and negative
+        # (no more than 2 translator calls, no refusal warning).
+        self.assertEqual(SOURCE_FRAGMENT.encode("utf-8"), data)
+        self.assertEqual(2, translator.calls,
+                         "at most two attempts before accepting the source")
+        self.assertEqual(1, len(self.engine._translated))
+        self.assertEqual(data, self.engine._translated[key])
+        warning.assert_not_called()
+
+        # Second read is cache-only: same bytes and calls stay at 2.
+        self.assertEqual(data, self.engine.translated_vtt(*self.key, self.name))
+        self.assertEqual(2, translator.calls,
+                         "the cached passthrough is not re-translated")
+        self.assertEqual(1, len(self.engine._translated))
+
+    def test_lyric_fragment_is_a_cached_passthrough(self):
+        self._write_source(LYRIC_FRAGMENT)
+        translator = self._serve(LYRIC_FRAGMENT)
+
+        data = self.engine.translated_vtt(*self.key, self.name)
+
+        self.assertEqual(LYRIC_FRAGMENT.encode("utf-8"), data)
+        self.assertIn(self._cache_key(), self.engine._translated)
+        self.assertLessEqual(translator.calls, 2)
+
+    def test_passthrough_does_not_depend_on_line_endings(self):
+        crlf = SOURCE_FRAGMENT.replace("\n", "\r\n")
+        self._write_source(crlf)
+        translator = self._serve(SOURCE_FRAGMENT)  # LF, equal after normalizing
+
+        data = self.engine.translated_vtt(*self.key, self.name)
+
+        self.assertEqual(SOURCE_FRAGMENT.encode("utf-8"), data)
+        self.assertIn(self._cache_key(), self.engine._translated)
+        self.assertEqual(2, translator.calls)
 
     def test_a_failed_translation_is_refused_not_answered_with_the_source(self):
         translator = self._serve(RuntimeError("translator failed: 503"))
+        key = self._cache_key()
+        # ANTES
+        self.assertEqual({}, self.engine._translated)
+        self.assertEqual(0, translator.calls)
 
-        with self.assertRaises(FileNotFoundError):
-            self.engine.translated_vtt(*self.key, self.name)
+        # DURANTE: both attempts fail with the real exception.
+        with mock.patch.object(stream_mod.log, "warning") as warning:
+            with self.assertRaises(FileNotFoundError):
+                self.engine.translated_vtt(*self.key, self.name)
 
+        # DEPOIS: positive (failure logged) and negative (nothing cached, source
+        # is never answered as a translated 200, exactly two attempts).
+        self.assertNotIn(key, self.engine._translated)
         self.assertEqual({}, self.engine._translated)
         self.assertEqual(2, translator.calls)
+        self.assertTrue(warning.called)
 
     def test_a_real_translation_is_served_and_cached(self):
         translated = ("WEBVTT\n"
@@ -330,11 +455,13 @@ class TranslatedFragmentTest(unittest.TestCase):
                       "00:00:44.000 --> 00:00:48.000\n"
                       "Olá\n")
         translator = self._serve(translated)
+        key = self._cache_key()
 
         data = self.engine.translated_vtt(*self.key, self.name)
 
         self.assertEqual(translated.encode("utf-8"), data)
         self.assertEqual(1, len(self.engine._translated))
+        self.assertEqual(data, self.engine._translated[key])
         self.assertEqual(data, self.engine.translated_vtt(*self.key, self.name))
         self.assertEqual(1, translator.calls, "the second read comes from the cache")
 
