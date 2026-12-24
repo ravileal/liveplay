@@ -1087,7 +1087,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_bytes(
                     body, "application/vnd.apple.mpegurl", cache="no-store")
             if name.endswith(".pt.vtt"):
-                # Wait for the source cue first: translation needs that file.
+                # Mark live fragment activity before waiting for the source cue:
+                # the whole-document translation pass yields to these requests.
+                touch = getattr(ENGINE, "touch_fragment_activity", None)
+                if callable(touch):
+                    touch()
                 ENGINE.hls_ready_file(hash_str, index,
                                       name[:-len(".pt.vtt")] + ".vtt")
                 return self._send_bytes(

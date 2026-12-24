@@ -234,7 +234,7 @@ Rules:
 | GET | `/hls/{hash}/{index}/master.m3u8` | synthetic HLS master playlist declaring the subtitle group (`application/vnd.apple.mpegurl`, `Cache-Control: no-store`), starts ffmpeg |
 | GET | `/hls/{hash}/{index}/index_vtt.m3u8` | source subtitle playlist built from the segmenter's csv list (`vtt00000.vtt`…), `application/vnd.apple.mpegurl`, `Cache-Control: no-store`; a legal empty EVENT playlist (never 404) while the first segment is missing |
 | GET | `/hls/{hash}/{index}/index_vtt_pt.m3u8` | the same playlist with `vttNNNNN.pt.vtt` URIs, served only while translation is active; also a legal empty EVENT playlist before the first segment |
-| GET | `/hls/{hash}/{index}/vttNNNNN.pt.vtt` | translated WebVTT segment (`text/vtt; charset=utf-8`), 404 when translation is inactive or the segment is not ready |
+| GET | `/hls/{hash}/{index}/vttNNNNN.pt.vtt` | translated WebVTT segment (`text/vtt; charset=utf-8`); 200 with the source body cached when the source is already pt-BR or the translation equals the source (untranslatable: lyrics, names, interjections — never retried); 503 when translation is inactive, the source segment is not ready or the translator fails transiently (not cached) |
 | GET | `/hls/{hash}/{index}/{segment}` | segment bytes (`video/mp4`; `.vtt` as `text/vtt; charset=utf-8`), 404 if not produced yet |
 | GET | `/hls/local/{ref}/{name}` | the same three artefacts (`master.m3u8`, `index.m3u8`, segments/`init.mp4`) for a **library file**: `{ref}` is the absolute path in base64url (no padding), validated against `LIBRARY_ROOT`. 403 `{"error":"outside_library"}` for a path outside the root (also through a symlink), 404 `{"error":"not_found"}` for a missing file or undecodable ref; a file still being remuxed answers the usual 503 + `Retry-After` |
 | GET | `/api/local/subtitles?ref=…` | `{"tracks":[…]}` of that library file — same shape as `/api/torrents/{hash}/{index}/subtitles` |
@@ -418,11 +418,33 @@ Regras que os testes de `test/player-chrome.test.mjs` pinam:
 - Each cue is translated as one unit (its lines joined) and split into sentences first, because the model
   drops short leading sentences that share a line ("Don't you dare!" disappears). Inline `<i>`/`<b>` tags are
   preserved; timing lines and cue counts are identical to the original segment.
+- **Untranslatable is not a transient failure.** A fragment whose source is already pt-BR is detected
+  before the translator is called; a translation that comes back equal to its source after the two strict
+  attempts (a lyric, a proper name, an interjection) is also accepted as untranslatable. Both are served
+  with **200** carrying the source body and cached per file version (`mtime` + `size`), so the player never
+  retries them forever. A real translator error remains a transient **503** and is not cached.
+- **Live fragments have priority over the whole-document pass.** A `.pt.vtt` request marks fragment
+  activity in the engine (active count + last-request timestamp, short quiet window `FRAGMENT_PRIORITY_QUIET_S`,
+  default ~2 s). The translated whole-document worker yields between batches while fragments are active or
+  recent — including before its first batch right after `POST …/translate` — and resumes when they go idle;
+  the document route and warm-up stay in place.
+- **Player behaviour (loading, initial block, prefetch).** The translated rendition does not paint the
+  original document as a stand-in while waiting. The player loads the initial block of translated fragments
+  around the playhead (`SEGMENT_WINDOW = 4`) and paints the translated caption only once that block is
+  resolved; meanwhile `.pl-captions` shows a visible loading state (`Traduzindo…`, class `is-loading`,
+  `aria-busy="true"`) and the menu note says `Traduzindo…` without “mostrando a legenda original”. After
+  the block appears, the next block is prefetched in the background while the translated text stays on
+  screen; a seek outside the loaded coverage returns to loading, a seek inside it repaints immediately, and
+  a silent gap inside a loaded block leaves the layer empty. A persistent transient failure keeps loading
+  with bounded retries and, only after the budget is exhausted, shows the durable notice
+  *“Tradução automática indisponível — usando a legenda original”* and allows the original fallback. The
+  translated whole document, when it arrives, takes over and stops the prefetch; switching to a native or
+  off track clears loading, prefetch, timers and state.
 - Env: `SUB_TRANSLATE=auto|off` (default `auto`), `ARGOS_MODEL_DIR` (default `/app/models/translate-en_pb-1_9`),
   `SUB_SOURCE_LANG` (debug knob: force the source track by tag, e.g. `en`). With `off`, the master playlist
-  keeps a single rendition and both translated endpoints answer 404. Without a usable translator (no model in
-  local mode, no URL in http mode) the master playlist keeps a single rendition and `POST …/translate`
-  answers 409.
+  keeps a single rendition and both translated endpoints answer 503 (`{"error":"segment not ready"}`).
+  Without a usable translator (no model in local mode, no URL in http mode) the master playlist keeps a
+  single rendition and `POST …/translate` answers 409.
 
 ### A faixa e a tradução são derivadas (player-ui)
 
@@ -499,7 +521,7 @@ cannot run says so at boot and answers 409 `local_translator_unavailable`).
 |---|---|---|
 | `TRANSLATOR_MODE` | `local` | `local` = Argos/CTranslate2 inside this process (historical; needs `--build-arg WITH_LOCAL_TRANSLATION=1`). `http` = no model loaded at all; each VTT segment is translated by `POST {TRANSLATOR_URL}/cues` — the mode of every stack consumer. |
 | `TRANSLATOR_URL` | *(empty)* | Service base URL, e.g. `http://translator:8080`. Required for `http`; without it translation stays off and the original track is served. |
-| `TRANSLATOR_TIMEOUT` | `8` | Seconds per `/cues` call. One retry, then the **original segment** is returned with 200 (the reason is logged) — a dead translator never breaks playback. |
+| `TRANSLATOR_TIMEOUT` | `8` | Seconds per `/cues` call. One retry per fragment; a real failure keeps the original track playing and the translated fragment answers 503 without caching (the player retries), while untranslatable content is served as 200 passthrough and cached. |
 | `PLAYER_TOKEN` | *(empty)* | When set, `/api/*`, `/hls/*` and `/stream/*` require `?token=<PLAYER_TOKEN>` **or** the `X-Player-Token` header; wrong/absent → 401 `{"error":"unauthorized"}`. `/api/health` and the page/static files stay open. |
 | `ALLOWED_ORIGINS` | *(empty)* | Comma-separated CORS allow-list. Empty keeps `*`; when set, `Access-Control-Allow-Origin` echoes only a listed `Origin` (plus `Vary: Origin`). |
 | `PLAYER_VERSION` | `0.1` | Value reported by `/api/session` and in `Server:`. |
@@ -515,9 +537,10 @@ POST {TRANSLATOR_URL}/cues
 
 Same cue count and order, `start`/`end` echoed, `<i>`/`<b>` preserved. The client rewrites only the cue payloads:
 the `WEBVTT` header, cue identifiers, timing lines (including cue settings such as `line:90%`) and the block order
-of the source segment survive untouched. An answer with a different cue count is treated as a failure (original
-segment served) rather than shuffled onto the wrong timings. Translation cache stays keyed by file version
-(`mtime` + `size`), same as the local mode.
+of the source segment survive untouched. An answer with a different cue count is treated as a failure rather
+than shuffled onto the wrong timings (the strict translated path answers 503 and does not cache; the lenient
+helper returns the original). Translation cache stays keyed by file version (`mtime` + `size`), same as the
+local mode.
 
 With `TRANSLATOR_MODE=http` and `SUB_TRANSLATE=auto` the `Português (auto)` rendition is announced exactly like
 in local mode (`SUB_TRANSLATE=off` still disables everything). `POST /api/torrents/{hash}/{index}/translate`
@@ -532,8 +555,9 @@ receives the same token in the query — otherwise the guard would answer 401 to
 ever be produced.
 
 Tests: `python3 test/test_translate_http.py` — no network, no ffmpeg, no Transmission. It covers the VTT rewrite
-(timing/settings/id/cue-count preservation, inline markup) and the fallback (dead service, exhausted retries,
-unusable answer → original segment), plus the explicit-translation switch and the token gate.
+(timing/settings/id/cue-count preservation, inline markup), the untranslatable 200 passthrough (source already
+pt-BR or answer equal to source, cached), the transient 503 without caching, the fragment-priority gate over
+the whole-document pass, plus the explicit-translation switch and the token gate.
 
 ## Local library file (no torrent, `?local=<ref>`)
 
@@ -715,7 +739,8 @@ Measured on 2026-11-07 with `docker compose up -d --build` on this host, downloa
    cue count identical to the original. In the browser the track `Português (auto)` was `showing`, 10 cues were
    loaded, the active cue "Outra pessoa entra e muda de novo, como eu?" rendered over the video, and switching
    to `Inglês` showed the original lines. With a Portuguese track present and no forcing, the master playlist
-   has a single rendition and both translated endpoints answer 404; `SUB_TRANSLATE=off` behaves the same.
+   has a single rendition and both translated endpoints answer 503 (`segment not ready`); `SUB_TRANSLATE=off`
+   behaves the same.
 8. Subtitle segmentation, measured on 2026-11-08 with a complete HEVC 1080p episode whose only text track is
    one `ass`/`eng` ("[Chihiro] Otome Game Sekai wa Mob ni Kibishii Sekai desu S2 - 12", 695 MB, 1420 s):
    `GET /hls/{hash}/0/master.m3u8` → `NAME="English" LANGUAGE="eng" URI="index_vtt.m3u8"` plus

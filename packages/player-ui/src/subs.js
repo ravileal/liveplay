@@ -9,11 +9,13 @@
  *
  * The translated rendition is published in the menu long before its document
  * exists (one strict whole-file translation pass, measured in minutes). The
- * layer therefore never waits with an empty screen: the original document is
- * read at once and stands in, with a discreet line saying so, and the
- * fragments of the translated rendition — which the engine writes one by one,
- * well before the document — are preferred whenever they already cover the
- * playhead. When the document lands the swap happens where the video is.
+ * layer never paints the original document as a stand-in: it loads the live
+ * block of translated fragments around the playhead (every fragment must
+ * answer 200) and shows a loading state until that block resolves, prefetching
+ * the next block in the background. Only after the block retry budget is
+ * exhausted does the unavailable notice appear and the original document
+ * become eligible as a fallback. When the whole-file document lands it takes
+ * over where the video is.
  */
 
 import { parseVtt, cueAt } from './vtt.js';
@@ -51,9 +53,10 @@ const DOC_RETRY_MAX_TRANSLATED_MS = 8000;
    completion, list retries). A server that keeps answering "not yet" gets a few
    chances and then the original track stays. */
 const ASK_MAX = 6;
-/* The original standing in for a translation that is not ready: its own
-   document can also be a moment late (the segmenter writes it on demand), so it
-   is retried a few times on a short backoff. */
+/* The original fallback, eligible only after the translated block retry budget
+   is exhausted (spec 45): its own document can also be a moment late (the
+   segmenter writes it on demand), so it is retried a few times on a short
+   backoff. */
 const FALLBACK_RETRY_MS = 700;
 const FALLBACK_RETRY_MAX_MS = 4000;
 const FALLBACK_RETRY_TRIES = 10;
@@ -66,7 +69,20 @@ const SEGMENT_HEADROOM = 6;
 const NOTICE_UNAVAILABLE = 'Tradução automática indisponível — usando a legenda original';
 const NOTICE_NO_DOCUMENT = 'Legenda ainda não disponível — tente outra faixa';
 const NOTICE_HEAD_STALLED = 'Download parado — a legenda aparece quando ele voltar';
-const NOTICE_TRANSLATING = 'Traduzindo… mostrando a legenda original';
+const NOTICE_TRANSLATING = 'Traduzindo…';
+/* The live translated block is assembled before anything is painted: every
+   fragment around the playhead must answer 200. A transient refusal keeps the
+   loading state and retries only the fragments that have not answered yet, on
+   this bounded backoff. Once the budget ends the viewer gets the durable
+   unavailable notice and only then the original document may stand in. */
+const BLOCK_LOADING = 'Traduzindo…';
+const BLOCK_RETRY_MS = 250;
+const BLOCK_RETRY_MAX_MS = 2000;
+const BLOCK_RETRY_TRIES = 5;
+const BLOCK_PREFETCH_DELAY_MS = 50;
+const BLOCK_REFRESH_MS = 200;
+const BLOCK_REFRESH_MAX_MS = 2000;
+const BLOCK_TARGET_TOLERANCE = 8;
 const CAPTION_FONT = 'clamp(17px, 2.4vh, 34px)';
 const CAPTION_FONT_BIG = 'clamp(24px, 3.4vh, 52px)';
 const CAPTION_SHADOW = '0 0 3px #000, 0 0 7px rgba(0, 0, 0, 0.85), ' +
@@ -122,16 +138,32 @@ export function createSubs(ctx) {
     layer: null,
     note: null,
     painted: null,
-    // The original document standing in while the chosen translated document is
-    // being written: `{ id, cues }`, with its own read/retry state.
+    // The original document, eligible only after the block retry budget is
+    // exhausted: `{ id, cues }`, with its own read/retry state. Normal loading
+    // paints the translated block or the loading state, never this original.
     fallback: null,
     fbTarget: '',
     fbPending: '',
     fbTimer: null,
     fbTries: 0,
     fbDelay: 0,
-    // Translated cues read from the rendition's own fragments, for the stretch
-    // of the file they cover: `{ cues, from, until }`. A bridge to the document.
+    // Live translated blocks (spec 45): resolved windows around the playhead,
+    // the job currently loading the block the viewer needs and one background
+    // prefetch of the next block. `epoch` invalidates late answers after a
+    // track change, seek elsewhere or the translated document taking over.
+    blk: {
+      epoch: 0,
+      blocks: [],
+      rows: null,
+      primary: null,
+      prefetch: null,
+      prefetchTimer: null,
+      refreshTimer: null,
+      refreshDelay: 0,
+      failed: false,
+    },
+    // Embedded rendition cues (a partial file whose whole document is not
+    // writable yet): `{ cues, from, until }`. A bridge to the document.
     seg: null,
     segBusy: false,
     segAt: 0,
@@ -143,8 +175,9 @@ export function createSubs(ctx) {
     // When the chosen translated document started being waited for. The retry
     // budget is a deadline measured from here, not a number of tries.
     docWaitAt: 0,
-    // '' | NOTICE_TRANSLATING — what the caption layer is standing in for. The
-    // durable notice below always wins over it.
+    // '' | NOTICE_TRANSLATING — the line while the translated block is loading.
+    // It never describes the original as a stand-in; the durable notice below
+    // always wins over it.
     noticeLive: '',
     // 'off' | 'on': whether the pt-BR rendition is the one in use. There is no
     // host option any more; the file's own tracks (and the download) decide.
@@ -277,8 +310,9 @@ export function createSubs(ctx) {
     if (ctx.ui && typeof ctx.ui.setHint === 'function') ctx.ui.setHint(message);
   }
 
-  /* The transient line of a translation that is not ready yet ("traduzindo…
-     mostrando o original"). It lives on its own element above the caption
+  /* The transient line while the translated block is loading ("Traduzindo…"),
+     never a claim that the original is standing in. It lives on its own
+     element above the caption
      rather than on the player's hint: the engine writes that hint on every
      manifest and fragment event, and a status line that disappears on the next
      fragment is not a notice. The menu shows it too, after the durable one. */
@@ -656,11 +690,14 @@ export function createSubs(ctx) {
     }
     const track = byId(value);
     if (!track) return;
-    // A track that is not the translation has nothing to stand in for: the
-    // original document is the document.
-    if (!track.translated && state.fbTarget) {
+    // A track that is not the translation has nothing to stand in for and no
+    // translated block: leaving the translation clears its loading state, jobs
+    // and prefetch before the native document is painted.
+    if (!track.translated) {
+      const wasTranslated = isTranslatedId(state.choice);
       stopStandby();
       setLiveNotice('');
+      if (wasTranslated) clear();
     }
     const same = String(state.choice) === value;
     // Selecting the row that is already confirmed is a no-op; selecting the
@@ -668,12 +705,13 @@ export function createSubs(ctx) {
     if (same && state.doc && String(state.doc.id) === value) { ctx.ui.markSelection(); return; }
     if (same && state.pending === value) return;
     if (!same) {
-      // Another track: its document wait, its retry schedule and its fragment
-      // bridge all start from zero.
+      // Another track: its document wait, its retry schedule, its live blocks
+      // and its fragment bridge all start from zero.
       state.docTries = 0;
       state.docWaitAt = 0;
       state.retryDelay = 0;
       resetSegmentBridge();
+      clearTranslatedBlocks();
     }
     state.choice = value;
     state.choiceKey = trackKey(track);
@@ -797,9 +835,12 @@ export function createSubs(ctx) {
     // is nothing left to read fragments for on this mount.
     if (translated) state.segClosed = true;
     if (String(state.choice) === String(value)) {
-      // Fragments of the translation on screen: there is nothing to apologise
-      // for, the viewer is already reading Portuguese.
-      setNotice(state.seg ? '' : (state.fallback ? NOTICE_UNAVAILABLE : NOTICE_NO_DOCUMENT));
+      // A live block on screen (or a persistent block failure already
+      // announced) is the truth; only a truly empty track gets the no-document
+      // line.
+      const live = isTranslatedId(value) && (state.blk.blocks.length > 0 || state.blk.failed);
+      setNotice(live ? (state.blk.failed ? NOTICE_UNAVAILABLE : '')
+        : (state.seg ? '' : (state.fallback ? NOTICE_UNAVAILABLE : NOTICE_NO_DOCUMENT)));
     }
     ctx.ui.markSelection();
   }
@@ -812,11 +853,12 @@ export function createSubs(ctx) {
     state.docWaitAt = 0;
     if (state.retryTimer) { clearTimeout(state.retryTimer); state.retryTimer = null; }
     state.doc = { id: value, cues };
-    // The document is the truth in full: the stand-in and the fragments read
-    // for a stretch of the file step aside.
+    // The document is the truth in full: the fallback, the blocks/prefetch and
+    // the fragments read for a stretch of the file step aside.
     stopStandby();
     setLiveNotice('');
     if (state.notice === NOTICE_NO_DOCUMENT) setNotice('');
+    if (isTranslatedId(value) && state.notice === NOTICE_UNAVAILABLE) setNotice('');
     paint();
     ctx.ui.markSelection();
   }
@@ -942,24 +984,386 @@ export function createSubs(ctx) {
     return hlsDir() + '/' + String(uri || '').replace(/^\/+/, '');
   }
 
-  /* The document of the chosen translated track is not here yet: start standing
-     in for it — the original document now, the translated fragments that are
-     already on disk at the same time. Idempotent, because the document retries
-     call this again. */
+  /* The chosen track is a translation whose document is not here yet. The
+     initial translated block is loaded before anything is painted; until all
+     of its fragments answer 200 the layer shows the loading state, never the
+     original document. Idempotent, because the document retries call this
+     again. */
   function startStandby(gen) {
     if (!isTranslatedId(state.choice)) { stopStandby(); return; }
     readSegments();
+    // Paint at once, even on a paused player: the viewer chose a translation
+    // that is being written, and the loading state is the truth to show.
+    paint();
+  }
+
+  /* ------------------------------------------------- live translated blocks */
+
+  function translatedDocConfirmed() {
+    return !!(state.doc && String(state.doc.id) === String(state.choice));
+  }
+
+  function blockCovers(block, time) {
+    return !!block && time >= block.from && time < block.until;
+  }
+
+  function blockAt(time) {
+    const blocks = state.blk.blocks;
+    for (let i = 0; i < blocks.length; i++) {
+      if (blockCovers(blocks[i], time)) return blocks[i];
+    }
+    return null;
+  }
+
+  function cancelBlockJob(job) {
+    if (!job) return;
+    job.cancelled = true;
+    if (job.timer) clearTimeout(job.timer);
+    job.timer = null;
+  }
+
+  function clearTranslatedBlocks() {
+    const blk = state.blk;
+    blk.epoch++;
+    cancelBlockJob(blk.primary);
+    cancelBlockJob(blk.prefetch);
+    blk.primary = null;
+    blk.prefetch = null;
+    if (blk.prefetchTimer) clearTimeout(blk.prefetchTimer);
+    blk.prefetchTimer = null;
+    if (blk.refreshTimer) clearTimeout(blk.refreshTimer);
+    blk.refreshTimer = null;
+    blk.refreshDelay = 0;
+    blk.blocks = [];
+    blk.rows = null;
+    blk.failed = false;
+  }
+
+  function blockWindow(rows, time) {
+    const selected = segmentsFor(rows, time, SEGMENT_WINDOW);
+    if (!selected.length) return null;
+    const startIdx = rows.indexOf(selected[0]);
+    if (startIdx < 0) return null;
+    const last = selected[selected.length - 1];
+    const from = Number(selected[0].start) || 0;
+    let until = Number(last.start) + Number(last.duration || 0);
+    if (!(until > from)) {
+      const next = rows[startIdx + selected.length];
+      until = next ? Number(next.start) : from + 1;
+    }
+    return {
+      key: startIdx + ':' + String(selected[0].uri),
+      startIdx,
+      rows: selected,
+      from,
+      until,
+    };
+  }
+
+  function jobCovers(job, time) {
+    if (!job) return false;
+    if (job.window) return time >= job.window.from && time < job.window.until;
+    return Math.abs(Number(job.target) - time) <= BLOCK_TARGET_TOLERANCE;
+  }
+
+  function jobLive(job) {
+    return !job.cancelled && job.epoch === state.blk.epoch &&
+      isTranslatedId(state.choice) && String(state.choice) === job.choice &&
+      !translatedDocConfirmed();
+  }
+
+  function releaseJobRef(job) {
+    const blk = state.blk;
+    if (blk.primary === job) blk.primary = null;
+    if (blk.prefetch === job) blk.prefetch = null;
+  }
+
+  function startBlockJob(target, kind) {
+    const blk = state.blk;
+    const job = {
+      epoch: blk.epoch,
+      choice: String(state.choice),
+      kind,
+      target: Number(target) || 0,
+      window: null,
+      frags: null,
+      fetchingPlaylist: false,
+      tries: 0,
+      delay: 0,
+      timer: null,
+      cancelled: false,
+    };
+    if (kind === 'primary') {
+      cancelBlockJob(blk.primary);
+      blk.primary = job;
+    } else {
+      cancelBlockJob(blk.prefetch);
+      blk.prefetch = job;
+    }
+    runBlockJob(job);
+    return job;
+  }
+
+  function runBlockJob(job) {
+    if (!jobLive(job)) return;
+    if (!job.window) {
+      if (job.fetchingPlaylist) return;
+      job.fetchingPlaylist = true;
+      api.text(segmentPlaylistPath('translated')).then((body) => {
+        job.fetchingPlaylist = false;
+        if (!jobLive(job)) return;
+        const rows = parseSubtitlePlaylist(body);
+        if (!rows.length) { blockJobFailed(job); return; }
+        state.blk.rows = rows;
+        const win = blockWindow(rows, job.target);
+        if (!win) { blockJobFailed(job); return; }
+        job.window = win;
+        job.frags = win.rows.map((row) => ({
+          uri: row.uri,
+          cues: null,
+          pending: false,
+          failed: false,
+        }));
+        runBlockJob(job);
+      }).catch((err) => {
+        job.fetchingPlaylist = false;
+        if (!jobLive(job)) return;
+        if (err && (err.name === 'AbortError' || err.aborted)) return;
+        blockJobFailed(job);
+      });
+      return;
+    }
+    let started = false;
+    for (let i = 0; i < job.frags.length; i++) {
+      const f = job.frags[i];
+      if (f.cues !== null || f.pending) continue;
+      f.pending = true;
+      f.failed = false;
+      started = true;
+      api.text(segmentPath(f.uri)).then((body) => {
+        f.pending = false;
+        if (!jobLive(job)) return;
+        // Any 200 is a success, including the passthrough body whose text is
+        // the source: the front does not compare it with the original.
+        f.cues = parseVtt(body);
+        maybeFinishBlockAttempt(job);
+      }).catch((err) => {
+        f.pending = false;
+        if (!jobLive(job)) return;
+        if (err && (err.name === 'AbortError' || err.aborted)) return;
+        f.failed = true;
+        maybeFinishBlockAttempt(job);
+      });
+    }
+    if (!started) maybeFinishBlockAttempt(job);
+  }
+
+  function blockAttemptSettled(job) {
+    for (let i = 0; i < job.frags.length; i++) {
+      const f = job.frags[i];
+      if (f.pending) return false;
+      if (f.cues === null && !f.failed) return false;
+    }
+    return true;
+  }
+
+  function maybeFinishBlockAttempt(job) {
+    if (!jobLive(job)) return;
+    if (!job.frags || !blockAttemptSettled(job)) return;
+    let allGood = true;
+    for (let i = 0; i < job.frags.length; i++) {
+      if (job.frags[i].cues === null) { allGood = false; break; }
+    }
+    if (allGood) blockJobDone(job);
+    else blockJobFailed(job);
+  }
+
+  function blockJobDone(job) {
+    releaseJobRef(job);
+    const win = job.window;
+    const cues = mergeCues(job.frags.map((f) => f.cues || []));
+    let until = win.until;
+    if (cues.length) until = Math.max(until, cues[cues.length - 1].end);
+    const block = {
+      key: win.key,
+      startIdx: win.startIdx,
+      from: win.from,
+      until,
+      cues,
+    };
+    const blk = state.blk;
+    blk.blocks = blk.blocks.filter((x) => x.key !== block.key && x.startIdx !== block.startIdx);
+    blk.blocks.push(block);
+    blk.blocks.sort((a, b) => a.from - b.from);
+    blk.failed = false;
+    paint();
+  }
+
+  function blockJobFailed(job) {
+    if (!jobLive(job)) return;
+    job.tries++;
+    if (job.tries > BLOCK_RETRY_TRIES) {
+      releaseJobRef(job);
+      // A background prefetch failing while a resolved block still covers the
+      // playhead is a gap ahead, not a translation outage: never flip the
+      // global unavailable state or read the original here. Only the primary
+      // job (or a prefetch with coverage absent) may exhaust the budget.
+      if (job.kind === 'prefetch' && blockAt(Number(video.currentTime) || 0)) {
+        schedulePrefetchRetry();
+        return;
+      }
+      failTranslatedBlocks();
+      return;
+    }
+    const delay = job.delay || BLOCK_RETRY_MS;
+    job.delay = Math.min(BLOCK_RETRY_MAX_MS, Math.round(delay * 1.6));
+    job.timer = setTimeout(() => {
+      job.timer = null;
+      if (!jobLive(job)) return;
+      runBlockJob(job);
+    }, delay);
+    if (job.timer && typeof job.timer.unref === 'function') job.timer.unref();
+    // Keep the loading state (and the menu's Traduzindo… line) while this
+    // retry budget is still open; never the original document.
+    paint();
+  }
+
+  function failTranslatedBlocks() {
+    const blk = state.blk;
+    if (blk.failed) return;
+    cancelBlockJob(blk.primary);
+    cancelBlockJob(blk.prefetch);
+    blk.primary = null;
+    blk.prefetch = null;
+    if (blk.prefetchTimer) clearTimeout(blk.prefetchTimer);
+    blk.prefetchTimer = null;
+    if (blk.refreshTimer) clearTimeout(blk.refreshTimer);
+    blk.refreshTimer = null;
+    blk.failed = true;
+    setLiveNotice('');
+    setNotice(NOTICE_UNAVAILABLE);
+    startFallbackOriginal();
+    paint();
+  }
+
+  /* Only after the block retry budget is exhausted may the original document
+     stand in: it is read now, with its own short retry schedule. */
+  function startFallbackOriginal() {
+    const gen = state.gen;
     const track = originalOf(state.tracks);
-    if (!track) return;                            // nothing to stand in with
+    if (!track) return;
     const id = String(track.id);
     if (state.fbTarget === id && (state.fallback || state.fbPending || state.fbTimer)) return;
     state.fbTarget = id;
     state.fbTries = 0;
     state.fbDelay = 0;
     readFallback(gen, id);
-    // The line appears at once, even on a paused player: the viewer chose a
-    // translation that is being written, and that is the state to show.
-    paint();
+  }
+
+  function schedulePrefetchRetry() {
+    const blk = state.blk;
+    if (blk.prefetchTimer) return;
+    const epoch = blk.epoch;
+    blk.prefetchTimer = setTimeout(() => {
+      blk.prefetchTimer = null;
+      if (epoch !== state.blk.epoch) return;
+      if (!isTranslatedId(state.choice) || translatedDocConfirmed() || blk.failed) return;
+      ensureTranslatedBlock();
+    }, BLOCK_RETRY_MAX_MS);
+    if (blk.prefetchTimer && typeof blk.prefetchTimer.unref === 'function') blk.prefetchTimer.unref();
+  }
+
+  /* The known playlist can still be growing (the engine appends fragments as
+     it translates): when there is no window ahead of the current block, refresh
+     the playlist on a bounded backoff instead of giving up on prefetch. */
+  function schedulePlaylistRefresh() {
+    const blk = state.blk;
+    if (blk.refreshTimer) return;
+    const delay = blk.refreshDelay || BLOCK_REFRESH_MS;
+    blk.refreshDelay = Math.min(BLOCK_REFRESH_MAX_MS, Math.round(delay * 1.6));
+    const epoch = blk.epoch;
+    blk.refreshTimer = setTimeout(() => {
+      blk.refreshTimer = null;
+      if (epoch !== state.blk.epoch) return;
+      if (!isTranslatedId(state.choice) || translatedDocConfirmed() || blk.failed) return;
+      const covering = blockAt(Number(video.currentTime) || 0);
+      if (!covering) return;
+      api.text(segmentPlaylistPath('translated')).then((body) => {
+        if (epoch !== state.blk.epoch) return;
+        if (!isTranslatedId(state.choice) || translatedDocConfirmed() || blk.failed) return;
+        const rows = parseSubtitlePlaylist(body);
+        const prev = blk.rows || [];
+        const signature = (list) => list.map((r) => r.uri + ':' + r.start + ':' + r.duration).join('|');
+        const grown = !rows.length ? false : (signature(rows) !== signature(prev));
+        if (rows.length) {
+          blk.rows = rows;
+          if (grown) blk.refreshDelay = 0;
+        }
+        const fresh = blockAt(Number(video.currentTime) || 0);
+        if (fresh) ensureBlockPrefetch(fresh);
+      }).catch((err) => {
+        if (epoch !== state.blk.epoch) return;
+        if (err && (err.name === 'AbortError' || err.aborted)) return;
+        if (blk.failed || translatedDocConfirmed() || !isTranslatedId(state.choice)) return;
+        if (blockAt(Number(video.currentTime) || 0)) schedulePlaylistRefresh();
+      });
+    }, delay);
+    if (blk.refreshTimer && typeof blk.refreshTimer.unref === 'function') blk.refreshTimer.unref();
+  }
+
+  function ensureBlockPrefetch(block) {
+    const blk = state.blk;
+    const target = block.until;
+    if (blk.failed || translatedDocConfirmed()) return;
+    if (blockAt(target)) return;
+    if (blk.prefetch && jobCovers(blk.prefetch, target)) return;
+    if (blk.primary && jobCovers(blk.primary, target)) return;
+    if (blk.prefetchTimer) return;
+    // With the known playlist, do not prefetch a window that is the same
+    // block again (end of the rendition) or one already behind the playhead.
+    // When the playlist ends at/inside this block, refresh it on a backoff:
+    // the rendition grows while the engine translates, and the next block may
+    // only become visible on the next read.
+    if (blk.rows) {
+      const next = blockWindow(blk.rows, target);
+      const noAhead = !next || next.key === block.key ||
+        next.startIdx <= block.startIdx || next.from < block.until - 0.01;
+      if (noAhead) {
+        schedulePlaylistRefresh();
+        return;
+      }
+    }
+    const epoch = blk.epoch;
+    blk.prefetchTimer = setTimeout(() => {
+      blk.prefetchTimer = null;
+      if (epoch !== state.blk.epoch) return;
+      if (!isTranslatedId(state.choice) || translatedDocConfirmed() || state.blk.failed) return;
+      if (blockAt(target)) return;
+      if (blk.prefetch && jobCovers(blk.prefetch, target)) return;
+      startBlockJob(target, 'prefetch');
+    }, BLOCK_PREFETCH_DELAY_MS);
+    if (blk.prefetchTimer && typeof blk.prefetchTimer.unref === 'function') blk.prefetchTimer.unref();
+  }
+
+  function ensureTranslatedBlock() {
+    if (!isTranslatedId(state.choice)) return;
+    const blk = state.blk;
+    if (translatedDocConfirmed() || blk.failed) return;
+    const at = Number(video.currentTime) || 0;
+    const covering = blockAt(at);
+    if (covering) {
+      ensureBlockPrefetch(covering);
+      return;
+    }
+    if (blk.primary && jobCovers(blk.primary, at)) return;
+    if (blk.prefetch && jobCovers(blk.prefetch, at)) return;
+    // Outside every loaded block (initial selection, seek, or the playhead
+    // moved past coverage): the old prefetch belongs elsewhere; load a primary
+    // block around the new position.
+    if (blk.prefetch) { cancelBlockJob(blk.prefetch); blk.prefetch = null; }
+    if (blk.prefetchTimer) { clearTimeout(blk.prefetchTimer); blk.prefetchTimer = null; }
+    if (blk.refreshTimer) { clearTimeout(blk.refreshTimer); blk.refreshTimer = null; }
+    startBlockJob(at, 'primary');
   }
 
   function readFallback(gen, id) {
@@ -1009,6 +1413,7 @@ export function createSubs(ctx) {
     state.fbDelay = 0;
     state.fallback = null;
     resetSegmentBridge();
+    clearTranslatedBlocks();
   }
 
   /* The bridge belongs to one translated track and one mount: a new selection
@@ -1021,27 +1426,16 @@ export function createSubs(ctx) {
     state.segClosed = false;
   }
 
-  /* The translated fragments that cover the playhead. Cue timecodes inside a
-     fragment are absolute (the segmenter keeps the source timestamps), so they
-     merge into one list as they are — no offset arithmetic, and the parser is
-     the same one the full document uses.
-
-     Cadence, not a read count: a read that extends what the bridge already has
-     keeps it on the fast interval; a read that brings nothing new backs it off
-     to `SEGMENT_READ_MAX_MS` and no further. The bridge stays open for as long
-     as the translated document is being waited for (or until the viewer picks
-     another track), so fragments that land minutes into the pass are still
-     picked up. */
+  /* The translated track uses the live-block loader above (spec 45). The
+     embedded rendition of a partial file keeps the older adaptive bridge: its
+     cues are the track's own Portuguese, and they can appear progressively
+     while the whole document cannot be written yet. */
   function readSegments() {
     const kind = segmentedKind();
     if (!kind) return;
     if (state.doc && String(state.doc.id) === String(state.choice)) return;
+    if (kind === 'translated') { ensureTranslatedBlock(); return; }
     if (state.segBusy || state.segClosed) return;
-    // The whole-file wait is the bridge's horizon: past its deadline nothing is
-    // being written for this mount any more, and the original stays. It is the
-    // *translated* deadline only — an embedded rendition keeps growing while
-    // the file downloads, so it has no deadline of its own.
-    if (kind === 'translated' && state.docWaitAt && !documentRetryOpen(state.docWaitAt, Date.now())) return;
     const at = Number(video.currentTime) || 0;
     const now = Date.now();
     if (now - state.segAt < state.segDelay) return;
@@ -1252,7 +1646,7 @@ export function createSubs(ctx) {
     layer.style.bottom = bottom + 'px';
     layer.style.fontSize = captionFont();
     styleLayer(layer);
-    // The stand-in notice rides one caption line above the text, whatever the
+    // The live notice rides one caption line above the text, whatever the
     // settings did to the caption size or to its position on screen.
     if (state.note && state.note.parentNode === stage) {
       const fontPx = parseFloat(layer.style.fontSize) || 24;
@@ -1265,6 +1659,8 @@ export function createSubs(ctx) {
     state.painted = null;
     if (!layer) return;
     layer.textContent = '';
+    layer.classList.remove('is-loading');
+    layer.removeAttribute('aria-busy');
     layer.style.display = 'none';
   }
 
@@ -1281,52 +1677,83 @@ export function createSubs(ctx) {
     } catch (e) { /* no textTracks (direct stream): nothing to hide */ }
   }
 
-  /* What the layer paints, in the order the viewer asked for: the confirmed
-     document of the chosen track, then the translated fragments already read
-     for this stretch, then the original standing in for a document that is
-     still being written. The first source with a cue at the playhead wins, so a
-     gap in the translated fragments is filled by the original instead of
-     leaving the screen empty. */
+  /* What the layer paints for the chosen track: the confirmed document wins,
+     then the translated live block covering the playhead (a silent stretch
+     inside that block is an empty layer, never loading and never the original),
+     then the embedded rendition. The original document is considered only
+     after the persistent-failure budget has ended. */
   function captionAt(time) {
-    const sources = [state.doc, state.seg, state.fallback];
-    for (let i = 0; i < sources.length; i++) {
-      const entry = sources[i];
-      if (!entry || !entry.cues) continue;
-      const cue = cueAt(entry.cues, time);
-      if (cue) return { text: cue.text, translated: entry !== state.fallback };
+    if (state.doc && state.doc.cues) {
+      const cue = cueAt(state.doc.cues, time);
+      if (cue) return { text: cue.text, translated: true };
+      if (isTranslatedId(state.choice)) return { text: '', translated: true };
+    }
+    if (isTranslatedId(state.choice)) {
+      if (translatedDocConfirmed()) return { text: '', translated: true };
+      const block = blockAt(time);
+      if (block) {
+        const cue = cueAt(block.cues, time);
+        return { text: cue ? cue.text : '', translated: true };
+      }
+      if (state.blk.failed && state.fallback && state.fallback.cues) {
+        const cue = cueAt(state.fallback.cues, time);
+        if (cue) return { text: cue.text, translated: false };
+      }
+      return { text: '', translated: false };
+    }
+    if (state.seg && state.seg.cues) {
+      const cue = cueAt(state.seg.cues, time);
+      if (cue) return { text: cue.text, translated: true };
     }
     return { text: '', translated: false };
   }
 
-  /* The chosen track is a translation whose document is not here yet: that is
-     the one state the viewer has to be told about. */
-  function translationPending() {
-    const chosen = byId(state.choice);
-    if (!chosen || !chosen.translated) return false;
-    return !(state.doc && String(state.doc.id) === String(state.choice));
+  /* Loading is the state of a translated track whose document has not arrived
+     and whose loaded block does not cover the playhead. A silent gap inside a
+     loaded block is not loading; a seek outside coverage is. */
+  function blockLoading(time) {
+    if (!isTranslatedId(state.choice)) return false;
+    if (translatedDocConfirmed()) return false;
+    if (state.blk.failed) return false;
+    return !blockAt(time);
   }
 
   function paint() {
     hideNativeTracks();
-    const shown = captionAt(Number(video.currentTime) || 0);
+    readSegments();
+    const at = Number(video.currentTime) || 0;
+    const loading = blockLoading(at);
+    const shown = loading ? { text: BLOCK_LOADING, translated: true } : captionAt(at);
     const layer = ensureLayer();
-    if (layer && shown.text !== state.painted) {
-      state.painted = shown.text;
-      if (!shown.text) {
-        layer.textContent = '';
-        layer.style.display = 'none';
-      } else {
-        place();
-        layer.textContent = shown.text;
-        layer.style.display = 'block';
+    if (layer) {
+      const key = loading ? 'L' : (shown.text ? 'C:' + shown.text : 'N');
+      if (key !== state.painted) {
+        state.painted = key;
+        if (loading) {
+          place();
+          layer.textContent = BLOCK_LOADING;
+          layer.classList.add('is-loading');
+          layer.setAttribute('aria-busy', 'true');
+          layer.style.display = 'block';
+        } else if (shown.text) {
+          place();
+          layer.textContent = shown.text;
+          layer.classList.remove('is-loading');
+          layer.removeAttribute('aria-busy');
+          layer.style.display = 'block';
+        } else {
+          layer.textContent = '';
+          layer.classList.remove('is-loading');
+          layer.removeAttribute('aria-busy');
+          layer.style.display = 'none';
+        }
       }
     }
-    // The notice follows the state, never the cue: a silent stretch still says
-    // "traduzindo…" while the translation is not the thing on screen. The
-    // stall line wins: it is why there is no track to translate.
+    // The menu/caption line follows the loading state: `Traduzindo…` (never
+    // "mostrando a legenda original"). The stall line wins: it explains why
+    // there is no track to translate at all.
     setLiveNotice(state.notice === NOTICE_HEAD_STALLED ? NOTICE_HEAD_STALLED
-      : (translationPending() && !shown.translated ? NOTICE_TRANSLATING : ''));
-    readSegments();
+      : (loading ? NOTICE_TRANSLATING : ''));
   }
 
   function destroy() {

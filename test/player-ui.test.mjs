@@ -1068,7 +1068,7 @@ function longSegmentServer() {
   return impl;
 }
 
-test('a translation that is not ready shows the original, with a discreet notice', async () => {
+test('a translation that is not ready shows loading, never the original', async () => {
   const impl = fallbackServer({ translatedDoc: 'never' });
   const env = setup({ fetch: impl });
   try {
@@ -1081,38 +1081,34 @@ test('a translation that is not ready shows the original, with a discreet notice
 
     const layer = env.wrap.querySelector('.pl-captions');
     assert.equal(env.wrap.querySelector('#subs-select').value, '1',
-      'the translated track stays the chosen one while its document is written');
-    assert.equal(layer.textContent, 'Hello', 'the original cue stands in — not an empty screen');
+      'the translated track stays the chosen one while its block is written');
+    assert.equal(layer.textContent, 'Traduzindo…', 'loading stands in — never an English cue');
+    assert.equal(layer.classList.contains('is-loading'), true);
+    assert.equal(layer.getAttribute('aria-busy'), 'true');
     assert.equal(layer.style.display, 'block');
+    assert.equal(impl.state.originalAsks, 0, 'the original document is not read as a stand-in');
 
     const hint = env.wrap.querySelector('.pl-captions-note');
     assert.ok(hint, 'the discreet line lives above the caption, on its own element');
-    assert.equal(hint.hidden, false);
     assert.equal(hint.style.display, 'block');
     assert.match(hint.textContent, /traduzindo/i);
-    assert.match(hint.textContent, /original/i);
+    assert.equal(/original/i.test(hint.textContent), false);
     const note = env.wrap.querySelector('#subs-menu .pl-menu-note');
     assert.ok(note, 'the menu carries the same line, durably');
     assert.match(note.textContent, /traduzindo/i);
+    assert.equal(/original/i.test(note.textContent), false);
     assert.equal(note.classList.contains('pl-menu-item'), false, 'a note is never a choice');
 
-    // Every sample inside an original cue during the wait shows text: the
-    // layer is never empty while the file has an original track to fall on.
-    const samples = [2.5, 4.2, 10.5, 14.5];
+    // Every sample during the wait stays in loading: no original cue leaks in.
+    const samples = [2.5, 4.2, 10.5, 14.5, 30];
     for (let i = 0; i < samples.length; i++) {
       video.currentTime = samples[i];
       video.dispatchEvent({ type: 'timeupdate' });
-      assert.equal(layer.style.display, 'block', 'a cue is on screen at ' + samples[i] + 's');
-      assert.ok(layer.textContent.length > 0, 'and it has text at ' + samples[i] + 's');
-      assert.match(hint.textContent, /traduzindo/i);
+      assert.equal(layer.style.display, 'block', 'loading is visible at ' + samples[i] + 's');
+      assert.equal(layer.textContent, 'Traduzindo…');
+      assert.equal(layer.classList.contains('is-loading'), true);
+      assert.equal(impl.state.originalAsks, 0);
     }
-
-    // A silent stretch is not a reason to drop the notice: the state is still
-    // "translating, showing the original".
-    video.currentTime = 30;
-    video.dispatchEvent({ type: 'timeupdate' });
-    assert.equal(layer.style.display, 'none', 'no cue at this instant');
-    assert.match(env.wrap.querySelector('.pl-captions-note').textContent, /traduzindo/i);
   } finally {
     env.player.destroy();
   }
@@ -1120,7 +1116,7 @@ test('a translation that is not ready shows the original, with a discreet notice
 
 test('the switch to portuguese happens at the playhead once the document arrives', async () => {
   // Two 503s, then the document: the pass the engine runs while the viewer is
-  // already watching.
+  // already watching. Until it lands the layer is loading, not the original.
   const impl = fallbackServer({ translatedAfterAsks: 2 });
   const env = setup({ fetch: impl });
   try {
@@ -1130,13 +1126,17 @@ test('the switch to portuguese happens at the playhead once the document arrives
     video.dispatchEvent({ type: 'timeupdate' });
     await settle();
     const layer = env.wrap.querySelector('.pl-captions');
-    assert.equal(layer.textContent, 'Hello', 'the original is on screen before the document');
+    assert.equal(layer.textContent, 'Traduzindo…', 'loading is on screen before the document');
+    assert.equal(layer.classList.contains('is-loading'), true);
+    assert.equal(impl.state.originalAsks, 0);
 
     // 400 ms + 640 ms of backoff: the third ask is the one that answers.
     await sleep(1800);
     video.dispatchEvent({ type: 'timeupdate' });
     await settle();
     assert.equal(layer.textContent, 'Olá', 'the translated cue takes over where the video is');
+    assert.equal(layer.classList.contains('is-loading'), false);
+    assert.equal(layer.getAttribute('aria-busy'), null);
     assert.equal(video.currentTime, 3, 'no seek, no reload: the position is untouched');
     const noteEl = env.wrap.querySelector('.pl-captions-note');
     assert.ok(!noteEl || noteEl.style.display === 'none',
@@ -1169,16 +1169,19 @@ test('translated segments already on disk are preferred over the original', asyn
     const noteEl = env.wrap.querySelector('.pl-captions-note');
     assert.ok(!noteEl || noteEl.style.display === 'none',
       'translated cues on screen: nothing to announce');
-    // The whole-file document is still being asked for: the fragments are a
+    // The whole-file document is still being asked for: the blocks are a
     // bridge, not the destination.
     assert.ok(impl.state.docAsks >= 1);
 
-    // Past the fragment read (0–4 s) the original fills the gap instead of an
-    // empty line, and the line comes back to say so.
+    // Inside the loaded block (0–12 s) but outside any cue: the layer is
+    // hidden, without loading and without the original standing in.
     video.currentTime = 4.5;
     video.dispatchEvent({ type: 'timeupdate' });
-    assert.equal(layer.textContent, 'Hello', 'the gap is filled by the original');
-    assert.match(env.wrap.querySelector('.pl-captions-note').textContent, /original/i);
+    assert.equal(layer.textContent, '');
+    assert.equal(layer.style.display, 'none');
+    assert.equal(layer.classList.contains('is-loading'), false);
+    assert.equal(env.wrap.querySelector('#subs-menu .pl-menu-note'), null);
+    assert.equal(impl.state.originalAsks, 0, 'the original never fills a gap in a loaded block');
   } finally {
     env.player.destroy();
   }
@@ -1257,10 +1260,11 @@ test('a seek re-opens the bridge at once instead of waiting out the cadence', as
   }
 });
 
-test('an original document that is also late is retried, never abandoned', async () => {
-  // Both documents are late: the original answers 200 with an empty body twice
-  // (the segmenter has not written it yet). The fallback has to keep asking
-  // instead of announcing that there is no subtitle.
+test('after the block budget ends, a late original document is retried, never abandoned', async () => {
+  // The translated rendition has no playlist and the original answers 200 with
+  // an empty body twice (the segmenter has not written it yet). Only after the
+  // block failure budget is exhausted may the original fallback start, and it
+  // must keep asking instead of announcing that there is no subtitle.
   const impl = fallbackServer({ translatedDoc: 'never', emptyOriginal: 2 });
   const env = setup({ fetch: impl });
   try {
@@ -1268,14 +1272,15 @@ test('an original document that is also late is retried, never abandoned', async
     const video = env.wrap.querySelector('video');
     video.currentTime = 1;
     video.dispatchEvent({ type: 'timeupdate' });
-    await sleep(2200);
-    video.dispatchEvent({ type: 'timeupdate' });
-    await settle();
-    assert.equal(env.wrap.querySelector('.pl-captions').textContent, 'Hello',
-      'the original arrives on a retry and fills the screen');
+    const layer = env.wrap.querySelector('.pl-captions');
+    assert.equal(layer.textContent, 'Traduzindo…');
+    assert.equal(impl.state.originalAsks, 0, 'no original before the block budget ends');
+    const ok = await waitUntil(() => layer.textContent === 'Hello', 9000);
+    assert.equal(ok, true, 'the original arrives on a retry and fills the screen');
     const hint = env.wrap.querySelector('#player-hint');
     assert.equal(/ainda não disponível/i.test(hint.textContent), false,
       'nothing was given up on: ' + hint.textContent);
+    assert.match(hint.textContent, /Tradução automática indisponível/);
   } finally {
     env.player.destroy();
   }
@@ -1764,6 +1769,659 @@ test('pausing the video with the player open does not stop the session', async (
     await settle();
     assert.equal(stopCalls(env.fetch).length, before,
       'a plain pause keeps the transcode: killing it would restart the remux from zero on resume');
+  } finally {
+    env.player.destroy();
+  }
+});
+
+/* ==========================================================================
+   Spec 45 — live translation blocks (S0–S8)
+   The translated track paints a resolved block (all fragments 200) or a
+   loading state; the original document is never a stand-in except after the
+   persistent-failure budget is exhausted.
+   ========================================================================== */
+
+function blockStamp(seconds) {
+  return new Date(seconds * 1000).toISOString().slice(11, 23);
+}
+
+function blockVttBody(text, at = 0, duration = 4) {
+  return 'WEBVTT\n\n' + blockStamp(at) + ' --> ' + blockStamp(at + duration) + '\n' + text + '\n';
+}
+
+function blockPlaylistText(rows = 20, duration = 4) {
+  let out = '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:4\n' +
+    '#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:EVENT\n';
+  for (let i = 0; i < rows; i++) {
+    out += '#EXTINF:' + duration.toFixed(6) + ',\nvtt' + String(i).padStart(5, '0') + '.pt.vtt\n';
+  }
+  return out;
+}
+
+function blockFragmentTotal(state) {
+  return Object.keys(state.fragmentAsks).reduce((sum, key) => sum + state.fragmentAsks[key], 0);
+}
+
+function blockServer(options = {}) {
+  const calls = [];
+  const state = {
+    posts: 0,
+    playlistAsks: 0,
+    docAsks: 0,
+    originalDocAsks: 0,
+    fragmentAsks: {},
+    fragments: [],
+    held: {},
+  };
+  const tracksFor = () => {
+    if (typeof options.tracks === 'function') return options.tracks(state);
+    if (options.tracks) return options.tracks;
+    return [
+      { id: '0', label: 'Inglês', lang: 'eng', title: 'English' },
+      { id: '1', label: 'Português (auto)', lang: 'pt-BR', translated: true },
+    ];
+  };
+  const fragmentAnswer = (info) => {
+    if (typeof options.fragment === 'function') {
+      const custom = options.fragment(info);
+      if (custom !== undefined) return custom;
+    }
+    const body = options.fragmentBody
+      ? options.fragmentBody(info.index)
+      : blockVttBody('pt ' + info.index, info.index * 4, 4);
+    return textAnswer(body);
+  };
+  const impl = (url, init) => {
+    const full = String(url);
+    calls.push({ url: full, init: init || {} });
+    const path = full.replace(/^https?:\/\/[^/]+/, '');
+    if (path.indexOf('/translate') >= 0) {
+      state.posts++;
+      return jsonAnswer({ enabled: true });
+    }
+    if (path.indexOf('/index_vtt_pt.m3u8') >= 0) {
+      state.playlistAsks++;
+      if (options.playlistStatus) return errorAnswer(options.playlistStatus, { error: 'not ready' });
+      const body = typeof options.playlist === 'function'
+        ? options.playlist(state)
+        : (options.playlist || blockPlaylistText(options.rows === undefined ? 20 : options.rows));
+      return textAnswer(body);
+    }
+    const frag = /vtt(\d{5})\.pt\.vtt(\?|$)/.exec(path);
+    if (frag) {
+      const index = Number(frag[1]);
+      const uri = 'vtt' + frag[1] + '.pt.vtt';
+      const attempt = (state.fragmentAsks[uri] || 0) + 1;
+      state.fragmentAsks[uri] = attempt;
+      const info = { index, uri, attempt, state };
+      state.fragments.push({ index, uri, attempt });
+      if (options.hold && options.hold.has(index) && attempt === 1) {
+        return new Promise((resolve) => {
+          state.held[index] = () => resolve(fragmentAnswer(info));
+        });
+      }
+      return fragmentAnswer(info);
+    }
+    if (path.indexOf('/subtitles.vtt') >= 0) {
+      const id = (/[?&]id=([^&]+)/.exec(path) || [])[1] || '';
+      if (options.doc) {
+        const custom = options.doc({ id, state, path, init });
+        if (custom !== undefined) return custom;
+      }
+      if (id === '1') {
+        state.docAsks++;
+        return errorAnswer(503, { error: 'subtitle not ready' });
+      }
+      state.originalDocAsks++;
+      return textAnswer(options.originalBody === undefined ? VTT_EN_LONG : options.originalBody);
+    }
+    if (path.indexOf('/subtitles') >= 0) return jsonAnswer({ tracks: tracksFor() });
+    if (path.indexOf('/markers/') >= 0) return jsonAnswer({ duration: 600 });
+    if (path.indexOf('/api/torrents') >= 0) return jsonAnswer({ torrents: [] });
+    return errorAnswer(404, { error: 'not found' });
+  };
+  impl.calls = calls;
+  impl.state = state;
+  return impl;
+}
+
+async function waitUntil(condition, timeout = 2000, step = 10) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    if (condition()) return true;
+    await new Promise((resolve) => setTimeout(resolve, step));
+  }
+  return condition();
+}
+
+function releaseHeld(impl, indexes) {
+  indexes.forEach((index) => {
+    const release = impl.state.held[index];
+    if (typeof release === 'function') {
+      delete impl.state.held[index];
+      release();
+    }
+  });
+}
+
+const BLOCK_LOADING = 'Traduzindo…';
+
+test('S0: native/off tracks never load the translated playlist or the loading state', async () => {
+  const impl = blockServer({
+    hold: new Set([0, 1, 2, 3]),
+    tracks: [
+      { id: '0', label: 'Inglês', lang: 'eng' },
+      { id: '1', label: 'Português', lang: 'por', title: 'Portuguese' },
+      { id: '2', label: 'Português (auto)', lang: 'pt-BR', translated: true },
+    ],
+    doc: ({ id, state }) => {
+      if (id === '0') { state.originalDocAsks++; return textAnswer(VTT_EN_LONG); }
+      if (id === '1') return textAnswer(blockVttBody('Nativa', 0, 5));
+      if (id === '2') { state.docAsks++; return errorAnswer(503, { error: 'not ready' }); }
+      return undefined;
+    },
+  });
+  const env = setup({ fetch: impl });
+  try {
+    const select = env.wrap.querySelector('#subs-select');
+    const video = env.wrap.querySelector('video');
+    const layer = env.wrap.querySelector('.pl-captions');
+    await waitUntil(() => select.value === '1' && layer.textContent === 'Nativa', 1500);
+    video.currentTime = 1;
+    video.dispatchEvent({ type: 'timeupdate' });
+    // Antes: a faixa nativa pinta normalmente, sem loading nem playlist pt.
+    assert.equal(select.value, '1');
+    assert.equal(layer.textContent, 'Nativa');
+    assert.equal(layer.classList.contains('is-loading'), false);
+    assert.equal(layer.getAttribute('aria-busy'), null);
+    assert.equal(env.wrap.querySelector('#subs-menu .pl-menu-note'), null);
+    assert.equal(impl.state.playlistAsks, 0, 'native track never asks index_vtt_pt.m3u8');
+
+    // Desligada: limpa a legenda, sem loading e sem pedir a playlist traduzida.
+    select.value = '';
+    select.dispatchEvent({ type: 'change' });
+    await settle();
+    assert.equal(layer.style.display, 'none');
+    assert.equal(layer.textContent, '');
+    assert.equal(layer.classList.contains('is-loading'), false);
+    assert.equal(layer.getAttribute('aria-busy'), null);
+    video.currentTime = 2;
+    video.dispatchEvent({ type: 'timeupdate' });
+    await sleep(60);
+    assert.equal(impl.state.playlistAsks, 0, 'off state never asks the translated playlist');
+
+    // Seleciona a traduzida: loading aparece (fragmentos retidos).
+    select.value = '2';
+    select.dispatchEvent({ type: 'change' });
+    await waitUntil(() => layer.classList.contains('is-loading'), 1000);
+    assert.equal(layer.textContent, BLOCK_LOADING);
+    assert.equal(impl.state.playlistAsks >= 1, true);
+
+    // Troca para a nativa durante o voo: limpa loading/prefetch e estado.
+    select.value = '1';
+    select.dispatchEvent({ type: 'change' });
+    await waitUntil(() => layer.textContent === 'Nativa' && !layer.classList.contains('is-loading'), 1500);
+    const playlistAsks = impl.state.playlistAsks;
+    const fragmentAsks = blockFragmentTotal(impl.state);
+    assert.equal(layer.textContent, 'Nativa', 'native cue is back');
+    assert.equal(layer.classList.contains('is-loading'), false);
+    assert.equal(layer.getAttribute('aria-busy'), null);
+    assert.equal(env.wrap.querySelector('#subs-menu .pl-menu-note'), null);
+    // A late answer from the cancelled block must not leak into the native state.
+    releaseHeld(impl, [0, 1, 2, 3]);
+    await sleep(80);
+    assert.equal(layer.textContent, 'Nativa');
+    assert.equal(layer.classList.contains('is-loading'), false);
+    assert.equal(impl.state.playlistAsks, playlistAsks, 'no leaked playlist prefetch');
+    assert.equal(blockFragmentTotal(impl.state), fragmentAsks, 'no leaked fragment prefetch');
+    assert.equal(impl.state.originalDocAsks, 0, 'the original fallback document was never read');
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('S1: selecting the translated track shows loading, never the original document', async () => {
+  const impl = blockServer({ hold: new Set([0, 1, 2, 3]) });
+  const env = setup({ fetch: impl });
+  try {
+    const select = env.wrap.querySelector('#subs-select');
+    const video = env.wrap.querySelector('video');
+    const layer = env.wrap.querySelector('.pl-captions');
+    await waitUntil(() => select.value === '1' && layer.classList.contains('is-loading'), 1500);
+
+    // Durante: bloco inicial em voo.
+    video.currentTime = 1;
+    video.dispatchEvent({ type: 'timeupdate' });
+    assert.equal(layer.style.display, 'block', 'loading is visible in the caption layer');
+    assert.equal(layer.textContent, BLOCK_LOADING);
+    assert.equal(layer.classList.contains('is-loading'), true);
+    assert.equal(layer.getAttribute('aria-busy'), 'true');
+    assert.equal(/Hello|Still English/.test(layer.textContent), false, 'never paints the original');
+    assert.equal(impl.state.originalDocAsks, 0, 'the original document is not fetched as a stand-in');
+    assert.equal(impl.calls.some((c) => c.url.indexOf('/subtitles.vtt') >= 0 && c.url.indexOf('id=0') >= 0), false);
+    const note = env.wrap.querySelector('#subs-menu .pl-menu-note');
+    assert.ok(note, 'menu carries the durable line while the block loads');
+    assert.match(note.textContent, /Traduzindo…/);
+    assert.equal(/original/i.test(note.textContent), false, 'no "mostrando a legenda original"');
+
+    await waitUntil(() => [0, 1, 2, 3].every((i) => impl.state.held[i]), 1500);
+    releaseHeld(impl, [0, 1, 2, 3]);
+    await waitUntil(() => layer.textContent === 'pt 0' && !layer.classList.contains('is-loading'), 1500);
+    // Depois: bloco resolvido.
+    assert.equal(layer.textContent, 'pt 0');
+    assert.equal(layer.classList.contains('is-loading'), false);
+    assert.equal(layer.getAttribute('aria-busy'), null);
+    assert.equal(env.wrap.querySelector('#subs-menu .pl-menu-note'), null);
+    assert.equal(impl.state.originalDocAsks, 0);
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('S2: initial block paints only when all fragments are 200 and prefetch starts behind it', async () => {
+  const impl = blockServer({ hold: new Set([0, 1, 2, 3, 4, 5, 6, 7]) });
+  const env = setup({ fetch: impl });
+  try {
+    const video = env.wrap.querySelector('video');
+    const layer = env.wrap.querySelector('.pl-captions');
+    await waitUntil(() => env.wrap.querySelector('#subs-select').value === '1' && layer.classList.contains('is-loading'), 1500);
+    video.currentTime = 1;
+    video.dispatchEvent({ type: 'timeupdate' });
+    // Antes: loading visível, texto traduzido ausente.
+    assert.equal(layer.textContent, BLOCK_LOADING);
+    assert.equal(layer.classList.contains('is-loading'), true);
+    assert.equal(/pt 0/.test(layer.textContent), false);
+
+    await waitUntil(() => [0, 1, 2, 3].every((i) => impl.state.held[i]), 1500);
+    releaseHeld(impl, [0, 1, 2, 3]);
+    await waitUntil(() => layer.textContent === 'pt 0' && !layer.classList.contains('is-loading'), 1500);
+    // Depois: texto traduzido visível, loading e aviso ausentes.
+    assert.equal(layer.textContent, 'pt 0');
+    assert.equal(layer.classList.contains('is-loading'), false);
+    assert.equal(layer.getAttribute('aria-busy'), null);
+    assert.equal(env.wrap.querySelector('#subs-menu .pl-menu-note'), null);
+
+    // Prefetch do próximo bloco já pedido enquanto o atual permanece na tela.
+    await waitUntil(() => [4, 5, 6, 7].every((i) => impl.state.held[i]), 1500);
+    assert.equal(impl.state.held[4] !== undefined && impl.state.held[7] !== undefined, true);
+    assert.equal(layer.textContent, 'pt 0', 'prefetch never hides the current translation');
+    assert.equal(layer.classList.contains('is-loading'), false);
+    assert.equal(impl.state.originalDocAsks, 0);
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('S3: advancing to prefetched coverage shows it, or loading while the next block is in flight', async () => {
+  const impl = blockServer({ hold: new Set([4, 5, 6, 7]) });
+  const env = setup({ fetch: impl });
+  try {
+    const video = env.wrap.querySelector('video');
+    const layer = env.wrap.querySelector('.pl-captions');
+    await waitUntil(() => layer.textContent === 'pt 0' && !layer.classList.contains('is-loading'), 1500);
+    await waitUntil(() => [4, 5, 6, 7].every((i) => impl.state.held[i]), 1500);
+
+    // Antes: bloco atual visível, próximo bloco em voo.
+    video.currentTime = 1;
+    video.dispatchEvent({ type: 'timeupdate' });
+    assert.equal(layer.textContent, 'pt 0');
+    assert.equal(layer.classList.contains('is-loading'), false);
+
+    // Avança para a cobertura do bloco seguinte, ainda em voo: loading, sem original.
+    video.currentTime = 17;
+    video.dispatchEvent({ type: 'timeupdate' });
+    assert.equal(layer.textContent, BLOCK_LOADING);
+    assert.equal(layer.classList.contains('is-loading'), true);
+    assert.equal(layer.getAttribute('aria-busy'), 'true');
+    assert.equal(/pt 0|Hello|Still English/.test(layer.textContent), false);
+    assert.equal(impl.state.originalDocAsks, 0);
+
+    releaseHeld(impl, [4, 5, 6, 7]);
+    await waitUntil(() => layer.textContent === 'pt 4' && !layer.classList.contains('is-loading'), 1500);
+    // Depois: tradução do próximo bloco visível.
+    assert.equal(layer.textContent, 'pt 4');
+    assert.equal(layer.classList.contains('is-loading'), false);
+    assert.equal(layer.getAttribute('aria-busy'), null);
+    assert.equal(env.wrap.querySelector('#subs-menu .pl-menu-note'), null);
+    assert.equal(impl.state.originalDocAsks, 0);
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('S4: a 200 passthrough fragment is content, loaded once, with no retry loop', async () => {
+  const impl = blockServer({
+    hold: new Set([0, 1, 2, 3]),
+    fragmentBody: (index) => (index === 0 ? blockVttBody('CHA-LA HEAD-CHA-LA', 0, 4)
+      : blockVttBody('pt ' + index, index * 4, 4)),
+  });
+  const env = setup({ fetch: impl });
+  try {
+    const video = env.wrap.querySelector('video');
+    const layer = env.wrap.querySelector('.pl-captions');
+    await waitUntil(() => layer.classList.contains('is-loading'), 1500);
+    video.currentTime = 1;
+    video.dispatchEvent({ type: 'timeupdate' });
+    // Antes/durante: bloco em loading.
+    assert.equal(layer.textContent, BLOCK_LOADING);
+    assert.equal(layer.classList.contains('is-loading'), true);
+
+    await waitUntil(() => [0, 1, 2, 3].every((i) => impl.state.held[i]), 1500);
+    releaseHeld(impl, [0, 1, 2, 3]);
+    await waitUntil(() => layer.textContent === 'CHA-LA HEAD-CHA-LA' && !layer.classList.contains('is-loading'), 1500);
+    // Depois: texto passthrough é conteúdo normal do bloco.
+    assert.equal(layer.textContent, 'CHA-LA HEAD-CHA-LA');
+    assert.equal(layer.classList.contains('is-loading'), false);
+    assert.equal(layer.getAttribute('aria-busy'), null);
+    assert.equal(env.wrap.querySelector('#subs-menu .pl-menu-note'), null);
+    assert.equal(impl.state.originalDocAsks, 0);
+    const counts = Object.keys(impl.state.fragmentAsks).map((uri) => impl.state.fragmentAsks[uri]);
+    assert.deepEqual(counts, [1, 1, 1, 1], 'one read per fragment, no retry');
+    for (let i = 0; i < 5; i++) {
+      video.dispatchEvent({ type: 'timeupdate' });
+      await settle();
+    }
+    assert.equal(impl.state.fragmentAsks['vtt00000.pt.vtt'], 1, 'no re-fetch after paint');
+    assert.equal(layer.textContent, 'CHA-LA HEAD-CHA-LA');
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('S5: a transient 503 keeps loading until the retry answers 200', async () => {
+  const impl = blockServer({
+    fragment: ({ index, attempt }) => {
+      if (index === 0 && attempt === 1) return errorAnswer(503, { error: 'subtitle not ready' });
+      return undefined;
+    },
+  });
+  const env = setup({ fetch: impl });
+  try {
+    const video = env.wrap.querySelector('video');
+    const layer = env.wrap.querySelector('.pl-captions');
+    video.currentTime = 1;
+    video.dispatchEvent({ type: 'timeupdate' });
+    await waitUntil(() => impl.state.fragmentAsks['vtt00000.pt.vtt'] >= 1 && layer.classList.contains('is-loading'), 1500);
+    // Durante o 503: loading segue, original ausente.
+    assert.equal(layer.textContent, BLOCK_LOADING);
+    assert.equal(layer.classList.contains('is-loading'), true);
+    assert.equal(layer.getAttribute('aria-busy'), 'true');
+    assert.equal(/Hello|Still English/.test(layer.textContent), false);
+    assert.equal(impl.state.originalDocAsks, 0);
+
+    await waitUntil(() => layer.textContent === 'pt 0' && !layer.classList.contains('is-loading'), 2500);
+    // Depois do 200: tradução visível.
+    assert.equal(layer.textContent, 'pt 0');
+    assert.equal(layer.classList.contains('is-loading'), false);
+    assert.equal(layer.getAttribute('aria-busy'), null);
+    assert.equal(impl.state.fragmentAsks['vtt00000.pt.vtt'], 2, 'the 503 fragment was retried once');
+    assert.equal(impl.state.fragmentAsks['vtt00001.pt.vtt'], 1, 'successful fragments are not re-read');
+    assert.equal(impl.state.originalDocAsks, 0);
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('S6: seek outside coverage returns to loading; inside keeps the cue; silent gaps stay hidden', async () => {
+  const impl = blockServer({
+    rows: 20,
+    fragmentBody: (index) => (index === 1 ? 'WEBVTT\n' : blockVttBody('pt ' + index, index * 4, 4)),
+  });
+  const env = setup({ fetch: impl });
+  try {
+    const video = env.wrap.querySelector('video');
+    const layer = env.wrap.querySelector('.pl-captions');
+    video.currentTime = 1;
+    video.dispatchEvent({ type: 'timeupdate' });
+    await waitUntil(() => layer.textContent === 'pt 0' && !layer.classList.contains('is-loading'), 1500);
+
+    // Lacuna silenciosa dentro do bloco carregado: oculta, sem loading e sem original.
+    video.currentTime = 5;
+    video.dispatchEvent({ type: 'timeupdate' });
+    assert.equal(layer.style.display, 'none');
+    assert.equal(layer.textContent, '');
+    assert.equal(layer.classList.contains('is-loading'), false);
+    assert.equal(layer.getAttribute('aria-busy'), null);
+    assert.equal(impl.state.originalDocAsks, 0);
+
+    // Seek dentro da cobertura: cue imediata, sem loading.
+    video.currentTime = 2;
+    video.dispatchEvent({ type: 'seeking' });
+    video.dispatchEvent({ type: 'seeked' });
+    assert.equal(layer.textContent, 'pt 0');
+    assert.equal(layer.style.display, 'block');
+    assert.equal(layer.classList.contains('is-loading'), false);
+    assert.equal(layer.getAttribute('aria-busy'), null);
+
+    // Seek fora da cobertura carregada: loading síncrono, original ausente.
+    video.currentTime = 70;
+    video.dispatchEvent({ type: 'seeking' });
+    video.dispatchEvent({ type: 'seeked' });
+    assert.equal(layer.textContent, BLOCK_LOADING);
+    assert.equal(layer.classList.contains('is-loading'), true);
+    assert.equal(layer.getAttribute('aria-busy'), 'true');
+    assert.equal(layer.style.display, 'block');
+    assert.equal(/pt 0|Hello|Still English/.test(layer.textContent), false);
+    assert.equal(impl.state.originalDocAsks, 0);
+
+    await waitUntil(() => layer.textContent === 'pt 17' && !layer.classList.contains('is-loading'), 1500);
+    // Depois: novo bloco traduzido.
+    assert.equal(layer.textContent, 'pt 17');
+    assert.equal(layer.classList.contains('is-loading'), false);
+    assert.equal(layer.getAttribute('aria-busy'), null);
+    assert.equal(env.wrap.querySelector('#subs-menu .pl-menu-note'), null);
+    assert.equal(impl.state.originalDocAsks, 0);
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('S7: persistent transient failure ends in a durable notice and only then falls back', async () => {
+  const impl = blockServer({
+    fragment: () => errorAnswer(503, { error: 'subtitle not ready' }),
+    doc: ({ id, state }) => {
+      if (id === '1') { state.docAsks++; return errorAnswer(503, { error: 'subtitle not ready' }); }
+      if (id === '0') { state.originalDocAsks++; return textAnswer(VTT_EN_LONG); }
+      return undefined;
+    },
+  });
+  const env = setup({ fetch: impl });
+  try {
+    const video = env.wrap.querySelector('video');
+    const layer = env.wrap.querySelector('.pl-captions');
+    video.currentTime = 1;
+    video.dispatchEvent({ type: 'timeupdate' });
+    await waitUntil(() => layer.classList.contains('is-loading'), 1500);
+    // Antes de esgotar: loading visível, original ainda não foi buscado.
+    assert.equal(layer.textContent, BLOCK_LOADING);
+    assert.equal(layer.classList.contains('is-loading'), true);
+    assert.equal(layer.getAttribute('aria-busy'), 'true');
+    assert.equal(impl.state.originalDocAsks, 0, 'no original stand-in before the budget ends');
+    assert.equal(/Hello|Still English/.test(layer.textContent), false);
+
+    await waitUntil(() => {
+      const note = env.wrap.querySelector('#subs-menu .pl-menu-note');
+      return !!note && /Tradução automática indisponível/.test(note.textContent);
+    }, 6000);
+    const note = env.wrap.querySelector('#subs-menu .pl-menu-note');
+    assert.ok(note, 'durable notice is in the menu');
+    assert.match(note.textContent, /Tradução automática indisponível — usando a legenda original/);
+    const hint = env.wrap.querySelector('#player-hint');
+    assert.equal(hint.hidden, false);
+    assert.match(hint.textContent, /Tradução automática indisponível/);
+    await waitUntil(() => layer.textContent === 'Hello', 2000);
+    // Depois: aviso durável, sem loading eterno; fallback original permitido só aqui.
+    assert.equal(layer.textContent, 'Hello');
+    assert.equal(layer.classList.contains('is-loading'), false);
+    assert.equal(layer.getAttribute('aria-busy'), null);
+    assert.equal(impl.state.originalDocAsks >= 1, true);
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('S8: the translated document takes over, clears loading/notice and stops prefetch', async () => {
+  const impl = blockServer({
+    hold: new Set([4, 5, 6, 7]),
+    doc: ({ id, state }) => {
+      if (id === '1') {
+        state.docAsks++;
+        if (state.docAsks === 1) return errorAnswer(503, { error: 'subtitle not ready' });
+        return textAnswer(blockVttBody('Olá do documento', 0, 10));
+      }
+      if (id === '0') { state.originalDocAsks++; return textAnswer(VTT_EN_LONG); }
+      return undefined;
+    },
+  });
+  const env = setup({ fetch: impl });
+  try {
+    const video = env.wrap.querySelector('video');
+    const layer = env.wrap.querySelector('.pl-captions');
+    video.currentTime = 1;
+    video.dispatchEvent({ type: 'timeupdate' });
+    await waitUntil(() => layer.textContent === 'pt 0' && !layer.classList.contains('is-loading'), 1500);
+    await waitUntil(() => [4, 5, 6, 7].every((i) => impl.state.held[i]), 1500);
+    // Antes: bloco/fragmentos em uso, prefetch ativo, documento ainda não chegou.
+    assert.equal(layer.textContent, 'pt 0');
+    assert.equal(layer.classList.contains('is-loading'), false);
+    assert.equal(env.wrap.querySelector('#subs-menu .pl-menu-note'), null);
+    assert.equal(impl.state.originalDocAsks, 0);
+
+    await waitUntil(() => layer.textContent === 'Olá do documento', 2500);
+    // Depois: documento assume; loading/aviso ausentes.
+    assert.equal(layer.textContent, 'Olá do documento');
+    assert.equal(layer.classList.contains('is-loading'), false);
+    assert.equal(layer.getAttribute('aria-busy'), null);
+    assert.equal(env.wrap.querySelector('#subs-menu .pl-menu-note'), null);
+    const playlistAsks = impl.state.playlistAsks;
+    const fragmentAsks = blockFragmentTotal(impl.state);
+    releaseHeld(impl, [4, 5, 6, 7]);
+    await sleep(100);
+    video.dispatchEvent({ type: 'timeupdate' });
+    await settle();
+    assert.equal(layer.textContent, 'Olá do documento', 'late prefetch ignored after the document');
+    assert.equal(impl.state.playlistAsks, playlistAsks, 'prefetch stops');
+    assert.equal(blockFragmentTotal(impl.state), fragmentAsks, 'no next prefetch block after the document');
+    assert.equal(env.wrap.querySelector('#subs-menu .pl-menu-note'), null);
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('S2/S3: a growing playlist 4→8 refreshes ahead so prefetch covers without loading', async () => {
+  const impl = blockServer({
+    hold: new Set([0, 1, 2, 3, 4, 5, 6, 7]),
+    playlist: (state) => blockPlaylistText(state.grow ? 8 : 4),
+  });
+  const env = setup({ fetch: impl });
+  try {
+    const video = env.wrap.querySelector('video');
+    const layer = env.wrap.querySelector('.pl-captions');
+    const select = env.wrap.querySelector('#subs-select');
+    await waitUntil(() => select.value === '1' && layer.classList.contains('is-loading'), 1500);
+    video.currentTime = 1;
+    video.dispatchEvent({ type: 'timeupdate' });
+    // Antes: loading visível, bloco traduzido ainda ausente.
+    assert.equal(layer.textContent, BLOCK_LOADING);
+    assert.equal(layer.classList.contains('is-loading'), true);
+    assert.equal(/pt 0|Hello|Still English/.test(layer.textContent), false);
+
+    await waitUntil(() => [0, 1, 2, 3].every((i) => impl.state.held[i]), 1500);
+    releaseHeld(impl, [0, 1, 2, 3]);
+    await waitUntil(() => layer.textContent === 'pt 0' && !layer.classList.contains('is-loading'), 1500);
+    // Depois do bloco inicial, a playlist ainda tem 4 linhas: o refresh
+    // periódico acontece, mas não há fragmento adiante para pedir.
+    const asksBefore = impl.state.playlistAsks;
+    await waitUntil(() => impl.state.playlistAsks > asksBefore, 1500);
+    assert.equal(impl.state.fragmentAsks['vtt00004.pt.vtt'], undefined,
+      'no prefetch of fragments outside the 4-row playlist');
+    assert.equal(impl.state.held[4], undefined);
+    assert.equal(layer.textContent, 'pt 0');
+    assert.equal(layer.classList.contains('is-loading'), false);
+    assert.equal(env.wrap.querySelector('#subs-menu .pl-menu-note'), null);
+    assert.equal(impl.state.originalDocAsks, 0);
+
+    // Durante: a playlist cresce para 8 linhas e o refresh descobre o bloco seguinte.
+    impl.state.grow = true;
+    await waitUntil(() => [4, 5, 6, 7].every((i) => impl.state.held[i]), 3000);
+    assert.equal(layer.textContent, 'pt 0', 'prefetch never hides the current translation');
+    assert.equal(layer.classList.contains('is-loading'), false);
+    assert.equal(layer.getAttribute('aria-busy'), null);
+    assert.equal(impl.state.originalDocAsks, 0);
+
+    // Depois: bloco seguinte pronto; cruzar a cobertura pinta direto, sem loading.
+    releaseHeld(impl, [4, 5, 6, 7]);
+    await settle();
+    await sleep(40);
+    video.currentTime = 17;
+    video.dispatchEvent({ type: 'timeupdate' });
+    assert.equal(layer.textContent, 'pt 4', 'prefetched next block painted');
+    assert.equal(layer.classList.contains('is-loading'), false);
+    assert.equal(layer.getAttribute('aria-busy'), null);
+    assert.equal(impl.state.originalDocAsks, 0);
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('P2: a failed prefetch never drops the translation while the current block covers the playhead', async () => {
+  const impl = blockServer({
+    fragment: ({ index }) => (index >= 4
+      ? errorAnswer(503, { error: 'subtitle not ready' })
+      : undefined),
+    originalBody: blockVttBody('Hello', 68, 4),
+    doc: ({ id, state }) => {
+      if (id === '1') { state.docAsks++; return errorAnswer(503, { error: 'subtitle not ready' }); }
+      if (id === '0') { state.originalDocAsks++; return textAnswer(blockVttBody('Hello', 68, 4)); }
+      return undefined;
+    },
+  });
+  const env = setup({ fetch: impl });
+  try {
+    const video = env.wrap.querySelector('video');
+    const layer = env.wrap.querySelector('.pl-captions');
+    await waitUntil(() => layer.textContent === 'pt 0' && !layer.classList.contains('is-loading'), 1500);
+
+    // Durante: o prefetch 4..7 falha e retenta; o bloco atual permanece na tela.
+    await waitUntil(() => (impl.state.fragmentAsks['vtt00004.pt.vtt'] || 0) >= 1, 1500);
+    // Antes do orçamento esgotar: tradução atual visível, sem aviso nem original.
+    assert.equal(layer.textContent, 'pt 0');
+    assert.equal(layer.classList.contains('is-loading'), false);
+    assert.equal(env.wrap.querySelector('#subs-menu .pl-menu-note'), null);
+    assert.equal(impl.state.originalDocAsks, 0);
+    video.currentTime = 1;
+    video.dispatchEvent({ type: 'timeupdate' });
+    assert.equal(layer.textContent, 'pt 0');
+
+    // Depois de 6 tentativas (orçamento do prefetch esgotado), a tradução global
+    // continua válida porque o bloco atual ainda cobre o playhead.
+    await waitUntil(() => (impl.state.fragmentAsks['vtt00004.pt.vtt'] || 0) >= 6, 6000);
+    await sleep(120);
+    assert.equal(layer.textContent, 'pt 0', 'current translated block stays on screen');
+    assert.equal(layer.classList.contains('is-loading'), false);
+    assert.equal(layer.getAttribute('aria-busy'), null);
+    assert.equal(!!env.wrap.querySelector('#subs-menu .pl-menu-note'), false,
+      'no global unavailable notice for a prefetch failure');
+    const hint = env.wrap.querySelector('#player-hint');
+    assert.equal(/indisponível/.test(hint.textContent || ''), false,
+      'no global unavailable hint for a prefetch failure');
+    assert.equal(impl.state.originalDocAsks, 0, 'no original fallback for a prefetch failure');
+
+    // Cobertura ausente: o primary esgota o orçamento e só então cai no aviso global.
+    video.currentTime = 70;
+    video.dispatchEvent({ type: 'seeking' });
+    video.dispatchEvent({ type: 'seeked' });
+    assert.equal(layer.textContent, BLOCK_LOADING);
+    assert.equal(layer.classList.contains('is-loading'), true);
+    assert.equal(impl.state.originalDocAsks, 0);
+    await waitUntil(() => {
+      const note = env.wrap.querySelector('#subs-menu .pl-menu-note');
+      return !!note && /Tradução automática indisponível/.test(note.textContent);
+    }, 8000);
+    assert.equal(impl.state.originalDocAsks >= 1, true);
+    await waitUntil(() => layer.textContent === 'Hello', 2000);
+    assert.equal(layer.textContent, 'Hello');
+    assert.equal(layer.classList.contains('is-loading'), false);
   } finally {
     env.player.destroy();
   }

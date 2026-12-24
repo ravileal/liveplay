@@ -218,19 +218,24 @@ class SubtitleTranslator:
         return "".join(out)
 
     # -------------------------------------------------------------------- vtt
-    def translate_vtt(self, body: str, batch_cues=None, strict: bool = False) -> str:
+    def translate_vtt(self, body: str, batch_cues=None, strict: bool = False,
+                      yield_hook=None) -> str:
         """Translate every cue of a WebVTT document, timing lines untouched.
 
-        ``batch_cues`` and ``strict`` exist only for interface parity with
-        :class:`HttpTranslator`: this path translates in-process, so there is no
-        request to size and batching would buy nothing. ``strict`` makes an
-        unusable translator raise instead of returning the original text; with
-        ``strict`` false the caller always receives a valid document.
+        ``batch_cues``, ``strict`` and ``yield_hook`` exist only for interface
+        parity with :class:`HttpTranslator`: this path translates in-process,
+        so there is no request to size and batching would buy nothing.
+        ``strict`` makes an unusable translator raise instead of returning the
+        original text; with ``strict`` false the caller always receives a valid
+        document. ``yield_hook`` is accepted for parity and called once when
+        there is work to translate.
         """
         if not self.available():
             if strict:
                 raise RuntimeError("translator failed: local model unavailable")
             return body
+        if yield_hook is not None:
+            yield_hook()
         lines = body.replace("\r\n", "\n").split("\n")
         out: list[str] = []
         i = 0
@@ -309,6 +314,84 @@ def _cue_from_block(block: list[str], ordinal: int) -> dict | None:
         "text": "\n".join(payload),
         "timing": timing,
     }
+
+
+# --------------------------------------------------------------------------
+# Cue-text language check: is this source already pt-BR?
+# --------------------------------------------------------------------------
+_PT_ACCENT_RE = re.compile(r"[ãõçáàâéêíóôú]", re.IGNORECASE)
+_PT_TAG_RE = re.compile(r"<[^>]*>")
+_WORD_RE = re.compile(r"[^\W\d_]+", re.UNICODE)
+# Unambiguous Portuguese tokens (weight 2) and common but weaker cues (weight 1).
+# Shared English/Portuguese spellings ("a", "e", "o", "no", "do", "me", "as",
+# "os", "era", "so", "ate") are deliberately left out so ordinary English is
+# never classified as pt-BR.
+_PT_STRONG_WORDS = frozenset({
+    "você", "vocês", "voce", "voces", "não", "nao", "então", "entao",
+    "também", "tambem", "obrigado", "obrigada", "olá", "ola", "tchau",
+    "porque", "porquê", "tudo", "nada", "aqui", "agora", "isso", "isto",
+    "aquele", "aquela", "aquilo", "dele", "dela", "deles", "delas",
+    "meu", "minha", "meus", "minhas", "seu", "sua", "seus", "suas",
+    "ele", "ela", "eles", "elas", "nós", "nos", "eu", "vamos", "vai",
+    "vou", "vão", "vao", "sim", "muito", "muita", "muitos", "muitas",
+    "bem", "bom", "boa", "mas", "já", "ja", "só", "até", "está", "estão",
+    "é", "são", "eram", "tem", "têm", "tinha", "foi", "foram", "ser",
+    "estar", "vem", "quer", "quero", "pode", "podem", "sabe", "sabia",
+    "falar", "fazer", "dizer", "coisa", "coisas", "casa", "pessoa",
+})
+_PT_WEAK_WORDS = frozenset({
+    "de", "da", "dos", "das", "em", "na", "nas", "por", "para", "com",
+    "sem", "que", "sobre", "entre", "onde", "quando", "quem", "qual",
+    "quais", "outro", "outra", "outros", "outras", "cada", "mesmo",
+    "mesma", "depois", "antes", "sempre", "nunca", "ainda", "vai",
+    "ver", "vi", "viu", "dar", "dá", "ir", "vir", "fala", "olha",
+    "olhar", "ouvir", "escutar", "entender", "lembrar", "acreditar",
+    "parece", "ficar", "deixar", "esperar", "achar", "chamar",
+})
+_EN_STOPWORDS = frozenset({
+    "the", "and", "you", "your", "yours", "that", "this", "these", "those",
+    "is", "are", "was", "were", "be", "been", "being", "am", "it", "its",
+    "of", "to", "in", "on", "at", "for", "with", "from", "by", "about",
+    "have", "has", "had", "do", "does", "did", "done", "not", "don", "t",
+    "what", "how", "why", "when", "where", "who", "which", "my", "me",
+    "he", "she", "we", "they", "them", "his", "her", "our", "their",
+    "will", "would", "can", "could", "should", "may", "might", "must",
+    "hello", "hi", "there", "here", "know", "talking", "talk", "now",
+    "no", "yes", "okay", "ok", "just", "like", "all", "some", "any",
+    "one", "two", "get", "got", "want", "going", "gonna", "thank",
+    "thanks", "sorry", "please", "wait", "look", "come", "go", "let",
+    "say", "said", "tell", "thing", "things", "right", "over", "under",
+    "quick", "brown", "fox", "jumps", "lazy", "dog", "good", "bad",
+})
+
+
+def is_portuguese_vtt(body: str) -> bool:
+    """True when the cue text of a WebVTT document already looks pt-BR.
+
+    Pure and testable: only cue payloads are inspected (headers, NOTE/STYLE
+    blocks, timings and inline ``<i>``/``<b>`` tags are excluded from the
+    count). Common English sentences score only English markers and return
+    False; Portuguese accents and unambiguous function words score >= 2 and
+    must beat the English markers.
+    """
+    text = str(body or "").replace("\r\n", "\n").replace("\r", "\n")
+    pt_score = 0
+    en_score = 0
+    for position, block in enumerate(_iter_blocks(text)):
+        cue = _cue_from_block(block, position)
+        if cue is None:
+            continue
+        payload = _PT_TAG_RE.sub(" ", cue["text"]).lower()
+        for token in _WORD_RE.findall(payload):
+            if _PT_ACCENT_RE.search(token):
+                pt_score += 2
+            if token in _PT_STRONG_WORDS:
+                pt_score += 2
+            elif token in _PT_WEAK_WORDS:
+                pt_score += 1
+            if token in _EN_STOPWORDS:
+                en_score += 1
+    return pt_score >= 2 and pt_score > en_score
 
 
 def _http_post(url: str, payload: dict, timeout: float) -> dict:
@@ -467,7 +550,8 @@ class HttpTranslator:
                     DOC_BATCH_ATTEMPTS, took, last)
         return self._document_batch(cues[:half]) + self._document_batch(cues[half:])
 
-    def translate_vtt(self, body: str, batch_cues=None, strict: bool = False) -> str:
+    def translate_vtt(self, body: str, batch_cues=None, strict: bool = False,
+                      yield_hook=None) -> str:
         """Translate every cue of a WebVTT document, timing lines untouched.
 
         The translator sees ``{id,start,end,text}`` per cue and echoes the
@@ -491,6 +575,9 @@ class HttpTranslator:
         to throw away an entire multi-thousand-cue document. The default stays
         lenient (one extra attempt, then the original body) because an HLS
         segment must never break playback.
+
+        ``yield_hook`` is called before every batch (including the first), so
+        a whole-document pass can yield to live fragments between batches.
         """
         if not self.available():
             if strict:
@@ -512,6 +599,8 @@ class HttpTranslator:
         texts: list[str] = []
         try:
             for offset in range(0, len(cues), size):
+                if yield_hook is not None:
+                    yield_hook()
                 chunk = cues[offset:offset + size]
                 payload = [{"id": cue["id"], "start": cue["start"],
                             "end": cue["end"], "text": cue["text"]}

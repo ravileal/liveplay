@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import inspect
 import json
 import logging
 import math
@@ -23,13 +24,14 @@ import signal
 import subprocess
 import threading
 import time
+from contextlib import contextmanager
 from urllib.parse import quote
 from typing import TYPE_CHECKING, Iterator
 
 try:
-    from translate import HttpTranslator, SubtitleTranslator
+    from translate import HttpTranslator, SubtitleTranslator, is_portuguese_vtt
 except ImportError:  # pragma: no cover - package-style import
-    from app.translate import HttpTranslator, SubtitleTranslator
+    from app.translate import HttpTranslator, SubtitleTranslator, is_portuguese_vtt
 
 
 if TYPE_CHECKING:  # pragma: no cover - typing only, never executed
@@ -132,6 +134,12 @@ TRANSLATOR_URL = os.environ.get("TRANSLATOR_URL", "").strip()
 TRANSLATOR_TIMEOUT = float(os.environ.get("TRANSLATOR_TIMEOUT", "8"))
 TRANSLATED_SUFFIX = ".pt.vtt"
 TRANSLATED_PLAYLIST = "index_vtt_pt.m3u8"
+# Live fragment priority over the whole-document translation pass: a fragment
+# request marks the gate busy while active and for this short quiet window
+# afterwards, so the document yields before each batch instead of competing for
+# the CPU translator with the cues the player is waiting on right now.
+FRAGMENT_PRIORITY_QUIET_S = float(
+    os.environ.get("FRAGMENT_PRIORITY_QUIET_S", "2"))
 # The source subtitle rendition is produced by a dedicated, subtitle-only
 # ffmpeg (see ``ensure_subtitles``): a complete file has no video remuxer
 # running, and ffmpeg's hls muxer cannot emit a subtitle rendition on its own.
@@ -329,6 +337,22 @@ THUMB_MAX_WIDTH = 1280
 JPEG_MAGIC = b"\xff\xd8\xff"
 
 
+def _accepts_keyword(func, keyword: str) -> bool:
+    """True when *func* can be called with ``keyword=...`` (or ``**kwargs``)."""
+    try:
+        signature = inspect.signature(func)
+    except (TypeError, ValueError):
+        return False
+    for param in signature.parameters.values():
+        if param.kind == inspect.Parameter.VAR_KEYWORD:
+            return True
+        if param.name == keyword and param.kind in (
+                inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                inspect.Parameter.KEYWORD_ONLY):
+            return True
+    return False
+
+
 def _playlist_totals(path: str) -> tuple:
     """Soma dos EXTINF, se o playlist fecha com ENDLIST, e quantos segmentos.
 
@@ -462,6 +486,13 @@ class StreamEngine:
         self.stream_timeout = STREAM_WAIT_TIMEOUT
 
         self._lock = threading.RLock()
+        # Live fragment activity gate for the whole-document translation pass:
+        # active requests plus the timestamp of the last request, guarded by a
+        # Condition so the document can yield between batches without sleeping.
+        self._fragment_cond = threading.Condition(self._lock)
+        self._fragment_active = 0
+        self._fragment_last = 0.0
+        self.fragment_priority_quiet_s = FRAGMENT_PRIORITY_QUIET_S
         # One whole-document subtitle extraction at a time. Without this a
         # burst of track switches starts one ffmpeg per track, which shares the
         # process that serves the video and shows up as a stutter; queued
@@ -1757,6 +1788,60 @@ class StreamEngine:
             "source": "embedded" if tracks else "none",
         }
 
+    # ------------------------------------------------ fragment priority gate
+    @contextmanager
+    def fragment_request(self):
+        """Mark one live ``.pt.vtt`` request as active for the priority gate."""
+        with self._fragment_cond:
+            self._fragment_active += 1
+            self._fragment_last = time.monotonic()
+            self._fragment_cond.notify_all()
+        try:
+            yield
+        finally:
+            with self._fragment_cond:
+                self._fragment_active = max(0, self._fragment_active - 1)
+                self._fragment_last = time.monotonic()
+                self._fragment_cond.notify_all()
+
+    def touch_fragment_activity(self) -> None:
+        """Record a fragment request timestamp without holding the gate open."""
+        with self._fragment_cond:
+            self._fragment_last = time.monotonic()
+            self._fragment_cond.notify_all()
+
+    def fragments_prioritized(self) -> bool:
+        """True while a fragment is active or within the short quiet window."""
+        with self._fragment_cond:
+            if self._fragment_active > 0:
+                return True
+            quiet = self.fragment_priority_quiet_s
+            if self._fragment_last <= 0.0 or quiet <= 0:
+                return False
+            return (time.monotonic() - self._fragment_last) < quiet
+
+    def _document_yield_hook(self):
+        """Hook called before each document batch: wait while fragments are busy."""
+        def yield_hook() -> None:
+            while True:
+                with self._fragment_cond:
+                    now = time.monotonic()
+                    active = self._fragment_active
+                    quiet = self.fragment_priority_quiet_s
+                    since = (now - self._fragment_last
+                             if self._fragment_last > 0.0 else float("inf"))
+                    quiet_left = (quiet - since) if since != float("inf") else 0.0
+                    if active <= 0 and (quiet <= 0 or quiet_left <= 0):
+                        return
+                    if active > 0:
+                        wait = 0.25
+                    else:
+                        wait = min(max(quiet_left, 0.0), 0.25)
+                    if wait <= 0:
+                        wait = 0.01
+                    self._fragment_cond.wait(timeout=wait)
+        return yield_hook
+
     def translator_available(self) -> bool:
         """Whether a translate request could work now — cheaply, no model load.
 
@@ -2080,10 +2165,17 @@ class StreamEngine:
                 raise RuntimeError("translator unavailable")
             # Whole-document translation is strict and never cached when it
             # changed nothing: a translator hiccup used to bake English into
-            # this file, which is then served (and read back) forever.
-            document = normalize_vtt_document(
-                translator.translate_vtt(body, strict=True)
-                if translating else body)
+            # this file, which is then served (and read back) forever. When the
+            # translator accepts yield_hook, the document yields to live
+            # fragments before each batch; legacy stubs without it keep working.
+            if translating:
+                kwargs = {"strict": True}
+                if _accepts_keyword(translator.translate_vtt, "yield_hook"):
+                    kwargs["yield_hook"] = self._document_yield_hook()
+                translated_body = translator.translate_vtt(body, **kwargs)
+                document = normalize_vtt_document(translated_body)
+            else:
+                document = normalize_vtt_document(body)
             if translating and document == normalize_vtt_document(body):
                 raise RuntimeError("translation produced the original text")
             with open(raw_path, "w", encoding="utf-8", newline="\n") as fh:
@@ -2112,6 +2204,8 @@ class StreamEngine:
         """Full document of the default track, extracting it first if needed."""
         if self._translator is None or not self._translator.available():
             raise RuntimeError("translator unavailable")
+        # The document pass yields to live fragments before starting work too.
+        self._document_yield_hook()()
         source_ordinal = resolved.get("source_ordinal")
         if source_ordinal is None:
             raise RuntimeError("translation source track unknown")
@@ -2419,55 +2513,62 @@ class StreamEngine:
                  proc.pid, hash_str, file_index, sub["index"])
         return _SubProc(proc, list_path, restarts=restarts)
 
+    def _store_translated(self, key: tuple, data: bytes) -> None:
+        if len(self._translated) >= 512:
+            self._translated.clear()
+        self._translated[key] = data
+
     def translated_vtt(self, hash_str: str, file_index: int, name: str) -> bytes:
         """Serve one ffmpeg VTT segment translated to pt-BR (cached per version).
 
-        A fragment whose translation comes back equal to its source is a
-        translator that did nothing, and it must never be served as the
-        translated rendition: measured live, ``vtt00011.pt.vtt`` answered 200
-        with the ORIGINAL English cue (braces of the translator's own note
-        included), so the player painted English under the Portuguese label with
-        the "traduzindo" notice hidden, and the untranslated body stayed in this
-        cache for the rest of the session. Same rule as the whole-document pass:
-        a document that did not change is not a translation.
-
-        The fragment is translated strictly (a failed call raises instead of
-        echoing the source) and retried once, which absorbs a translator
-        hiccup. If it still fails, or the answer still equals the source, the
-        request is refused with ``FileNotFoundError`` (the route answers 503,
-        which the player retries) and nothing enters the cache.
+        A source already in pt-BR (detected from the cue text before calling the
+        translator) or a translation that normalises equal to its source (lyrics,
+        proper nouns, interjections) is non-translatable: the source body is
+        served with HTTP 200 and cached by (path, mtime_ns, size), with no new
+        translator request and no refusal log. A translation gets at most two
+        attempts; a real translator failure still raises ``FileNotFoundError``
+        (the route answers 503, which the player retries) and caches nothing.
         """
         if self._translator is None or not self._translation_active(hash_str, file_index):
             raise FileNotFoundError(name)
         clean = os.path.basename(str(name or ""))
         if not clean.endswith(TRANSLATED_SUFFIX):
             raise FileNotFoundError(name)
-        source = clean[:-len(TRANSLATED_SUFFIX)] + ".vtt"
-        path = self.hls_file(hash_str, file_index, source)
-        stat = os.stat(path)
-        key = (path, stat.st_mtime_ns, stat.st_size)
-        cached = self._translated.get(key)
-        if cached is not None:
-            return cached
-        with open(path, "r", encoding="utf-8", errors="replace") as fh:
-            body = fh.read()
-        original = normalize_vtt_document(body)
-        for _ in range(2):
-            try:
-                answer = self._translator.translate_vtt(body, strict=True)
-            except Exception as exc:  # noqa: BLE001 - a refusal, never the source
-                log.warning("translated fragment %s failed: %s", clean, exc)
-                continue
-            if normalize_vtt_document(answer) == original:
-                log.warning("translated fragment %s came back as the source "
-                            "text: refusing to serve it as pt-BR", clean)
-                continue
-            data = answer.encode("utf-8")
-            if len(self._translated) >= 512:
-                self._translated.clear()
-            self._translated[key] = data
-            return data
-        raise FileNotFoundError(name)
+        with self.fragment_request():
+            source = clean[:-len(TRANSLATED_SUFFIX)] + ".vtt"
+            path = self.hls_file(hash_str, file_index, source)
+            stat = os.stat(path)
+            key = (path, stat.st_mtime_ns, stat.st_size)
+            cached = self._translated.get(key)
+            if cached is not None:
+                return cached
+            with open(path, "r", encoding="utf-8", errors="replace") as fh:
+                body = fh.read()
+            original = normalize_vtt_document(body)
+            if is_portuguese_vtt(body):
+                data = body.encode("utf-8")
+                self._store_translated(key, data)
+                return data
+            unchanged = False
+            for _ in range(2):
+                try:
+                    answer = self._translator.translate_vtt(body, strict=True)
+                except Exception as exc:  # noqa: BLE001 - a failure, never the source
+                    log.warning("translated fragment %s failed: %s", clean, exc)
+                    continue
+                if normalize_vtt_document(answer) == original:
+                    unchanged = True
+                    continue
+                data = answer.encode("utf-8")
+                self._store_translated(key, data)
+                return data
+            if unchanged:
+                # Successful translation came back as the source: non-translatable
+                # content (lyric, name, interjection), not a transient failure.
+                data = body.encode("utf-8")
+                self._store_translated(key, data)
+                return data
+            raise FileNotFoundError(name)
 
     def _spawn_locked(self, hash_str: str, file_index: int, out_dir: str,
                       restarts: int, complete: bool = False) -> _HlsProc:
