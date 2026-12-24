@@ -65,6 +65,7 @@ POLL_SLOW = 1.0                  # after 10 s
 SLOW_AFTER = 10.0
 
 # --- HLS tuning ------------------------------------------------------------
+HLS_SEGMENT_SECONDS = 4.0        # canonical segment length (-hls_time, seek demand)
 HLS_IDLE_TIMEOUT = 600.0         # kill ffmpeg after 10 min without a request
 HLS_START_GRACE = 90.0           # seconds a fresh remuxer may run without producing a playlist
 HLS_TERM_GRACE = 3.0
@@ -2623,7 +2624,7 @@ class StreamEngine:
             "-ac", "2",
             "-b:a", "160k",
             "-f", "hls",
-            "-hls_time", "4",
+            "-hls_time", str(HLS_SEGMENT_SECONDS),
             "-hls_playlist_type", "event",
             "-hls_list_size", "0",
             "-hls_segment_type", "fmp4",
@@ -2922,6 +2923,42 @@ class StreamEngine:
         if not expected or expected <= 0:
             return True
         return total >= expected - HLS_TRUNCATED_SLACK
+
+    def hls_seek_demand(self, hash_str: str, file_index: int, seconds) -> bool:
+        """Record the viewer's seek target as segment demand for the throttle.
+
+        A seek beyond the produced prefix clamps in hls.js and produces no
+        segment request, so the throttle would stay paused forever. The player
+        sends the absolute target here instead and the single owner
+        ``_update_throttle_locked`` decides whether to resume the remuxer.
+        Returns True when a live session was updated, False when there is none.
+        """
+        if isinstance(seconds, bool):
+            raise ValueError("invalid seconds: %r" % (seconds,))
+        try:
+            value = float(seconds)
+        except (TypeError, ValueError):
+            raise ValueError("invalid seconds: %r" % (seconds,)) from None
+        if not math.isfinite(value) or value < 0:
+            raise ValueError("invalid seconds: %r" % (seconds,))
+        target = int(value // HLS_SEGMENT_SECONDS)
+        key = (str(hash_str).lower(), int(file_index))
+        with self._lock:
+            entry = self._hls.get(key)
+            if entry is None or entry.proc is None:
+                return False
+            try:
+                alive = entry.proc.poll() is None
+            except Exception as exc:  # noqa: BLE001 - bookkeeping only
+                log.debug("hls seek demand poll for %s/%s: %s", *key, exc)
+                return False
+            if not alive:
+                return False
+            entry.last_access = time.monotonic()
+            # Exact target (not max): a seek back cancels early production.
+            entry.requested_segment = target
+            self._update_throttle_locked(key, entry)
+            return True
 
     def hls_path(self, hash_str: str, file_index: int, name: str) -> str:
         """Absolute path an HLS artefact would have; FileNotFoundError if unusable.

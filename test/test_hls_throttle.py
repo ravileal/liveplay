@@ -88,6 +88,7 @@ class ThrottleDefaultsTest(unittest.TestCase):
         self.assertEqual(stream_mod.HLS_THROTTLE_AHEAD, 30)
         self.assertEqual(stream_mod.HLS_THROTTLE_RESUME, 10)
         self.assertTrue(stream_mod.HLS_THROTTLE)
+        self.assertEqual(stream_mod.HLS_SEGMENT_SECONDS, 4.0)
 
 
 class ThrottleTransitionTest(unittest.TestCase):
@@ -200,6 +201,89 @@ class ThrottleTransitionTest(unittest.TestCase):
                 engine._throttle_tick_locked()
                 self.assertFalse(entry.throttled)
                 self.assertEqual(entry.proc.signals, [])
+
+    # D1-D4: seek demand beyond the produced prefix (spec 47).
+    def test_d1_seek_beyond_produced_resumes_paused_remuxer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            engine, entry = _engine(tmp, produced=6)
+            engine.hls_path(HASH, 0, "seg00000.m4s")
+            # Before: paused by one SIGSTOP, marker on seg0, target absent.
+            self.assertTrue(entry.throttled)
+            self.assertEqual(entry.requested_segment, 0)
+            self.assertEqual(entry.proc.signals, [signal.SIGSTOP])
+            self.assertFalse(os.path.exists(
+                os.path.join(entry.out_dir, "seg00007.m4s")))
+            before_access = time.monotonic() - 50.0
+            entry.last_access = before_access
+            # During: seek to 30 s with 6 produced -> target seg7 (not produced).
+            self.assertTrue(engine.hls_seek_demand(HASH, 0, 30.0))
+            # After: single owner resumed it exactly once, marker exact,
+            # session touched, no new SIGSTOP.
+            self.assertEqual(entry.requested_segment, 7)
+            self.assertFalse(entry.throttled)
+            self.assertEqual(entry.proc.signals, [signal.SIGSTOP, signal.SIGCONT])
+            self.assertEqual(entry.proc.signals.count(signal.SIGCONT), 1)
+            self.assertNotIn(signal.SIGSTOP, entry.proc.signals[1:])
+            self.assertGreater(entry.last_access, before_access)
+
+    def test_d2_seek_behind_produced_stays_paused_with_exact_target(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            engine, entry = self._paused(tmp, produced=10)
+            # Before: paused, earlier demand was seg5 (ahead 4 > resume 1).
+            engine.hls_path(HASH, 0, "seg00005.m4s")
+            self.assertTrue(entry.throttled)
+            self.assertEqual(entry.requested_segment, 5)
+            entry.proc.events.clear()
+            # During: seek to 4 s -> target seg1, ahead = 10 - 2 = 8 > resume.
+            self.assertTrue(engine.hls_seek_demand(HASH, 0, 4.0))
+            # After: stays paused, zero signals, exact marker (not max(5, 1)).
+            self.assertTrue(entry.throttled)
+            self.assertEqual(entry.requested_segment, 1)
+            self.assertEqual(entry.proc.signals, [])
+            self.assertNotIn(signal.SIGCONT, entry.proc.signals)
+
+    def test_d3_disabled_throttle_records_demand_without_signals(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(stream_mod, "HLS_THROTTLE", False):
+                engine, entry = _engine(tmp, produced=10)
+                engine.hls_path(HASH, 0, "seg00000.m4s")
+                # Before: disabled, never paused, no signals.
+                self.assertFalse(entry.throttled)
+                self.assertEqual(entry.proc.signals, [])
+                # During: seek to 40 s -> target seg10, then a reaper tick.
+                self.assertTrue(engine.hls_seek_demand(HASH, 0, 40.0))
+                engine._throttle_tick_locked()
+                # After: marker updated, still running, zero signals.
+                self.assertEqual(entry.requested_segment, 10)
+                self.assertFalse(entry.throttled)
+                self.assertEqual(entry.proc.signals, [])
+                self.assertNotIn(signal.SIGSTOP, entry.proc.signals)
+
+    def test_d4_missing_session_and_invalid_seconds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = stream_mod.StreamEngine(None, tmp, tmp, "http://127.0.0.1:8080")
+            # Before: no session registered for the key.
+            self.assertNotIn(KEY, engine._hls)
+            # During: demand on an absent session is a silent no-op.
+            self.assertFalse(engine.hls_seek_demand(HASH, 0, 30.0))
+            # After: no entry created, nothing signalled.
+            self.assertNotIn(KEY, engine._hls)
+            self.assertEqual(engine._hls, {})
+            # Invalid seconds raise ValueError and touch nothing.
+            for bad in (-1, -0.5, float("nan"), float("inf"), float("-inf"), "x", None):
+                with self.assertRaises(ValueError, msg=repr(bad)):
+                    engine.hls_seek_demand(HASH, 0, bad)
+            self.assertNotIn(KEY, engine._hls)
+            # A live paused entry is untouched by an invalid demand too.
+            engine2, entry = _engine(tmp, produced=6)
+            engine2.hls_path(HASH, 0, "seg00000.m4s")
+            entry.proc.events.clear()
+            for bad in (-1, float("nan"), "x"):
+                with self.assertRaises(ValueError):
+                    engine2.hls_seek_demand(HASH, 0, bad)
+            self.assertTrue(entry.throttled)
+            self.assertEqual(entry.requested_segment, 0)
+            self.assertEqual(entry.proc.signals, [])
 
 
 def _proc_cpu_and_state(pid):

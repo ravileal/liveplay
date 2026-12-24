@@ -130,6 +130,9 @@ LOCAL_SESSION_PATH = "/api/local/session"
 # the player sends it when its session closes (item 4). No purge: the output
 # stays for a fast reopen of the same episode.
 LOCAL_HLS_STOP_PATH = "/api/local/hls"
+# `POST /api/local/hls/seek?ref=…`: the viewer's seek target as segment demand
+# for the throttle when the target is beyond the produced prefix (spec 47).
+LOCAL_HLS_SEEK_PATH = "/api/local/hls/seek"
 
 HASH_RE = r"[0-9a-zA-Z]{32,64}"
 VIDEO_TYPES = {
@@ -524,8 +527,15 @@ class Handler(BaseHTTPRequestHandler):
             if m:
                 return self._translate(m.group(1), int(m.group(2)))
 
+            m = re.fullmatch(r"/api/torrents/(%s)/(\d+)/hls/seek" % HASH_RE, path)
+            if m:
+                return self._torrent_hls_seek(m.group(1), int(m.group(2)), raw)
+
             if path == LOCAL_TRANSLATE_PATH:
                 return self._local_translate(raw)
+
+            if path == LOCAL_HLS_SEEK_PATH:
+                return self._local_hls_seek(raw)
 
             return self._json(404, {"error": "not found"})
         except KeyError:
@@ -1288,6 +1298,62 @@ class Handler(BaseHTTPRequestHandler):
                     ENGINE.local_hash(os.path.realpath(target))}:
             ENGINE.stop_session(key, 0)
         return self._no_content()
+
+    def _seek_seconds(self, raw: bytes):
+        """Parse the seek-demand body `{"seconds": <number >= 0>}`.
+
+        Answers 400 itself and returns None when the body is not valid JSON or
+        the seconds value is not a finite non-negative number.
+        """
+        try:
+            payload = json.loads(raw.decode("utf-8")) if raw else {}
+        except (ValueError, UnicodeDecodeError):
+            self._json(400, {"error": "invalid json"})
+            return None
+        if not isinstance(payload, dict):
+            self._json(400, {"error": "invalid json"})
+            return None
+        seconds = payload.get("seconds")
+        if isinstance(seconds, bool) or not isinstance(seconds, (int, float)):
+            self._json(400, {"error": "invalid seconds"})
+            return None
+        value = float(seconds)
+        if not math.isfinite(value) or value < 0:
+            self._json(400, {"error": "invalid seconds"})
+            return None
+        return value
+
+    def _torrent_hls_seek(self, hash_str: str, index: int, raw: bytes):
+        """`POST /api/torrents/{hash}/{index}/hls/seek`: viewer's seek demand.
+
+        No live session is an idempotent no-op: the answer is still 200 ok.
+        """
+        assert ENGINE is not None
+        seconds = self._seek_seconds(raw)
+        if seconds is None:
+            return
+        ENGINE.hls_seek_demand(hash_str, index, seconds)
+        return self._json(200, {"ok": True})
+
+    def _local_hls_seek(self, raw: bytes):
+        """`POST /api/local/hls/seek?ref=…`: seek demand for a library file."""
+        assert ENGINE is not None
+        ref = (parse_qs(urlsplit(self.path).query).get("ref") or [""])[0].strip()
+        if not ref:
+            return self._json(400, {"error": "ref required"})
+        try:
+            decode_local_ref(ref)
+        except LocalPathError:
+            return self._json(400, {"error": "invalid ref"})
+        seconds = self._seek_seconds(raw)
+        if seconds is None:
+            return
+        key, error = self._local_source(ref)
+        if error is not None:
+            return error()
+        assert key is not None
+        ENGINE.hls_seek_demand(key, 0, seconds)
+        return self._json(200, {"ok": True})
 
     def _local_translate(self, raw: bytes):
         """`POST /api/local/translate` body `{"ref": "<base64url>"}` (or `{"path": …}`)."""
