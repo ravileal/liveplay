@@ -2933,12 +2933,9 @@ class StreamEngine:
         ``_update_throttle_locked`` decides whether to resume the remuxer.
         Returns True when a live session was updated, False when there is none.
         """
-        if isinstance(seconds, bool):
+        if isinstance(seconds, bool) or not isinstance(seconds, (int, float)):
             raise ValueError("invalid seconds: %r" % (seconds,))
-        try:
-            value = float(seconds)
-        except (TypeError, ValueError):
-            raise ValueError("invalid seconds: %r" % (seconds,)) from None
+        value = float(seconds)
         if not math.isfinite(value) or value < 0:
             raise ValueError("invalid seconds: %r" % (seconds,))
         target = int(value // HLS_SEGMENT_SECONDS)

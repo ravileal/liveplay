@@ -188,8 +188,8 @@ Rules:
 - `read_available` returns whatever is on disk up to the first not-yet-downloaded piece boundary (never blocks).
 - `stream_chunks` yields 256 KiB chunks, blocking per chunk via `wait_for_bytes`; stops at file end (`length` from metadata).
 - `hls_seek_demand` records the viewer's seek target as segment demand for the throttle: `seconds` must be a
-  finite number `>= 0` (`bool` is rejected); any invalid value (`TypeError`, `ValueError`, `NaN`, `inf`,
-  negative) raises `ValueError`. It derives `target = int(seconds // HLS_SEGMENT_SECONDS)`; with `_lock`
+  finite number (`int` or `float`, not `bool`) `>= 0`; any invalid value (non-numeric types, `bool`, `NaN`,
+  `inf`, negative) raises `ValueError`. It derives `target = int(seconds // HLS_SEGMENT_SECONDS)`; with `_lock`
   held, if a live session exists in `self._hls` for `(hash, index)` it refreshes `last_access`, sets
   `requested_segment = target` (the **exact** target, not `max`: a seek back cancels early production),
   calls the single throttle owner `_update_throttle_locked(key, entry)` and returns `True`. With no live
@@ -197,7 +197,7 @@ Rules:
   ffmpeg argv, the subtitle segmenter, `_update_throttle_locked` or `hls_path`.
 - HLS: one ffmpeg per (hash, index):
   `ffmpeg -hide_banner -loglevel warning -nostdin -i {self_url}/stream/{hash}/{index}
-  -map 0:v:0 -map 0:a:0? <video> -c:a aac -ac 2 -b:a 160k -f hls -hls_time 4 -hls_playlist_type event
+  -map 0:v:0 -map 0:a:0? <video> -c:a aac -ac 2 -b:a 160k -f hls -hls_time 4.0 -hls_playlist_type event
   -hls_list_size 0 -hls_segment_type fmp4 -hls_fmp4_init_filename init.mp4
   -hls_segment_filename {hls_dir}/{hash}_{index}/seg%05d.m4s {hls_dir}/{hash}_{index}/index.m3u8`,
   where `<video>` is `-c:v copy` when the probed video codec is browser-playable (`h264` 8-bit 4:2:0,

@@ -270,7 +270,7 @@ class ThrottleTransitionTest(unittest.TestCase):
             self.assertNotIn(KEY, engine._hls)
             self.assertEqual(engine._hls, {})
             # Invalid seconds raise ValueError and touch nothing.
-            for bad in (-1, -0.5, float("nan"), float("inf"), float("-inf"), "x", None):
+            for bad in (-1, -0.5, float("nan"), float("inf"), float("-inf"), True, "30", "x", None):
                 with self.assertRaises(ValueError, msg=repr(bad)):
                     engine.hls_seek_demand(HASH, 0, bad)
             self.assertNotIn(KEY, engine._hls)
@@ -278,7 +278,7 @@ class ThrottleTransitionTest(unittest.TestCase):
             engine2, entry = _engine(tmp, produced=6)
             engine2.hls_path(HASH, 0, "seg00000.m4s")
             entry.proc.events.clear()
-            for bad in (-1, float("nan"), "x"):
+            for bad in (-1, float("nan"), True, "30", "x"):
                 with self.assertRaises(ValueError):
                     engine2.hls_seek_demand(HASH, 0, bad)
             self.assertTrue(entry.throttled)
