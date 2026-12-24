@@ -121,6 +121,18 @@ ele come frases curtas no começo da linha ("Don't you dare!" desaparecia). O te
 cada segmento ficam idênticos ao original; itálico/negrito sobrevivem. Custo medido: 20–90 ms por segmento de
 4 s (primeira vez) e menos de 1 ms quando já está em cache — o gargalo continua sendo o ffmpeg, não a tradução.
 
+O player carrega primeiro o bloco de segmentos ao redor do playhead e só então pinta a legenda traduzida;
+enquanto o bloco não fica pronto, a camada mostra `Traduzindo…` em estado de loading, nunca o texto original.
+Depois de exibir o bloco, ele continua traduzindo os próximos segmentos em segundo plano enquanto o trecho
+atual é apresentado; o documento inteiro traduzido, quando chega, assume e encerra o prefetch. Fragmentos ao
+vivo têm prioridade sobre o passe do documento inteiro, que cede a vez enquanto há pedido recente de
+`.pt.vtt` e retoma quando eles ficam ociosos.
+
+Um segmento não traduzível — fonte já em pt-BR ou tradução que volta igual à origem (letra, nome próprio,
+interjeição) — é servido como 200 com o corpo da fonte e cacheado, sem 503 eterno nem retry infinito; falha
+real do tradutor continua 503 transitório e não é cacheada. Se a falha persistir, o player mostra o aviso
+durável e só então pode voltar à legenda original.
+
 - `SUB_TRANSLATE=auto` (padrão) liga, `off` desliga e mantém só a faixa original.
 - `SUB_SOURCE_LANG=en` (debug) força a faixa de origem, útil para testar um arquivo que já tem legenda PT.
 - Se a faixa escolhida já é português, não existe tradução: a playlist mestre tem uma faixa só.
