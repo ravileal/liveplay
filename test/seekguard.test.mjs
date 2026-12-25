@@ -278,6 +278,49 @@ test('an arm without a usable target leaves the guard idle', () => {
   assert.equal(guard.tick(4, 4, 0), 'idle');
 });
 
+test('PL3 guard: a forward skip over a hole is not a landing when the target is not buffered', () => {
+  const guard = createSeekGuard();
+  guard.arm(40, 0, 0);
+  assert.equal(guard.tick(82, 120, 0, { buffered: false }), 'retry');
+  assert.equal(guard.target(), 40, 'the gap target survives the forward skip');
+});
+
+test('PL3 guard: a forward skip with the target neither buffered nor covered waits', () => {
+  const guard = createSeekGuard();
+  guard.arm(40, 0, 0);
+  assert.equal(guard.tick(82, 30, 0, { buffered: false }), 'wait');
+  assert.equal(guard.target(), 40);
+});
+
+test('PL3 guard regression: without opts.buffered a forward pass still lands', () => {
+  const guard = createSeekGuard();
+  guard.arm(40, 0, 0);
+  assert.equal(guard.tick(82, 120, 0), 'landed');
+  assert.equal(guard.target(), null);
+});
+
+test('PL4 guard: a forward target covered by the buffer lands on the first tick', () => {
+  const guard = createSeekGuard();
+  guard.arm(40, 0, 0);
+  assert.equal(guard.tick(40.2, 120, 0, { buffered: true }), 'landed');
+  assert.equal(guard.target(), null);
+
+  guard.arm(40, 0, 0);
+  assert.equal(guard.tick(82, 120, 0, { buffered: true }), 'landed');
+  assert.equal(guard.target(), null);
+});
+
+test('a forward gap skip keeps retrying until the target buffer lands', () => {
+  const guard = createSeekGuard({ retryMs: 1200 });
+  guard.arm(40, 0, 0);
+  assert.equal(guard.tick(82, 120, 0, { buffered: false }), 'retry');
+  assert.equal(guard.tick(82, 120, 500, { buffered: false }), 'idle');
+  assert.equal(guard.tick(82, 120, 1200, { buffered: false }), 'retry');
+  assert.equal(guard.target(), 40);
+  assert.equal(guard.tick(40.2, 120, 1300, { buffered: true }), 'landed');
+  assert.equal(guard.target(), null);
+});
+
 test('without an arm every tick is idle', () => {
   const guard = createSeekGuard();
   assert.equal(guard.tick(10, 100, 0), 'idle');

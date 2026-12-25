@@ -163,11 +163,33 @@ export function createEngine(ctx) {
       : '/api/torrents/' + enc(target.hash) + '/' + target.index + '/hls/seek';
   }
 
+  /* Is the target inside a range the element already has in memory? A gap in
+     an EVENT playlist is seekable (the timeline includes it) but not buffered,
+     so seekable alone cannot tell a covered seek from one that still needs the
+     server to produce the segment. 0.5 s at the start / 0.25 s at the end
+     absorbs the rounding between playlist positions and media timestamps. */
+  function isBuffered(seconds) {
+    const at = Number(seconds);
+    if (!Number.isFinite(at) || at < 0) return false;
+    try {
+      const ranges = video.buffered;
+      if (!ranges || !ranges.length) return false;
+      for (let i = 0; i < ranges.length; i++) {
+        const start = Number(ranges.start(i));
+        const end = Number(ranges.end(i));
+        if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
+        if (at >= start - 0.5 && at <= end + 0.25) return true;
+      }
+    } catch (e) { /* no buffer ranges available */ }
+    return false;
+  }
+
   function seekNeedsDemand(seconds) {
     const next = Number(seconds);
     if (!Number.isFinite(next) || next <= 0) return false;
     const frontier = producedFrontier();
-    return !(frontier > 0) || next > frontier + SEEK_DEMAND_SLACK_S;
+    if (!(frontier > 0) || next > frontier + SEEK_DEMAND_SLACK_S) return true;
+    return !isBuffered(next);
   }
 
   function sendSeekDemand(seconds) {
@@ -366,13 +388,23 @@ export function createEngine(ctx) {
     return status !== 0;    // Transmission: 0 = stopped
   }
 
+  function maybeSeekDemand(goal, now) {
+    if (goal === null || !seekNeedsDemand(goal)) return;
+    if (state.seekDemandAt && now - state.seekDemandAt < SEEK_DEMAND_MS) return;
+    sendSeekDemand(goal);
+  }
+
   function tickSeekGuard() {
     const now = Date.now();
-    const verdict = guard.tick(Number(video.currentTime) || 0, producedFrontier(), now, { alive: sourceAlive() });
+    const goal = guard.target();
+    const buffered = goal === null ? undefined : isBuffered(goal);
+    const verdict = guard.tick(Number(video.currentTime) || 0, producedFrontier(), now,
+      { alive: sourceAlive(), buffered });
     if (verdict === 'retry') {
       state.seekPending = true;
       const target = guard.target();
       try { video.currentTime = target; } catch (e) { /* seek before metadata */ }
+      maybeSeekDemand(target, now);
       refreshLoading();
       // The pills repaint from here: a committed jump keeps its own waiting
       // state on screen until this lands.
@@ -385,11 +417,7 @@ export function createEngine(ctx) {
       // frontier and reset the buffer, so the element is left alone and only
       // the ring says a seek is still in flight.
       state.seekPending = true;
-      const goal = guard.target();
-      if (goal !== null && seekNeedsDemand(goal) &&
-          (!state.seekDemandAt || now - state.seekDemandAt >= SEEK_DEMAND_MS)) {
-        sendSeekDemand(goal);
-      }
+      maybeSeekDemand(guard.target(), now);
       refreshLoading();
       ctx.ui.paintProgress();
       return;

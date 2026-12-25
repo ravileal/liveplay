@@ -73,14 +73,17 @@ export function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, s
 
   /* At the target — or past it, which for a forward seek is the same thing:
      the film played into the target while the guard waited on production.
-     A backward seek cannot be won before the retry, but once the engine has
+     The exception is a jump over a gap: hls.js skips the hole to the next real
+     chunk ahead of a target that is not buffered, so `opts.buffered === false`
+     keeps the guard pending instead of calling that skip a landing. A
+     backward seek cannot be won before the retry, but once the engine has
      applied `currentTime = goal` the film plays on from the target: a later
      tick inside normal playback drift (up to 1.5x the elapsed time) is a
      landing, not a reason to rewind every tick. An element that ignored the
      seek and stayed far ahead is still retried. */
-  function reached(pos, at) {
+  function reached(pos, at, buffered) {
     if (Math.abs(pos - goal) <= near) return true;
-    if (forward) return pos > goal + near;
+    if (forward) return pos > goal + near && buffered !== false;
     if (!retried) return false;
     if (pos < goal - near) return false;
     const elapsed = Math.max(0, at - retryAt) / 1000;
@@ -133,13 +136,17 @@ export function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, s
 
        `opts.alive === false` is the source saying it cannot produce any more
        (a stopped torrent): then even a hold target expires on the stall
-       clock, and the caller is expected to say so instead of waiting forever. */
+       clock, and the caller is expected to say so instead of waiting forever.
+
+       `opts.buffered === false` says the target is not in the element's
+       buffered ranges (a gap in the EVENT playlist): a forward skip past the
+       target is then not a landing. Omitting it keeps the old behavior. */
     tick(position, frontier, now, opts) {
       if (goal === null) return 'idle';
       const at = Number(now);
       if (!Number.isFinite(at)) return 'idle';
       const pos = Number(position);
-      if (Number.isFinite(pos) && reached(pos, at)) {
+      if (Number.isFinite(pos) && reached(pos, at, opts && opts.buffered)) {
         clear();
         return 'landed';
       }
