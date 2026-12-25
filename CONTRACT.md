@@ -470,14 +470,18 @@ hls.js não pede segmento novo; o player então avisa o servidor qual produção
   aplicados), no caminho da sessão: local `/api/local/hls/seek?ref=<ref>`, torrent
   `/api/torrents/<hash>/<index>/hls/seek`, body `{"seconds": next}`. Falha é ignorada (best effort, nunca
   derruba o player); seek já bufferizado não manda POST.
-- Enquanto o `seekguard` responder `wait` **ou** `retry`, se o alvo ainda precisa de demanda e passou
-  `SEEK_DEMAND_MS = 2000` (2 s), a demanda é reenviada no máximo uma vez por janela, para cobrir sessão
-  ainda não registrada, restart ou request perdido; quando a produção cobre o alvo o reenvio para.
-- `seekguard.tick` recebe `opts.buffered` (o engine passa `isBuffered(goal)`): num seek para frente,
-  `pos > goal + tolerance` só conta como `landed` se `opts.buffered !== false`; se o hls.js pulou um buraco
-  para um trecho real à frente do alvo (alvo não bufferizado), o guard continua pendente e o `retry`
-  reaplica `currentTime = goal` até o SN do alvo virar real e o segmento carregar. Sem `opts.buffered`
-  (chamadas antigas dos testes puros), o comportamento anterior é preservado.
+- Enquanto o `seekguard` responder `wait`, `retry` ou `idle` com o guard ainda armado, se o alvo ainda
+  precisa de demanda e passou `SEEK_DEMAND_MS = 2000` (2 s), a demanda é reenviada no máximo uma vez por
+  janela, para cobrir sessão ainda não registrada, restart ou request perdido; quando a produção cobre o
+  alvo o reenvio para.
+- `seekguard.tick` recebe `opts.buffered` (o engine passa `isBuffered(goal)` quando há ranges de buffer;
+  sem ranges, `undefined`): com `opts.buffered === false` (gap não bufferizado) o guard **nunca** landa —
+  nem quando `currentTime` fica momentaneamente no alvo antes do hls.js pular o buraco, nem quando o pulo
+  passa do alvo. Alvo coberto pela fronteira responde `retry` (reaplica `currentTime = goal`, com backoff)
+  e renova o relógio de stall, porque a fronteira para de crescer atrás dela enquanto o servidor produz o
+  segmento; o `idle` entre retries mantém a cadência de demanda de 2 s. Quando o segmento real chega e o
+  buffer cobre o alvo, o guard landa e para de pedir. Sem `opts.buffered` (chamadas antigas dos testes
+  puros), o comportamento anterior é preservado.
 - `fragGap` continua **non-fatal** no hls.js; nenhum caminho novo de erro fatal é criado. O ciclo natural
   é: POST de demanda → servidor reinicia o ffmpeg no alvo → enquanto o gap não vira real o hls.js pula
   para o próximo real → o guard reaplica o alvo a cada retry e o player pousa no alvo quando o segmento
