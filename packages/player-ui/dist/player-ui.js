@@ -16096,9 +16096,9 @@ function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, stallMs 
     retried = false;
     retryAt = 0;
   }
-  function reached(pos, at) {
+  function reached(pos, at, buffered) {
     if (Math.abs(pos - goal) <= near) return true;
-    if (forward) return pos > goal + near;
+    if (forward) return pos > goal + near && buffered !== false;
     if (!retried) return false;
     if (pos < goal - near) return false;
     const elapsed = Math.max(0, at - retryAt) / 1e3;
@@ -16149,13 +16149,17 @@ function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, stallMs 
     
            `opts.alive === false` is the source saying it cannot produce any more
            (a stopped torrent): then even a hold target expires on the stall
-           clock, and the caller is expected to say so instead of waiting forever. */
+           clock, and the caller is expected to say so instead of waiting forever.
+    
+           `opts.buffered === false` says the target is not in the element's
+           buffered ranges (a gap in the EVENT playlist): a forward skip past the
+           target is then not a landing. Omitting it keeps the old behavior. */
     tick(position, frontier, now, opts) {
       if (goal === null) return "idle";
       const at = Number(now);
       if (!Number.isFinite(at)) return "idle";
       const pos = Number(position);
-      if (Number.isFinite(pos) && reached(pos, at)) {
+      if (Number.isFinite(pos) && reached(pos, at, opts && opts.buffered)) {
         clear();
         return "landed";
       }
@@ -16306,11 +16310,28 @@ function createEngine(ctx) {
   function seekDemandPath() {
     return isLocal ? "/api/local/hls/seek?ref=" + enc(target.ref) : "/api/torrents/" + enc(target.hash) + "/" + target.index + "/hls/seek";
   }
+  function isBuffered(seconds) {
+    const at = Number(seconds);
+    if (!Number.isFinite(at) || at < 0) return false;
+    try {
+      const ranges = video.buffered;
+      if (!ranges || !ranges.length) return false;
+      for (let i = 0; i < ranges.length; i++) {
+        const start2 = Number(ranges.start(i));
+        const end = Number(ranges.end(i));
+        if (!Number.isFinite(start2) || !Number.isFinite(end)) continue;
+        if (at >= start2 - 0.5 && at <= end + 0.25) return true;
+      }
+    } catch (e) {
+    }
+    return false;
+  }
   function seekNeedsDemand(seconds) {
     const next = Number(seconds);
     if (!Number.isFinite(next) || next <= 0) return false;
     const frontier = producedFrontier();
-    return !(frontier > 0) || next > frontier + SEEK_DEMAND_SLACK_S;
+    if (!(frontier > 0) || next > frontier + SEEK_DEMAND_SLACK_S) return true;
+    return !isBuffered(next);
   }
   function sendSeekDemand(seconds) {
     const next = Number(seconds);
@@ -16459,9 +16480,21 @@ function createEngine(ctx) {
     if (!Number.isFinite(status2)) return true;
     return status2 !== 0;
   }
+  function maybeSeekDemand(goal, now) {
+    if (goal === null || !seekNeedsDemand(goal)) return;
+    if (state.seekDemandAt && now - state.seekDemandAt < SEEK_DEMAND_MS) return;
+    sendSeekDemand(goal);
+  }
   function tickSeekGuard() {
     const now = Date.now();
-    const verdict = guard.tick(Number(video.currentTime) || 0, producedFrontier(), now, { alive: sourceAlive() });
+    const goal = guard.target();
+    const buffered = goal === null ? void 0 : isBuffered(goal);
+    const verdict = guard.tick(
+      Number(video.currentTime) || 0,
+      producedFrontier(),
+      now,
+      { alive: sourceAlive(), buffered }
+    );
     if (verdict === "retry") {
       state.seekPending = true;
       const target2 = guard.target();
@@ -16469,16 +16502,14 @@ function createEngine(ctx) {
         video.currentTime = target2;
       } catch (e) {
       }
+      maybeSeekDemand(target2, now);
       refreshLoading();
       ctx.ui.paintProgress();
       return;
     }
     if (verdict === "wait") {
       state.seekPending = true;
-      const goal = guard.target();
-      if (goal !== null && seekNeedsDemand(goal) && (!state.seekDemandAt || now - state.seekDemandAt >= SEEK_DEMAND_MS)) {
-        sendSeekDemand(goal);
-      }
+      maybeSeekDemand(guard.target(), now);
       refreshLoading();
       ctx.ui.paintProgress();
       return;
