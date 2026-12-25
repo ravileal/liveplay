@@ -187,14 +187,64 @@ Rules:
   piece `p` is done iff bit `p` set. Poll every 250 ms, back off to 1 s after 10 s, raise `TimeoutError` at `timeout`.
 - `read_available` returns whatever is on disk up to the first not-yet-downloaded piece boundary (never blocks).
 - `stream_chunks` yields 256 KiB chunks, blocking per chunk via `wait_for_bytes`; stops at file end (`length` from metadata).
-- `hls_seek_demand` records the viewer's seek target as segment demand for the throttle: `seconds` must be a
-  finite number (`int` or `float`, not `bool`) `>= 0`; any invalid value (non-numeric types, `bool`, `NaN`,
-  `inf`, negative) raises `ValueError`. It derives `target = int(seconds // HLS_SEGMENT_SECONDS)`; with `_lock`
-  held, if a live session exists in `self._hls` for `(hash, index)` it refreshes `last_access`, sets
-  `requested_segment = target` (the **exact** target, not `max`: a seek back cancels early production),
-  calls the single throttle owner `_update_throttle_locked(key, entry)` and returns `True`. With no live
-  session it returns `False` without creating a session or signalling. It does not change the playlist, the
-  ffmpeg argv, the subtitle segmenter, `_update_throttle_locked` or `hls_path`.
+- `hls_seek_demand` records the viewer's seek target as segment demand and restarts ffmpeg at the target
+  when the target is far from the current run: `seconds` must be a finite number (`int` or `float`, not
+  `bool`) `>= 0`; any invalid value (non-numeric types, `bool`, `NaN`, `inf`, negative) raises `ValueError`.
+  It derives `target = int(seconds // HLS_SEGMENT_SECONDS)` (single conversion owner; `HLS_SEGMENT_SECONDS`
+  stays `4.0`); with `_lock` held, if no live session exists in `self._hls` for `(hash, index)` it returns
+  `False` without creating a session or signalling. With a live session it refreshes `last_access` and
+  decides in four steps:
+  1. `target = int(seconds // HLS_SEGMENT_SECONDS)`; no live session → `False`;
+  2. the segment `target` is already ready on disk (`segNNNNN.m4s` non-empty): **no restart**, just
+     `requested_segment = target` and `_update_throttle_locked`;
+  3. the current run covers the target (`run_start <= target <= run_next + HLS_RESTART_AHEAD`, with
+     `run_next = run_start + produced_no_run_atual`): **no restart**, just `requested_segment = target` and
+     throttle — this covers small forward seeks and the repeated demand while a new run has not produced
+     its first segment;
+  4. otherwise — far ahead (`target > run_next + HLS_RESTART_AHEAD`) or a hole behind (`target < run_start`
+     with no ready segment) — `_restart_at_locked` kills the current process via `_kill_locked` (SIGCONT
+     first when throttled), clears `throttled`, preserves every produced segment/playlist/run, advances
+     `frontier = max(frontier, target - 1, maior SN real em disco)`, spawns a new run (`run_index =
+     len(runs)`, `start_segment = target`, `complete = self._is_complete(...)`), swaps `proc`, `playlist`,
+     `run_start`, `init_name`, `started`, `started_bytes`, `next_try`, sets `requested_segment = target`,
+     records the run in `runs` and logs `hls seek restart: ... -> segment <target> (<seconds>s)`.
+  `requested_segment` is the **exact** target (not `max`: a seek back cancels early production); the HTTP
+  answer stays `200 {"ok": true}` and repeating the same demand while the new run produces is idempotent
+  (step 3).
+  The subtitle segmenter and `hls_path` are untouched by the demand.
+- Restart runs (spec 51): `HLS_RESTART_AHEAD = int(os.environ.get("HLS_RESTART_AHEAD", "4"))` (segments,
+  ~16 s) is the forward slack a current run may cover before being restarted. `_HlsProc` carries
+  `run_start` (SN where the current ffmpeg started, 0 in the initial run), `runs` (each `{start, playlist,
+  init, generation}` in creation order: run 0 `index.m3u8` + `init.mp4`, run N>0 `run-<N>.m3u8` +
+  `init-<N>.mp4`), `frontier` (highest SN the served playlist may reach — monotonic max across real
+  segments and `target - 1` of each restart) and `init_name`. `_spawn_locked(..., start_segment=0,
+  run_index=0)` inserts `-ss <start_segment * HLS_SEGMENT_SECONDS>` before `-i` (alongside `-re` when it is
+  an incomplete transcode), passes `-start_number <start_segment>`, keeps writing `seg%05d.m4s` into the
+  same `out_dir`, and uses `run-<N>.m3u8`/`init-<N>.mp4` for run N>0 while run 0 keeps
+  `index.m3u8`/`init.mp4` and its current argv. Direct `_HlsProc(...)` constructions in tests keep working
+  through defaults equivalent to run 0.
+- Composed playlist (`served_playlist`): without restart (only run 0, `run_start == 0`, no `run-*.m3u8` on
+  disk) behaviour is the current `_filter_playlist(index.m3u8)` (byte-for-byte round-trip unchanged). With
+  a restart (entry with more than one run/`run_start > 0`, or `run-*.m3u8` discovered on disk after the
+  entry expired) it composes an EVENT playlist: header `#EXTM3U`, `#EXT-X-VERSION:7`,
+  `#EXT-X-TARGETDURATION` (>= 4), `#EXT-X-MEDIA-SEQUENCE:0`, `#EXT-X-PLAYLIST-TYPE:EVENT`; runs are read in
+  order (`index.m3u8` = run 0, `run-<N>.m3u8` ordered by number) taking `MEDIA-SEQUENCE` (start),
+  `#EXT-X-MAP` (init) and `#EXTINF`/URI pairs, a later run overriding the same SN (backward seek rewriting a
+  region already real); for each SN `0..frontier`: a real segment (segment file and init both ready)
+  emits `#EXT-X-MAP:URI="<init>"` whenever the init changes (or before the first real) plus its
+  `#EXTINF`/URI, and a missing SN emits `#EXTINF:4.000000,`, `#EXT-X-GAP` and the canonical URI
+  `seg%05d.m4s` (same URI the real will use later, so hls.js accepts gap→real on the same SN); gaps are
+  never announced past `frontier`; `#EXT-X-ENDLIST` appears only when there are no gaps and the last run
+  closed with ENDLIST. Multiple `#EXT-X-MAP` entries are legal and let a `copy` run use its own init.
+- Throttle per run: `_update_throttle_locked` counts `produced` from the current run's playlist (falling
+  back to `_ready_segment_count` when the entry has no run metadata, preserving the existing single-run
+  tests) and computes `ahead = (run_start + produced) - (requested_segment + 1)`. `_stuck_locked`,
+  `_reap_loop` and `_kill_locked` still act on the current run; `hls_path`/`hls_ready_file` accept
+  `run-<N>.m3u8` and `init-<N>.mp4` like any basename in `out_dir`.
+- Reuse/idle (`ensure_hls`, `_reusable_playlist`): multi-run output discovered on disk is reusable when it
+  has at least one real segment and either the playlist is still open with an incomplete file (as before)
+  or the last run has ENDLIST and the composed timeline duration (gaps = 4 s) covers `expected -
+  HLS_TRUNCATED_SLACK`; in that case nothing is discarded and no ffmpeg is respawned.
 - HLS: one ffmpeg per (hash, index):
   `ffmpeg -hide_banner -loglevel warning -nostdin -i {self_url}/stream/{hash}/{index}
   -map 0:v:0 -map 0:a:0? <video> -c:a aac -ac 2 -b:a 160k -f hls -hls_time 4.0 -hls_playlist_type event
@@ -222,7 +272,8 @@ Rules:
   while the file is incomplete — never disabled. Audio is always transcoded because MSE rejects
   MP3/AC3 inside fMP4 (`isTypeSupported('video/mp4;codecs="avc1.640028,mp3"')` is false in Chrome).
   Env: `HLS_VIDEO_TRANSCODE` (`auto`|`off`|`force`, default `auto`), `HLS_PROBE_TIMEOUT` (seconds,
-  default `8`), `HLS_TRANSCODE_PRESET` (default `veryfast`), `HLS_TRANSCODE_CRF` (default `21`).
+  default `8`), `HLS_TRANSCODE_PRESET` (default `veryfast`), `HLS_TRANSCODE_CRF` (default `21`),
+  `HLS_RESTART_AHEAD` (segments, default `4` — ver “Restart runs” acima).
 
 ## HTTP API — `app/main.py` (ThreadingHTTPServer, stdlib only)
 | Method | Path | Behaviour |
@@ -395,15 +446,28 @@ Regras que os testes de `test/player-chrome.test.mjs` pinam:
 Com o throttle pausando o ffmpeg, um seek além do prefixo produzido clampa no fim do range *seekable* e o
 hls.js não pede segmento novo; o player então avisa o servidor qual produção ele quer:
 
-- `seekTo` continua mandando o alvo absoluto para o `seekguard` como antes; quando o alvo (`next`) está além
-  da fronteira produzida (`producedFrontier()`, fim do último range *seekable*, com folga de 0,25 s) — ou
-  quando ainda não há fronteira (`0`) — o engine envia a demanda por `api.post(...)` (token/baseUrl já
+- `isBuffered(seconds)` é verdadeiro quando `seconds` cai em algum range de `video.buffered` (folga de
+  0,5 s no início / 0,25 s no fim). Um gap da playlist composta é *seekable* (a timeline o inclui) mas não
+  *buffered*, então `seekable` sozinho não distingue um seek já coberto de um que ainda precisa de produção.
+- `seekTo` continua mandando o alvo absoluto para o `seekguard` como antes; `seekNeedsDemand(seconds)` é
+  verdadeiro quando não há fronteira (`producedFrontier()`, fim do último range *seekable*, com folga de
+  0,25 s, ou `0`), quando `target > frontier + SEEK_DEMAND_SLACK_S`, **ou** quando o alvo não está em
+  `isBuffered(target)`. Nesse caso o engine envia a demanda por `api.post(...)` (token/baseUrl já
   aplicados), no caminho da sessão: local `/api/local/hls/seek?ref=<ref>`, torrent
   `/api/torrents/<hash>/<index>/hls/seek`, body `{"seconds": next}`. Falha é ignorada (best effort, nunca
-  derruba o player).
-- Enquanto o `seekguard` responder `wait`, a demanda é reenviada no máximo uma vez a cada 2 s
-  (`SEEK_DEMAND_MS = 2000`), para cobrir sessão ainda não registrada, restart ou request perdido; quando a
-  produção cobre o alvo o reenvio para.
+  derruba o player); seek já bufferizado não manda POST.
+- Enquanto o `seekguard` responder `wait` **ou** `retry`, se o alvo ainda precisa de demanda e passou
+  `SEEK_DEMAND_MS = 2000` (2 s), a demanda é reenviada no máximo uma vez por janela, para cobrir sessão
+  ainda não registrada, restart ou request perdido; quando a produção cobre o alvo o reenvio para.
+- `seekguard.tick` recebe `opts.buffered` (o engine passa `isBuffered(goal)`): num seek para frente,
+  `pos > goal + tolerance` só conta como `landed` se `opts.buffered !== false`; se o hls.js pulou um buraco
+  para um trecho real à frente do alvo (alvo não bufferizado), o guard continua pendente e o `retry`
+  reaplica `currentTime = goal` até o SN do alvo virar real e o segmento carregar. Sem `opts.buffered`
+  (chamadas antigas dos testes puros), o comportamento anterior é preservado.
+- `fragGap` continua **non-fatal** no hls.js; nenhum caminho novo de erro fatal é criado. O ciclo natural
+  é: POST de demanda → servidor reinicia o ffmpeg no alvo → enquanto o gap não vira real o hls.js pula
+  para o próximo real → o guard reaplica o alvo a cada retry e o player pousa no alvo quando o segmento
+  aparece.
 - `seekBy`, clique/arraste na barra, capítulos e pill de abertura passam todos por `seekTo` e ganham a
   demanda sem caminho paralelo; `cancelSeek()` e `destroy()` param o reenvio (zera `seekDemandAt`).
 
