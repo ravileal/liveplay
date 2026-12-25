@@ -73,12 +73,17 @@ export function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, s
 
   /* At the target — or past it, which for a forward seek is the same thing:
      the film played into the target while the guard waited on production.
-     A backward seek cannot be won before the retry, but once the engine has
-     applied `currentTime = goal` the film plays on from the target: a later
-     tick inside normal playback drift (up to 1.5x the elapsed time) is a
-     landing, not a reason to rewind every tick. An element that ignored the
-     seek and stayed far ahead is still retried. */
-  function reached(pos, at) {
+     The exception is a gap target that is not buffered: the element can sit on
+     `currentTime === goal` for an instant before hls.js skips the hole to the
+     next real chunk, and that skip is not a landing either. So
+     `opts.buffered === false` never lands, whatever the position; omitting it
+     keeps the old behavior. A backward seek cannot be won before the retry,
+     but once the engine has applied `currentTime = goal` the film plays on
+     from the target: a later tick inside normal playback drift (up to 1.5x the
+     elapsed time) is a landing, not a reason to rewind every tick. An element
+     that ignored the seek and stayed far ahead is still retried. */
+  function reached(pos, at, buffered) {
+    if (buffered === false) return false;
     if (Math.abs(pos - goal) <= near) return true;
     if (forward) return pos > goal + near;
     if (!retried) return false;
@@ -133,13 +138,20 @@ export function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, s
 
        `opts.alive === false` is the source saying it cannot produce any more
        (a stopped torrent): then even a hold target expires on the stall
-       clock, and the caller is expected to say so instead of waiting forever. */
+       clock, and the caller is expected to say so instead of waiting forever.
+
+       `opts.buffered === false` says the target is not in the element's
+       buffered ranges (a gap in the EVENT playlist): it never lands and a
+       covered gap target keeps retrying, renewing the stall clock because the
+       frontier stops growing while the server still produces the segment.
+       Omitting it keeps the old behavior. */
     tick(position, frontier, now, opts) {
       if (goal === null) return 'idle';
       const at = Number(now);
       if (!Number.isFinite(at)) return 'idle';
       const pos = Number(position);
-      if (Number.isFinite(pos) && reached(pos, at)) {
+      const gap = !!(opts && opts.buffered === false);
+      if (Number.isFinite(pos) && reached(pos, at, opts && opts.buffered)) {
         clear();
         return 'landed';
       }
@@ -149,6 +161,11 @@ export function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, s
         lastEdge = known;
         lastGrow = at;
       }
+      const covered = known > 0 && known >= goal - near;
+      // A gap behind the frontier is announced by the playlist but its
+      // segment is not buffered yet: production is still working on it while
+      // the frontier stays flat, so renew the stall clock on the gap retry.
+      if (gap && covered) lastGrow = at;
       if (at - lastGrow > stall) {
         const alive = !(opts && opts.alive === false);
         // A committed jump waits for the bytes; only a source that cannot
@@ -160,7 +177,7 @@ export function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, s
       }
       // The playlist does not cover the target yet: a seek now would clamp
       // right back to the frontier and reset the buffer.
-      if (known <= 0 || known < goal - near) return 'wait';
+      if (!covered) return 'wait';
       if (at < nextRetry) return 'idle';
       // A seek that keeps not landing on a covered target is a broken element,
       // not a slow producer: back off instead of hammering it every retryMs
@@ -174,4 +191,37 @@ export function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, s
   };
 }
 
-export default { createSeekGuard };
+/* hls.js merges a refreshed EVENT playlist onto the previous details with
+   `gap = old.gap || new.gap`. A hole filled behind the playlist end therefore
+   keeps `gap === true` even though its new tag list no longer carries GAP, and
+   fragment selection skips the now-real segment. Detect that mismatch so the
+   engine can reload the source and get fresh details. Pure: `detailsList` is
+   an array of hls.js level details (each with `fragments`). */
+export function staleGapAt(detailsList, seconds) {
+  const at = Number(seconds);
+  if (!Number.isFinite(at) || at < 0) return false;
+  if (!Array.isArray(detailsList)) return false;
+  for (let d = 0; d < detailsList.length; d++) {
+    const details = detailsList[d];
+    const frags = details && details.fragments;
+    if (!Array.isArray(frags)) continue;
+    for (let i = 0; i < frags.length; i++) {
+      const frag = frags[i];
+      if (!frag || !frag.gap) continue;
+      const start = Number(frag.start);
+      const duration = Number(frag.duration);
+      if (!Number.isFinite(start) || !Number.isFinite(duration) || duration <= 0) continue;
+      if (at < start - 0.01 || at > start + duration + 0.01) continue;
+      const tags = frag.tagList;
+      if (!Array.isArray(tags)) continue;
+      let gapTagged = false;
+      for (let k = 0; k < tags.length; k++) {
+        if (tags[k] && String(tags[k][0]) === 'GAP') { gapTagged = true; break; }
+      }
+      if (!gapTagged) return true;
+    }
+  }
+  return false;
+}
+
+export default { createSeekGuard, staleGapAt };

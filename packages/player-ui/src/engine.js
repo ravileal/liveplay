@@ -7,7 +7,7 @@
 import Hls from '../vendor/hls.min.cjs';
 import { waitingLabel, WAIT_MS, pct } from './waiting.js';
 import { sanitizeMarkers } from './markers.js';
-import { createSeekGuard } from './seekguard.js';
+import { createSeekGuard, staleGapAt } from './seekguard.js';
 import { resolveTotal } from './clock.js';
 
 const RETRY_MS = 2000;
@@ -33,6 +33,9 @@ const MARKERS_RETRY_MS = 1500;
    repeated at most once per window (lost request, session not registered yet). */
 const SEEK_DEMAND_MS = 2000;
 const SEEK_DEMAND_SLACK_S = 0.25;
+/* Minimum gap between source reloads while a seek target sits on a stale gap
+   flag (hls.js keeps `gap = old.gap || new.gap` when the playlist updates). */
+const SEEK_RELOAD_MS = 2000;
 
 export function targetKey(target) {
   if (!target) return '';
@@ -91,6 +94,7 @@ export function createEngine(ctx) {
     seekSlow: false,
     seekTimer: null,
     seekDemandAt: 0,
+    seekReloadAt: 0,
     tickPos: null,
     /* The element said it has nothing to paint: `waiting`/`stalled` set it,
        `playing`/`canplay`/`seeked` clear it. readyState alone is not enough
@@ -163,11 +167,44 @@ export function createEngine(ctx) {
       : '/api/torrents/' + enc(target.hash) + '/' + target.index + '/hls/seek';
   }
 
+  /* Is the target inside a range the element already has in memory? A gap in
+     an EVENT playlist is seekable (the timeline includes it) but not buffered,
+     so seekable alone cannot tell a covered seek from one that still needs the
+     server to produce the segment. 0.5 s at the start / 0.25 s at the end
+     absorbs the rounding between playlist positions and media timestamps. */
+  function isBuffered(seconds) {
+    const at = Number(seconds);
+    if (!Number.isFinite(at) || at < 0) return false;
+    try {
+      const ranges = video.buffered;
+      if (!ranges || !ranges.length) return false;
+      for (let i = 0; i < ranges.length; i++) {
+        const start = Number(ranges.start(i));
+        const end = Number(ranges.end(i));
+        if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
+        if (at >= start - 0.5 && at <= end + 0.25) return true;
+      }
+    } catch (e) { /* no buffer ranges available */ }
+    return false;
+  }
+
+  /* The guard's `opts.buffered` view: only a real buffered timeline can prove
+     a gap. An element with no buffered ranges at all (before metadata, or a
+     media stub that never models buffering) has no information to call the
+     target a hole, so `undefined` preserves the old landing behavior while
+     `isBuffered` still asks for the production demand. */
+  function bufferedState(seconds) {
+    const ranges = video.buffered;
+    if (!ranges || !ranges.length) return undefined;
+    return isBuffered(seconds);
+  }
+
   function seekNeedsDemand(seconds) {
     const next = Number(seconds);
     if (!Number.isFinite(next) || next <= 0) return false;
     const frontier = producedFrontier();
-    return !(frontier > 0) || next > frontier + SEEK_DEMAND_SLACK_S;
+    if (!(frontier > 0) || next > frontier + SEEK_DEMAND_SLACK_S) return true;
+    return !isBuffered(next);
   }
 
   function sendSeekDemand(seconds) {
@@ -366,13 +403,56 @@ export function createEngine(ctx) {
     return status !== 0;    // Transmission: 0 = stopped
   }
 
+  function maybeSeekDemand(goal, now) {
+    if (goal === null || !seekNeedsDemand(goal)) return;
+    if (state.seekDemandAt && now - state.seekDemandAt < SEEK_DEMAND_MS) return;
+    sendSeekDemand(goal);
+  }
+
+  function hlsDetails() {
+    const hls = state.hls;
+    if (!hls || !Array.isArray(hls.levels)) return null;
+    const list = [];
+    for (let i = 0; i < hls.levels.length; i++) {
+      const level = hls.levels[i];
+      if (level && level.details) list.push(level.details);
+    }
+    return list.length ? list : null;
+  }
+
+  /* hls.js keeps a filled gap flagged behind the playlist end (`gap = old.gap
+     || new.gap`), so fragment selection skips the now-real segment and the
+     seek never lands. Reloading the source rebuilds details and fragment
+     tracker without stale gap flags; the guard keeps the target armed and
+     re-applies it when the fresh manifest parses. */
+  function maybeReloadStaleGap(goal, buffered, now) {
+    if (goal === null || buffered !== false) return;
+    if (state.seekReloadAt && now - state.seekReloadAt < SEEK_RELOAD_MS) return;
+    const details = hlsDetails();
+    if (!details || !staleGapAt(details, goal)) return;
+    const hls = state.hls;
+    if (!hls || typeof hls.loadSource !== 'function') return;
+    state.seekReloadAt = now;
+    try {
+      hls.loadSource(api.url(streamPath()));
+    } catch (e) {
+      return;
+    }
+    try { video.currentTime = goal; } catch (e) { /* seek before metadata */ }
+  }
+
   function tickSeekGuard() {
     const now = Date.now();
-    const verdict = guard.tick(Number(video.currentTime) || 0, producedFrontier(), now, { alive: sourceAlive() });
+    const goal = guard.target();
+    const buffered = goal === null ? undefined : bufferedState(goal);
+    maybeReloadStaleGap(goal, buffered, now);
+    const verdict = guard.tick(Number(video.currentTime) || 0, producedFrontier(), now,
+      { alive: sourceAlive(), buffered });
     if (verdict === 'retry') {
       state.seekPending = true;
       const target = guard.target();
       try { video.currentTime = target; } catch (e) { /* seek before metadata */ }
+      maybeSeekDemand(target, now);
       refreshLoading();
       // The pills repaint from here: a committed jump keeps its own waiting
       // state on screen until this lands.
@@ -385,11 +465,7 @@ export function createEngine(ctx) {
       // frontier and reset the buffer, so the element is left alone and only
       // the ring says a seek is still in flight.
       state.seekPending = true;
-      const goal = guard.target();
-      if (goal !== null && seekNeedsDemand(goal) &&
-          (!state.seekDemandAt || now - state.seekDemandAt >= SEEK_DEMAND_MS)) {
-        sendSeekDemand(goal);
-      }
+      maybeSeekDemand(guard.target(), now);
       refreshLoading();
       ctx.ui.paintProgress();
       return;
@@ -404,7 +480,13 @@ export function createEngine(ctx) {
       state.seekHold = false;
       refreshLoading();
       ctx.ui.paintProgress();
+      return;
     }
+    // The guard is still armed but its retry backoff has not elapsed yet (a
+    // gap target keeps ticking between retries): the demand cadence is owned
+    // by SEEK_DEMAND_MS, not by the guard backoff, so the server keeps being
+    // asked for the segment until it is buffered.
+    maybeSeekDemand(guard.target(), now);
   }
 
   function torrentState() {
@@ -578,6 +660,7 @@ export function createEngine(ctx) {
     // are leaving are the guard's clock and its direction.
     guard.arm(next, Date.now(), Number(video.currentTime) || 0, { hold });
     state.seekHold = hold;
+    state.seekReloadAt = 0;
     try { video.currentTime = next; } catch (e) { /* seek before metadata */ }
     if (seekNeedsDemand(next)) sendSeekDemand(next);
     resetWaitingClock();
@@ -602,6 +685,7 @@ export function createEngine(ctx) {
     state.seekPending = false;
     state.seekHold = false;
     state.seekDemandAt = 0;
+    state.seekReloadAt = 0;
     refreshLoading();
     ctx.ui.paintProgress();
   }
@@ -706,6 +790,10 @@ export function createEngine(ctx) {
     hls.on(Hls.Events.MANIFEST_PARSED, () => {
       if (token !== state.gen) return;
       ctx.ui.setHint('');
+      const goal = guard.target();
+      if (goal !== null) {
+        try { video.currentTime = goal; } catch (e) { /* seek before metadata */ }
+      }
       tryPlay();
     });
     hls.on(Hls.Events.FRAG_LOADED, () => {

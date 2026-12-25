@@ -16096,7 +16096,8 @@ function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, stallMs 
     retried = false;
     retryAt = 0;
   }
-  function reached(pos, at) {
+  function reached(pos, at, buffered) {
+    if (buffered === false) return false;
     if (Math.abs(pos - goal) <= near) return true;
     if (forward) return pos > goal + near;
     if (!retried) return false;
@@ -16149,13 +16150,20 @@ function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, stallMs 
     
            `opts.alive === false` is the source saying it cannot produce any more
            (a stopped torrent): then even a hold target expires on the stall
-           clock, and the caller is expected to say so instead of waiting forever. */
+           clock, and the caller is expected to say so instead of waiting forever.
+    
+           `opts.buffered === false` says the target is not in the element's
+           buffered ranges (a gap in the EVENT playlist): it never lands and a
+           covered gap target keeps retrying, renewing the stall clock because the
+           frontier stops growing while the server still produces the segment.
+           Omitting it keeps the old behavior. */
     tick(position, frontier, now, opts) {
       if (goal === null) return "idle";
       const at = Number(now);
       if (!Number.isFinite(at)) return "idle";
       const pos = Number(position);
-      if (Number.isFinite(pos) && reached(pos, at)) {
+      const gap = !!(opts && opts.buffered === false);
+      if (Number.isFinite(pos) && reached(pos, at, opts && opts.buffered)) {
         clear();
         return "landed";
       }
@@ -16165,6 +16173,8 @@ function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, stallMs 
         lastEdge = known;
         lastGrow = at;
       }
+      const covered = known > 0 && known >= goal - near;
+      if (gap && covered) lastGrow = at;
       if (at - lastGrow > stall) {
         const alive = !(opts && opts.alive === false);
         if (!(pinned && alive)) {
@@ -16172,7 +16182,7 @@ function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, stallMs 
           return "expired";
         }
       }
-      if (known <= 0 || known < goal - near) return "wait";
+      if (!covered) return "wait";
       if (at < nextRetry) return "idle";
       tries += 1;
       retried = true;
@@ -16181,6 +16191,35 @@ function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, stallMs 
       return "retry";
     }
   };
+}
+function staleGapAt(detailsList, seconds) {
+  const at = Number(seconds);
+  if (!Number.isFinite(at) || at < 0) return false;
+  if (!Array.isArray(detailsList)) return false;
+  for (let d = 0; d < detailsList.length; d++) {
+    const details = detailsList[d];
+    const frags = details && details.fragments;
+    if (!Array.isArray(frags)) continue;
+    for (let i = 0; i < frags.length; i++) {
+      const frag = frags[i];
+      if (!frag || !frag.gap) continue;
+      const start = Number(frag.start);
+      const duration = Number(frag.duration);
+      if (!Number.isFinite(start) || !Number.isFinite(duration) || duration <= 0) continue;
+      if (at < start - 0.01 || at > start + duration + 0.01) continue;
+      const tags = frag.tagList;
+      if (!Array.isArray(tags)) continue;
+      let gapTagged = false;
+      for (let k = 0; k < tags.length; k++) {
+        if (tags[k] && String(tags[k][0]) === "GAP") {
+          gapTagged = true;
+          break;
+        }
+      }
+      if (!gapTagged) return true;
+    }
+  }
+  return false;
 }
 
 // src/engine.js
@@ -16198,6 +16237,7 @@ var MARKERS_TRIES = 4;
 var MARKERS_RETRY_MS = 1500;
 var SEEK_DEMAND_MS = 2e3;
 var SEEK_DEMAND_SLACK_S = 0.25;
+var SEEK_RELOAD_MS = 2e3;
 function targetKey(target) {
   if (!target) return "";
   return target.kind === "local" ? "local:" + String(target.ref) : String(target.hash);
@@ -16257,6 +16297,7 @@ function createEngine(ctx) {
     seekSlow: false,
     seekTimer: null,
     seekDemandAt: 0,
+    seekReloadAt: 0,
     tickPos: null,
     /* The element said it has nothing to paint: `waiting`/`stalled` set it,
        `playing`/`canplay`/`seeked` clear it. readyState alone is not enough
@@ -16306,11 +16347,33 @@ function createEngine(ctx) {
   function seekDemandPath() {
     return isLocal ? "/api/local/hls/seek?ref=" + enc(target.ref) : "/api/torrents/" + enc(target.hash) + "/" + target.index + "/hls/seek";
   }
+  function isBuffered(seconds) {
+    const at = Number(seconds);
+    if (!Number.isFinite(at) || at < 0) return false;
+    try {
+      const ranges = video.buffered;
+      if (!ranges || !ranges.length) return false;
+      for (let i = 0; i < ranges.length; i++) {
+        const start2 = Number(ranges.start(i));
+        const end = Number(ranges.end(i));
+        if (!Number.isFinite(start2) || !Number.isFinite(end)) continue;
+        if (at >= start2 - 0.5 && at <= end + 0.25) return true;
+      }
+    } catch (e) {
+    }
+    return false;
+  }
+  function bufferedState(seconds) {
+    const ranges = video.buffered;
+    if (!ranges || !ranges.length) return void 0;
+    return isBuffered(seconds);
+  }
   function seekNeedsDemand(seconds) {
     const next = Number(seconds);
     if (!Number.isFinite(next) || next <= 0) return false;
     const frontier = producedFrontier();
-    return !(frontier > 0) || next > frontier + SEEK_DEMAND_SLACK_S;
+    if (!(frontier > 0) || next > frontier + SEEK_DEMAND_SLACK_S) return true;
+    return !isBuffered(next);
   }
   function sendSeekDemand(seconds) {
     const next = Number(seconds);
@@ -16459,9 +16522,50 @@ function createEngine(ctx) {
     if (!Number.isFinite(status2)) return true;
     return status2 !== 0;
   }
+  function maybeSeekDemand(goal, now) {
+    if (goal === null || !seekNeedsDemand(goal)) return;
+    if (state.seekDemandAt && now - state.seekDemandAt < SEEK_DEMAND_MS) return;
+    sendSeekDemand(goal);
+  }
+  function hlsDetails() {
+    const hls = state.hls;
+    if (!hls || !Array.isArray(hls.levels)) return null;
+    const list = [];
+    for (let i = 0; i < hls.levels.length; i++) {
+      const level = hls.levels[i];
+      if (level && level.details) list.push(level.details);
+    }
+    return list.length ? list : null;
+  }
+  function maybeReloadStaleGap(goal, buffered, now) {
+    if (goal === null || buffered !== false) return;
+    if (state.seekReloadAt && now - state.seekReloadAt < SEEK_RELOAD_MS) return;
+    const details = hlsDetails();
+    if (!details || !staleGapAt(details, goal)) return;
+    const hls = state.hls;
+    if (!hls || typeof hls.loadSource !== "function") return;
+    state.seekReloadAt = now;
+    try {
+      hls.loadSource(api.url(streamPath()));
+    } catch (e) {
+      return;
+    }
+    try {
+      video.currentTime = goal;
+    } catch (e) {
+    }
+  }
   function tickSeekGuard() {
     const now = Date.now();
-    const verdict = guard.tick(Number(video.currentTime) || 0, producedFrontier(), now, { alive: sourceAlive() });
+    const goal = guard.target();
+    const buffered = goal === null ? void 0 : bufferedState(goal);
+    maybeReloadStaleGap(goal, buffered, now);
+    const verdict = guard.tick(
+      Number(video.currentTime) || 0,
+      producedFrontier(),
+      now,
+      { alive: sourceAlive(), buffered }
+    );
     if (verdict === "retry") {
       state.seekPending = true;
       const target2 = guard.target();
@@ -16469,16 +16573,14 @@ function createEngine(ctx) {
         video.currentTime = target2;
       } catch (e) {
       }
+      maybeSeekDemand(target2, now);
       refreshLoading();
       ctx.ui.paintProgress();
       return;
     }
     if (verdict === "wait") {
       state.seekPending = true;
-      const goal = guard.target();
-      if (goal !== null && seekNeedsDemand(goal) && (!state.seekDemandAt || now - state.seekDemandAt >= SEEK_DEMAND_MS)) {
-        sendSeekDemand(goal);
-      }
+      maybeSeekDemand(guard.target(), now);
       refreshLoading();
       ctx.ui.paintProgress();
       return;
@@ -16491,7 +16593,9 @@ function createEngine(ctx) {
       state.seekHold = false;
       refreshLoading();
       ctx.ui.paintProgress();
+      return;
     }
+    maybeSeekDemand(guard.target(), now);
   }
   function torrentState() {
     const t = state.torrent || {};
@@ -16611,6 +16715,7 @@ function createEngine(ctx) {
     const next = Math.min(limit, Math.max(0, Number(seconds) || 0));
     guard.arm(next, Date.now(), Number(video.currentTime) || 0, { hold });
     state.seekHold = hold;
+    state.seekReloadAt = 0;
     try {
       video.currentTime = next;
     } catch (e) {
@@ -16629,6 +16734,7 @@ function createEngine(ctx) {
     state.seekPending = false;
     state.seekHold = false;
     state.seekDemandAt = 0;
+    state.seekReloadAt = 0;
     refreshLoading();
     ctx.ui.paintProgress();
   }
@@ -16721,6 +16827,13 @@ function createEngine(ctx) {
     hls.on(import_hls_min.default.Events.MANIFEST_PARSED, () => {
       if (token !== state.gen) return;
       ctx.ui.setHint("");
+      const goal = guard.target();
+      if (goal !== null) {
+        try {
+          video.currentTime = goal;
+        } catch (e) {
+        }
+      }
       tryPlay();
     });
     hls.on(import_hls_min.default.Events.FRAG_LOADED, () => {
