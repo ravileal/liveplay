@@ -184,6 +184,17 @@ export function createEngine(ctx) {
     return false;
   }
 
+  /* The guard's `opts.buffered` view: only a real buffered timeline can prove
+     a gap. An element with no buffered ranges at all (before metadata, or a
+     media stub that never models buffering) has no information to call the
+     target a hole, so `undefined` preserves the old landing behavior while
+     `isBuffered` still asks for the production demand. */
+  function bufferedState(seconds) {
+    const ranges = video.buffered;
+    if (!ranges || !ranges.length) return undefined;
+    return isBuffered(seconds);
+  }
+
   function seekNeedsDemand(seconds) {
     const next = Number(seconds);
     if (!Number.isFinite(next) || next <= 0) return false;
@@ -397,7 +408,7 @@ export function createEngine(ctx) {
   function tickSeekGuard() {
     const now = Date.now();
     const goal = guard.target();
-    const buffered = goal === null ? undefined : isBuffered(goal);
+    const buffered = goal === null ? undefined : bufferedState(goal);
     const verdict = guard.tick(Number(video.currentTime) || 0, producedFrontier(), now,
       { alive: sourceAlive(), buffered });
     if (verdict === 'retry') {
@@ -432,7 +443,13 @@ export function createEngine(ctx) {
       state.seekHold = false;
       refreshLoading();
       ctx.ui.paintProgress();
+      return;
     }
+    // The guard is still armed but its retry backoff has not elapsed yet (a
+    // gap target keeps ticking between retries): the demand cadence is owned
+    // by SEEK_DEMAND_MS, not by the guard backoff, so the server keeps being
+    // asked for the segment until it is buffered.
+    maybeSeekDemand(guard.target(), now);
   }
 
   function torrentState() {

@@ -141,16 +141,26 @@ Reuso/idle (`ensure_hls`, `_reusable_playlist`):
   quando `target > frontier + SEEK_DEMAND_SLACK_S`, **ou** quando o alvo não
   está em `isBuffered(target)`. Isso cobre seek para dentro de gap (seekable
   inclui gaps, buffered não) sem mandar POST para seek já bufferizado.
-- `tickSeekGuard`: tanto no veredito `wait` quanto no `retry`, se o alvo ainda
-  precisa de demanda e passou `SEEK_DEMAND_MS` (2 s), reenvia o POST de
-  demanda (best effort).
+- `tickSeekGuard`: tanto no veredito `wait` quanto no `retry` (e também nos
+  ticks `idle` do guard ainda armado, enquanto o backoff não expira), se o
+  alvo ainda precisa de demanda e passou `SEEK_DEMAND_MS` (2 s), reenvia o
+  POST de demanda (best effort). `seekNeedsDemand(goal)` continua verdadeiro
+  para alvo em gap atrás da fronteira porque `!isBuffered(goal)`.
 - `seekguard.tick` recebe `opts.buffered` (engine passa `isBuffered(goal)`):
-  no seek para frente, `pos > goal + tolerance` só conta como `landed` se
-  `opts.buffered !== false`; se o hls.js pulou um buraco para um trecho real
-  à frente do alvo (alvo não bufferizado), o guard continua pendente e o
-  `retry` reaplica `currentTime = goal` até o SN do alvo virar real e o
-  segmento carregar. Sem `opts.buffered` (chamadas antigas dos testes puros),
-  o comportamento anterior é preservado.
+  quando `opts.buffered === false`, o veredito nunca é `landed` — nem para
+  `|pos - goal| <= tolerance` (o instante em que o hls.js posiciona
+  `currentTime` no alvo ainda em gap, antes de pular o buraco) nem para
+  `pos > goal + tolerance` (o pulo do hls.js para um trecho real à frente).
+  Alvo coberto pela fronteira com `buffered === false` responde `retry`
+  (reaplica `currentTime = goal` respeitando o backoff) e renova o relógio de
+  stall nesse retry de gap: a fronteira não cresce mais para um gap atrás
+  dela, então o alvo não pode expirar em `stallMs` enquanto o servidor ainda
+  produz o segmento. Quando o SN do alvo vira real e o buffer cobre o alvo
+  (`buffered === true`) com o playhead dentro de `near`, `landed` limpa o
+  guard e para de pedir demanda. Sem `opts.buffered` (undefined, chamadas
+  antigas dos testes puros), o comportamento anterior é preservado; a engine
+  só passa `false` quando há ranges de buffer conhecidos que não cobrem o
+  alvo (sem ranges o elemento não tem informação para chamar de gap).
 - `fragGap` continua non-fatal no hls.js; nenhum caminho novo de erro fatal é
   criado. O ciclo natural é: POST de demanda → servidor reinicia ffmpeg no
   alvo → enquanto o gap não vira real o hls.js pula para o próximo real; o
