@@ -410,10 +410,12 @@ hls.js não pede segmento novo; o player então avisa o servidor qual produção
 ### Anel de carregamento e `seekguard` com o vídeo tocando (`engine.js`)
 
 - O anel (`#seek-ring`, `chrome.setLoading`) significa "esperando dados". Com o vídeo tocando de fato
-  (`!paused`, `!ended`, `readyState >= 2`, sem `mediaGap`/`seekSlow` e sem seek em curso) ele fica oculto
-  (`hidden === true`, sem `is-spinning`), mesmo com `state.seekPending` ou `state.waiting` verdadeiros; o
-  alvo do `seekguard`, a demanda de produção (`POST .../hls/seek`) e a pill "Aguardando abertura…" seguem
-  funcionando sem mudança.
+  (`!paused`, `!ended`, `readyState >= 2`, sem `mediaGap`/`seekSlow`, sem seek em curso e sem o overlay
+  `state.waiting`) ele fica oculto (`hidden === true`, sem `is-spinning`), mesmo com `state.seekPending`
+  verdadeiro; o alvo do `seekguard`, a demanda de produção (`POST .../hls/seek`) e a pill "Aguardando
+  abertura…" seguem funcionando sem mudança. O overlay `state.waiting` (quadro parado por `WAIT_MS` sem
+  `waiting`/`stalled`, aberto por `showWaiting`) mantém o anel visível/girando junto com a pill; quando o
+  quadro volta a tocar ou avança, `playing`/avanço do tick limpa os dois.
 - `seekPending` sozinho não liga o anel: um seek pendente só o mostra se o quadro não está avançando
   (pausado sem dados à frente, `video.seeking`/`seekSlow`, `mediaGap`, `readyState < 2`). Continuam
   positivos: antes do primeiro frame/`readyState < 2`; `waiting`/`stalled` (latch `mediaGap`) enquanto o

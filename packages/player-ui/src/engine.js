@@ -490,9 +490,10 @@ export function createEngine(ctx) {
      never from percentDone alone: a 40%-downloaded torrent that plays smoothly
      must show nothing. With the video actually playing (not paused, not
      ended, readyState >= 2, no gap/slow-seek latch and no pending seek stuck in
-     a seeking element) the ring is hidden even while `seekPending` or
-     `waiting` are true: the guard target and the production demand keep
-     working without a ring over a picture that is moving. */
+     a seeking element) the ring is hidden even while `seekPending` is true:
+     the guard target and the production demand keep working without a ring
+     over a picture that is moving. `state.waiting` is the overlay opened
+     because the frame did not advance, so it keeps the ring up alongside it. */
   function refreshLoading() {
     if (state.destroyed) return;
     /* The gap is a latch, not a memory: it is armed by `waiting`/`stalled` and
@@ -514,8 +515,9 @@ export function createEngine(ctx) {
          a buffering episode — the property alone missed it, and nothing
          re-evaluated the ring during the wait, so the screen sat frozen with
          no animation at all. A pending seek alone does not light it: only the
-         frame being stopped/stalled or the element actually seeking does. */
-      if (stalled || pendingSeek) { loading = true; label = labelFromTorrent(); }
+         frame being stopped/stalled, the element actually seeking, or the
+         waiting overlay (frame did not advance for WAIT_MS) does. */
+      if (stalled || pendingSeek || state.waiting) { loading = true; label = labelFromTorrent(); }
     } else if (video.paused) {
       // Paused with no data ahead AND something still to download, or a seek
       // still in flight with no frame.

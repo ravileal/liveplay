@@ -16561,7 +16561,7 @@ function createEngine(ctx) {
     const stalled = state.mediaGap || state.seekSlow || video.readyState < 2;
     const pendingSeek = (state.seekPending || state.waiting) && !!video.seeking;
     if (playing) {
-      if (stalled || pendingSeek) {
+      if (stalled || pendingSeek || state.waiting) {
         loading = true;
         label = labelFromTorrent();
       }

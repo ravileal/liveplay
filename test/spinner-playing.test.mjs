@@ -389,3 +389,44 @@ test('S5: a backward seek lands after one retry without repeated rewinds', async
     env.player.destroy();
   }
 });
+
+/* S6 (manager regression): a frozen picture at readyState=2 with no `waiting`/
+   `stalled` event still opens the waiting overlay after WAIT_MS (4 s). The
+   ring accompanies that overlay; once the picture plays/advances, both hide. */
+test('S6: a frozen readyState=2 picture opens the overlay with the ring spinning', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 0 });
+  const env = setup({ frontier: 120 });
+  try {
+    const video = env.video;
+    const overlay = env.wrap.querySelector('#pl-waiting');
+    video.paused = false;
+    video.readyState = 2;
+    env.setTime(12);
+    await flush();
+
+    // First tick records the frozen position; the next 4 s hit WAIT_MS.
+    await tickFor(t, 1000);
+    assert.equal(overlay.hidden, true, 'ANTES: overlay hidden');
+    assertHidden(env, 'ANTES: no event, still hidden during the wait clock');
+
+    await tickFor(t, 4000);
+    assert.equal(overlay.hidden, false, 'DURANTE: frozen picture opens the waiting overlay');
+    assertSpinning(env, 'DURANTE: ring accompanies the waiting overlay');
+
+    // A `playing` event clears the wait and both overlays.
+    video.dispatchEvent({ type: 'playing', target: video });
+    assert.equal(overlay.hidden, true, 'DEPOIS playing: overlay hidden');
+    assertHidden(env, 'DEPOIS playing: ring hidden');
+
+    // Freeze again, then let the playhead advance between ticks.
+    await tickFor(t, 4000);
+    assert.equal(overlay.hidden, false, 'DURANTE second freeze: overlay visible');
+    assertSpinning(env, 'DURANTE second freeze: ring spinning');
+    env.advance(1);
+    await tickFor(t, 1000);
+    assert.equal(overlay.hidden, true, 'DEPOIS advance: overlay hidden');
+    assertHidden(env, 'DEPOIS advance: ring hidden');
+  } finally {
+    env.player.destroy();
+  }
+});
