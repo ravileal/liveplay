@@ -406,3 +406,122 @@ test('seekBy goes through the same demand path', async () => {
     env.player.destroy();
   }
 });
+
+/* SR5 (spec 51 real proof): a gap target behind the frontier is not buffered
+   even when currentTime sits on it for an instant, and hls.js skips the hole
+   to a real chunk far ahead. The guard must stay armed, keep retrying and
+   keep re-demanding every 2 s until the real segment lands in the buffer. */
+function seekBarTo(env, seconds, total) {
+  const rect = env.bar.getBoundingClientRect();
+  const clientX = (seconds / total) * rect.width;
+  env.bar.dispatchEvent({ type: 'pointerdown', target: env.bar, clientX, button: 0, pointerId: 1 });
+  env.bar.dispatchEvent({ type: 'pointerup', target: env.bar, clientX, button: 0, pointerId: 1 });
+}
+
+test('SR5: a momentary playhead on an unbuffered gap target keeps the guard armed', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1000000 });
+  const env = setup({ frontier: 120, buffered: [[80, 104]] });
+  try {
+    await flush();
+    seekBar(env, 40);
+    assert.equal(env.fetch.seekPosts().length, 1, 'ANTES: the gap target asks for demand');
+    const setsAfterSeek = env.sets.length;
+    // hls.js put currentTime on the target for an instant, still not buffered.
+    env.video.currentTime = 40;
+    const setsBeforeTick = env.sets.length;
+    await tickFor(t, 1000);
+    assert.equal(env.player.seekState, undefined);
+    assert.ok(env.sets.length > setsBeforeTick, 'DURANTE: the target is re-applied, not landed');
+    assert.equal(env.video.currentTime, 40);
+    assert.equal(env.fetch.seekPosts().length, 1, 'no resend inside the 2 s window');
+    // The guard is still armed: a skip to a real chunk ahead is rewound.
+    env.video.currentTime = 82;
+    await tickFor(t, 2000);
+    assert.equal(env.video.currentTime, 40, 'DEPOIS: the gap target still wins over the skip');
+    assert.ok(env.sets.length > setsAfterSeek, 'the guard never cleared on the unbuffered target');
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('SR5: a skip to 1278 over an unbuffered gap target keeps the guard and re-demands after 2 s', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1000000 });
+  const env = setup({ frontier: 1300, buffered: [[1278, 1300]] });
+  try {
+    await flush();
+    seekBarTo(env, 40, 1300);
+    assert.equal(env.video.currentTime, 40);
+    assert.equal(env.fetch.seekPosts().length, 1);
+    // hls.js skipped the gap to the next real chunk far ahead.
+    env.video.currentTime = 1278;
+    await tickFor(t, 1000);
+    assert.equal(env.video.currentTime, 40, 'DURANTE: the guard retries and re-applies the gap target');
+    assert.equal(env.fetch.seekPosts().length, 1, 'no resend inside the 2 s window');
+    // The skip happens again; after the 2 s window a new demand goes out.
+    env.video.currentTime = 1278;
+    await tickFor(t, 1000);
+    assert.equal(env.fetch.seekPosts().length, 2, 'DEPOIS: one new demand after 2 s');
+    assert.deepEqual(JSON.parse(env.fetch.seekPosts()[1].body), { seconds: 40 });
+    const gap = env.fetch.seekPosts()[1].at - env.fetch.seekPosts()[0].at;
+    assert.ok(gap >= 1900, 'the resend respects the 2 s window, gap=' + gap);
+    // The guard still owns the target: the next retry rewinds the skip.
+    await tickFor(t, 1000);
+    assert.equal(env.video.currentTime, 40, 'the guard stays armed past the first resend');
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('SR5: gap retries beyond the 20 s stall clock keep the target armed', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1000000 });
+  const env = setup({ frontier: 120, buffered: [[80, 104]] });
+  try {
+    await flush();
+    seekBar(env, 40);
+    assert.equal(env.fetch.seekPosts().length, 1);
+    for (let elapsed = 0; elapsed < 26000; elapsed += 1000) {
+      env.video.currentTime = 82; // hls.js keeps skipping the hole
+      await tickFor(t, 1000);
+    }
+    assert.ok(env.fetch.seekPosts().length >= 10, 'demand kept repeating, got ' + env.fetch.seekPosts().length);
+    // Still armed after the stall clock: the next retry rewinds the skip.
+    env.video.currentTime = 82;
+    await tickFor(t, 2000);
+    assert.equal(env.video.currentTime, 40, 'DEPOIS: the target survived past 20 s');
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('SR5: once the gap is filled and buffered, the guard lands and stops demanding', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1000000 });
+  const env = setup({ frontier: 120, buffered: [[80, 104]] });
+  try {
+    await flush();
+    seekBar(env, 40);
+    env.video.currentTime = 82;
+    await tickFor(t, 3000);
+    assert.equal(env.video.currentTime, 40, 'still waiting on the gap');
+    const postsBefore = env.fetch.seekPosts().length;
+    assert.ok(postsBefore >= 2, 'demand repeated while the gap was open');
+    // The server produced the real segment: buffer covers the target now.
+    env.buffered.ranges = [[0, 120]];
+    env.video.currentTime = 40;
+    await tickFor(t, 1000);
+    const setsAfterLanded = env.sets.length;
+    await tickFor(t, 4000);
+    assert.equal(env.fetch.seekPosts().length, postsBefore, 'DEPOIS: no more demand after landing');
+    assert.equal(env.sets.length, setsAfterLanded, 'DEPOIS: no more rewind after landing');
+    assert.equal(env.video.currentTime, 40);
+    // The guard is cleared: a later skip does not rewind or demand.
+    env.buffered.ranges = [];
+    env.video.currentTime = 50;
+    const setsAfterSkip = env.sets.length;
+    await tickFor(t, 2000);
+    assert.equal(env.fetch.seekPosts().length, postsBefore, 'DEPOIS: guard cleared, no demand');
+    assert.equal(env.sets.length, setsAfterSkip, 'DEPOIS: guard cleared, no rewind');
+    assert.equal(env.video.currentTime, 50);
+  } finally {
+    env.player.destroy();
+  }
+});

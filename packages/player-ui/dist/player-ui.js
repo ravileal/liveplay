@@ -16097,8 +16097,9 @@ function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, stallMs 
     retryAt = 0;
   }
   function reached(pos, at, buffered) {
+    if (buffered === false) return false;
     if (Math.abs(pos - goal) <= near) return true;
-    if (forward) return pos > goal + near && buffered !== false;
+    if (forward) return pos > goal + near;
     if (!retried) return false;
     if (pos < goal - near) return false;
     const elapsed = Math.max(0, at - retryAt) / 1e3;
@@ -16152,13 +16153,16 @@ function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, stallMs 
            clock, and the caller is expected to say so instead of waiting forever.
     
            `opts.buffered === false` says the target is not in the element's
-           buffered ranges (a gap in the EVENT playlist): a forward skip past the
-           target is then not a landing. Omitting it keeps the old behavior. */
+           buffered ranges (a gap in the EVENT playlist): it never lands and a
+           covered gap target keeps retrying, renewing the stall clock because the
+           frontier stops growing while the server still produces the segment.
+           Omitting it keeps the old behavior. */
     tick(position, frontier, now, opts) {
       if (goal === null) return "idle";
       const at = Number(now);
       if (!Number.isFinite(at)) return "idle";
       const pos = Number(position);
+      const gap = !!(opts && opts.buffered === false);
       if (Number.isFinite(pos) && reached(pos, at, opts && opts.buffered)) {
         clear();
         return "landed";
@@ -16169,6 +16173,8 @@ function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, stallMs 
         lastEdge = known;
         lastGrow = at;
       }
+      const covered = known > 0 && known >= goal - near;
+      if (gap && covered) lastGrow = at;
       if (at - lastGrow > stall) {
         const alive = !(opts && opts.alive === false);
         if (!(pinned && alive)) {
@@ -16176,7 +16182,7 @@ function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, stallMs 
           return "expired";
         }
       }
-      if (known <= 0 || known < goal - near) return "wait";
+      if (!covered) return "wait";
       if (at < nextRetry) return "idle";
       tries += 1;
       retried = true;
@@ -16325,6 +16331,11 @@ function createEngine(ctx) {
     } catch (e) {
     }
     return false;
+  }
+  function bufferedState(seconds) {
+    const ranges = video.buffered;
+    if (!ranges || !ranges.length) return void 0;
+    return isBuffered(seconds);
   }
   function seekNeedsDemand(seconds) {
     const next = Number(seconds);
@@ -16488,7 +16499,7 @@ function createEngine(ctx) {
   function tickSeekGuard() {
     const now = Date.now();
     const goal = guard.target();
-    const buffered = goal === null ? void 0 : isBuffered(goal);
+    const buffered = goal === null ? void 0 : bufferedState(goal);
     const verdict = guard.tick(
       Number(video.currentTime) || 0,
       producedFrontier(),
@@ -16522,7 +16533,9 @@ function createEngine(ctx) {
       state.seekHold = false;
       refreshLoading();
       ctx.ui.paintProgress();
+      return;
     }
+    maybeSeekDemand(guard.target(), now);
   }
   function torrentState() {
     const t = state.torrent || {};

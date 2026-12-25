@@ -333,3 +333,52 @@ test('a missing frontier is nothing produced yet, never a seek into nothing', ()
   // Unknown/undefined frontier must not refresh the stall clock.
   assert.equal(guard.tick(0, undefined, 20001), 'expired');
 });
+
+/* SR5 (spec 51 real proof): a gap target behind the produced frontier has the
+   frontier frozen at the end of the playlist. The element briefly reports
+   currentTime === goal while the target is still a gap (buffered false) and
+   then hls.js skips the hole to the next real chunk. That instant must not be
+   a landing, and gap retries must keep the target armed past the stall clock
+   while the server is still producing the segment. */
+test('SR5 guard: a momentary currentTime on an unbuffered gap target never lands', () => {
+  const guard = createSeekGuard({ retryMs: 1200, stallMs: 20000 });
+  guard.arm(711.59, 0, 2000);
+  assert.equal(guard.tick(711.59, 1000, 0, { buffered: false }), 'retry');
+  assert.equal(guard.target(), 711.59, 'the gap target stays armed');
+  // hls.js skipped the hole to a real chunk far ahead, still unbuffered.
+  assert.equal(guard.tick(1278.2, 1000, 1300, { buffered: false }), 'retry');
+  assert.equal(guard.target(), 711.59);
+});
+
+test('SR5 guard: a gap skip far past the target never lands while unbuffered', () => {
+  const guard = createSeekGuard({ retryMs: 1200, stallMs: 20000 });
+  guard.arm(40, 0, 0);
+  assert.equal(guard.tick(1278, 1300, 0, { buffered: false }), 'retry');
+  assert.equal(guard.target(), 40);
+  // Omitting opts.buffered keeps the old landing behavior.
+  guard.arm(40, 0, 0);
+  assert.equal(guard.tick(1278, 1300, 0), 'landed');
+  assert.equal(guard.target(), null);
+});
+
+test('SR5 guard: gap retries keep the target armed past the stall clock', () => {
+  const guard = createSeekGuard({ retryMs: 1200, stallMs: 20000 });
+  guard.arm(40, 0, 0);
+  let retries = 0;
+  for (let t = 0; t <= 45000; t += 1000) {
+    const verdict = guard.tick(82, 120, t, { buffered: false });
+    assert.notEqual(verdict, 'expired', 'gap retry must not expire at ' + t);
+    if (verdict === 'retry') retries += 1;
+    assert.equal(guard.target(), 40, 'target stays armed at ' + t);
+  }
+  assert.ok(retries >= 5, 'kept retrying the gap, got ' + retries);
+});
+
+test('SR5 guard: once the gap is buffered the target lands and clears', () => {
+  const guard = createSeekGuard({ retryMs: 1200, stallMs: 20000 });
+  guard.arm(40, 0, 0);
+  assert.equal(guard.tick(82, 120, 0, { buffered: false }), 'retry');
+  assert.equal(guard.tick(40.2, 120, 1300, { buffered: true }), 'landed');
+  assert.equal(guard.target(), null);
+  assert.equal(guard.tick(40.2, 120, 2600, { buffered: true }), 'idle');
+});
