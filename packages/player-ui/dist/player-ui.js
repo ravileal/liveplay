@@ -16083,6 +16083,8 @@ function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, stallMs 
   let lastEdge = 0;
   let nextRetry = 0;
   let tries = 0;
+  let retried = false;
+  let retryAt = 0;
   function clear() {
     goal = null;
     forward = true;
@@ -16091,10 +16093,16 @@ function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, stallMs 
     lastEdge = 0;
     nextRetry = 0;
     tries = 0;
+    retried = false;
+    retryAt = 0;
   }
-  function reached(pos) {
+  function reached(pos, at) {
     if (Math.abs(pos - goal) <= near) return true;
-    return forward && pos > goal + near;
+    if (forward) return pos > goal + near;
+    if (!retried) return false;
+    if (pos < goal - near) return false;
+    const elapsed = Math.max(0, at - retryAt) / 1e3;
+    return pos <= goal + near + elapsed * 4;
   }
   return {
     /* A new seek always wins over the one in flight: the target, the retry
@@ -16118,6 +16126,8 @@ function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, stallMs 
       lastEdge = 0;
       nextRetry = at;
       tries = 0;
+      retried = false;
+      retryAt = 0;
     },
     cancel() {
       clear();
@@ -16145,7 +16155,7 @@ function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, stallMs 
       const at = Number(now);
       if (!Number.isFinite(at)) return "idle";
       const pos = Number(position);
-      if (Number.isFinite(pos) && reached(pos)) {
+      if (Number.isFinite(pos) && reached(pos, at)) {
         clear();
         return "landed";
       }
@@ -16165,6 +16175,8 @@ function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, stallMs 
       if (known <= 0 || known < goal - near) return "wait";
       if (at < nextRetry) return "idle";
       tries += 1;
+      retried = true;
+      retryAt = at;
       nextRetry = at + every * Math.min(tries, 5);
       return "retry";
     }
@@ -16245,6 +16257,7 @@ function createEngine(ctx) {
     seekSlow: false,
     seekTimer: null,
     seekDemandAt: 0,
+    tickPos: null,
     /* The element said it has nothing to paint: `waiting`/`stalled` set it,
        `playing`/`canplay`/`seeked` clear it. readyState alone is not enough
        (a starved HLS stream often sits at 2, HAVE_CURRENT_DATA). */
@@ -16403,18 +16416,20 @@ function createEngine(ctx) {
   function tickWaiting() {
     if (state.destroyed || !state.gen) return;
     tickSeekGuard();
+    const pos = Number(video.currentTime) || 0;
+    if (state.tickPos !== null && pos > state.tickPos + 0.05) clearStaleLatches();
+    state.tickPos = pos;
     refreshLoading();
     if (isLocal) {
       hideWaiting();
       return;
     }
     if (video.paused || video.ended) {
-      state.waitPos = Number(video.currentTime) || 0;
+      state.waitPos = pos;
       state.waitAt = Date.now();
       hideWaiting();
       return;
     }
-    const pos = Number(video.currentTime) || 0;
     const now = Date.now();
     if (pos > state.waitPos + 0.05) {
       state.waitPos = pos;
@@ -16525,27 +16540,35 @@ function createEngine(ctx) {
     }).catch(() => {
     });
   }
+  function clearSeekLatches() {
+    state.mediaGap = false;
+    state.seekSlow = false;
+    if (state.seekTimer) {
+      clearTimeout(state.seekTimer);
+      state.seekTimer = null;
+    }
+  }
+  function clearStaleLatches() {
+    if (video.seeking) return;
+    clearSeekLatches();
+  }
   function refreshLoading() {
     if (state.destroyed) return;
     if (state.mediaGap && !video.seeking && video.readyState >= 3) state.mediaGap = false;
     let loading = false;
     let label = "";
-    if (state.seekPending) {
-      loading = true;
-      label = labelFromTorrent();
-    } else if (state.waiting) {
-      loading = true;
-      label = labelFromTorrent();
-    } else if (!video.paused && !video.ended) {
-      const stalled = state.mediaGap || state.seekSlow || video.readyState < 2;
-      if (stalled) {
+    const playing = !video.paused && !video.ended;
+    const stalled = state.mediaGap || state.seekSlow || video.readyState < 2;
+    const pendingSeek = (state.seekPending || state.waiting) && !!video.seeking;
+    if (playing) {
+      if (stalled || pendingSeek) {
         loading = true;
         label = labelFromTorrent();
       }
     } else if (video.paused) {
       const ahead = bufferedAhead();
       const done = state.downloadPct >= 99.9 || isLocal;
-      if (!done && ahead < RING_MIN_S) {
+      if (stalled || pendingSeek || !done && ahead < RING_MIN_S) {
         loading = true;
         label = labelFromTorrent();
       }
@@ -16721,6 +16744,7 @@ function createEngine(ctx) {
   }
   function scheduleRetry(token) {
     if (token !== state.gen) return;
+    clearSeekLatches();
     if (state.retries >= MAX_RETRIES) {
       ctx.ui.setHint("n\xE3o foi poss\xEDvel carregar o v\xEDdeo. toque em \u201CTentar de novo\u201D.");
       return;
@@ -16754,6 +16778,7 @@ function createEngine(ctx) {
     }
   }
   function retry() {
+    clearSeekLatches();
     state.retries = 0;
     state.gen++;
     const token = state.gen;
@@ -16789,19 +16814,15 @@ function createEngine(ctx) {
     listen(video, "waiting", mediaGap);
     listen(video, "stalled", mediaGap);
     const gapOver = () => {
-      state.mediaGap = false;
+      clearStaleLatches();
       refreshLoading();
     };
     const seekOver = () => {
-      if (state.seekTimer) {
-        clearTimeout(state.seekTimer);
-        state.seekTimer = null;
-      }
-      state.seekSlow = false;
-      gapOver();
+      clearSeekLatches();
+      refreshLoading();
     };
     listen(video, "playing", () => {
-      state.mediaGap = false;
+      clearStaleLatches();
       resetWaitingClock();
       refreshLoading();
     });

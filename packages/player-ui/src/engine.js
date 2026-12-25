@@ -91,6 +91,7 @@ export function createEngine(ctx) {
     seekSlow: false,
     seekTimer: null,
     seekDemandAt: 0,
+    tickPos: null,
     /* The element said it has nothing to paint: `waiting`/`stalled` set it,
        `playing`/`canplay`/`seeked` clear it. readyState alone is not enough
        (a starved HLS stream often sits at 2, HAVE_CURRENT_DATA). */
@@ -304,6 +305,11 @@ export function createEngine(ctx) {
   function tickWaiting() {
     if (state.destroyed || !state.gen) return;
     tickSeekGuard();
+    const pos = Number(video.currentTime) || 0;
+    /* A frame that advanced between ticks proves the picture is playing: stale
+       `mediaGap`/`seekSlow` latches from a lost event do not survive it. */
+    if (state.tickPos !== null && pos > state.tickPos + 0.05) clearStaleLatches();
+    state.tickPos = pos;
     /* Recompute the ring every tick, whatever the events did or did not say:
        the element is the source of truth, and a stream that goes quiet without
        emitting anything (the shape of a held seek) must not leave a frozen
@@ -313,12 +319,11 @@ export function createEngine(ctx) {
     // vocabulary and would be a lie there.
     if (isLocal) { hideWaiting(); return; }
     if (video.paused || video.ended) {
-      state.waitPos = Number(video.currentTime) || 0;
+      state.waitPos = pos;
       state.waitAt = Date.now();
       hideWaiting();
       return;
     }
-    const pos = Number(video.currentTime) || 0;
     const now = Date.now();
     if (pos > state.waitPos + 0.05) {
       state.waitPos = pos;
@@ -465,9 +470,29 @@ export function createEngine(ctx) {
 
   /* ---------------------------------------------------------------- loading */
 
+  /* Drop the wait latches (and the slow-seek timer) without touching the seek
+     target: `retry()`/`scheduleRetry()` rebuild the stream from scratch and
+     must not inherit a latch from the old one. */
+  function clearSeekLatches() {
+    state.mediaGap = false;
+    state.seekSlow = false;
+    if (state.seekTimer) { clearTimeout(state.seekTimer); state.seekTimer = null; }
+  }
+
+  /* A frame that moved means the picture is not waiting for data; a seek still
+     in flight is the one case where the latch is not stale. */
+  function clearStaleLatches() {
+    if (video.seeking) return;
+    clearSeekLatches();
+  }
+
   /* The ring means "the player is waiting for data", decided from the video,
      never from percentDone alone: a 40%-downloaded torrent that plays smoothly
-     must show nothing. */
+     must show nothing. With the video actually playing (not paused, not
+     ended, readyState >= 2, no gap/slow-seek latch and no pending seek stuck in
+     a seeking element) the ring is hidden even while `seekPending` or
+     `waiting` are true: the guard target and the production demand keep
+     working without a ring over a picture that is moving. */
   function refreshLoading() {
     if (state.destroyed) return;
     /* The gap is a latch, not a memory: it is armed by `waiting`/`stalled` and
@@ -479,28 +504,27 @@ export function createEngine(ctx) {
     let loading = false;
     let label = '';
 
-    if (state.seekPending) {
-      // A seek is still chasing a target the playlist has not produced yet:
-      // the ring stays up while the guard retries.
-      loading = true;
-      label = labelFromTorrent();
-    } else if (state.waiting) {
-      loading = true;
-      label = labelFromTorrent();
-    } else if (!video.paused && !video.ended) {
+    const playing = !video.paused && !video.ended;
+    const stalled = state.mediaGap || state.seekSlow || video.readyState < 2;
+    const pendingSeek = (state.seekPending || state.waiting) && !!video.seeking;
+    if (playing) {
       /* Two readings of the same fact: the event (`waiting`, and whatever sent
          it) and the property. The event is the one that fires while an HLS
          stream is starved with readyState at 2, which is the common shape of
          a buffering episode — the property alone missed it, and nothing
          re-evaluated the ring during the wait, so the screen sat frozen with
-         no animation at all. */
-      const stalled = state.mediaGap || state.seekSlow || video.readyState < 2;
-      if (stalled) { loading = true; label = labelFromTorrent(); }
+         no animation at all. A pending seek alone does not light it: only the
+         frame being stopped/stalled or the element actually seeking does. */
+      if (stalled || pendingSeek) { loading = true; label = labelFromTorrent(); }
     } else if (video.paused) {
-      // Paused with no data ahead AND something still to download.
+      // Paused with no data ahead AND something still to download, or a seek
+      // still in flight with no frame.
       const ahead = bufferedAhead();
       const done = state.downloadPct >= 99.9 || isLocal;
-      if (!done && ahead < RING_MIN_S) { loading = true; label = labelFromTorrent(); }
+      if (stalled || pendingSeek || (!done && ahead < RING_MIN_S)) {
+        loading = true;
+        label = labelFromTorrent();
+      }
     }
 
     if (loading === state.loading && !loading) return;
@@ -705,6 +729,7 @@ export function createEngine(ctx) {
 
   function scheduleRetry(token) {
     if (token !== state.gen) return;
+    clearSeekLatches();
     if (state.retries >= MAX_RETRIES) {
       ctx.ui.setHint('não foi possível carregar o vídeo. toque em “Tentar de novo”.');
       return;
@@ -742,6 +767,7 @@ export function createEngine(ctx) {
   }
 
   function retry() {
+    clearSeekLatches();
     state.retries = 0;
     state.gen++;
     const token = state.gen;
@@ -791,14 +817,15 @@ export function createEngine(ctx) {
     const mediaGap = () => { state.mediaGap = true; tickWaiting(); refreshLoading(); };
     listen(video, 'waiting', mediaGap);
     listen(video, 'stalled', mediaGap);
-    /* Data is back: the ring goes with the same event. */
-    const gapOver = () => { state.mediaGap = false; refreshLoading(); };
-    const seekOver = () => {
-      if (state.seekTimer) { clearTimeout(state.seekTimer); state.seekTimer = null; }
-      state.seekSlow = false;
-      gapOver();
-    };
-    listen(video, 'playing', () => { state.mediaGap = false; resetWaitingClock(); refreshLoading(); });
+    /* Data is back: the ring goes with the same event. A seek in flight keeps
+       its own slow-seek state; once the frame moves the latches are stale. */
+    const gapOver = () => { clearStaleLatches(); refreshLoading(); };
+    const seekOver = () => { clearSeekLatches(); refreshLoading(); };
+    listen(video, 'playing', () => {
+      clearStaleLatches();
+      resetWaitingClock();
+      refreshLoading();
+    });
     /* A seek is the other way into a wait, and it does not always announce
        itself as `waiting`: the element goes to `seeking` and sits there while
        the target has no data (measured: 14 s of `seeking` with a frozen

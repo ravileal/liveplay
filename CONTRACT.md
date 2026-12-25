@@ -407,6 +407,28 @@ hls.js não pede segmento novo; o player então avisa o servidor qual produção
 - `seekBy`, clique/arraste na barra, capítulos e pill de abertura passam todos por `seekTo` e ganham a
   demanda sem caminho paralelo; `cancelSeek()` e `destroy()` param o reenvio (zera `seekDemandAt`).
 
+### Anel de carregamento e `seekguard` com o vídeo tocando (`engine.js`)
+
+- O anel (`#seek-ring`, `chrome.setLoading`) significa "esperando dados". Com o vídeo tocando de fato
+  (`!paused`, `!ended`, `readyState >= 2`, sem `mediaGap`/`seekSlow` e sem seek em curso) ele fica oculto
+  (`hidden === true`, sem `is-spinning`), mesmo com `state.seekPending` ou `state.waiting` verdadeiros; o
+  alvo do `seekguard`, a demanda de produção (`POST .../hls/seek`) e a pill "Aguardando abertura…" seguem
+  funcionando sem mudança.
+- `seekPending` sozinho não liga o anel: um seek pendente só o mostra se o quadro não está avançando
+  (pausado sem dados à frente, `video.seeking`/`seekSlow`, `mediaGap`, `readyState < 2`). Continuam
+  positivos: antes do primeiro frame/`readyState < 2`; `waiting`/`stalled` (latch `mediaGap`) enquanto o
+  quadro não volta; seek lento (`seeking` por mais de `SLOW_SEEK_MS`) sem dados; e pausa em trecho sem
+  dados à frente com download incompleto. Percentual e label não mudam.
+- Latches obsoletos não sobrevivem ao vídeo avançando: quando o quadro avança (`playing`/`canplay` ou
+  `currentTime` avançando mais de 0,05 s entre ticks) e não há seek ativo, `mediaGap`/`seekSlow` são
+  limpos e o timer de `seekSlow` é cancelado; `retry()`/`scheduleRetry()` também limpam `mediaGap`,
+  `seekSlow` e `seekTimer`.
+- `seekguard` para trás: antes de qualquer `retry`, o playhead estar além do alvo não conta como landed;
+  depois que o guard devolveu `retry` (o engine aplicou `video.currentTime = goal`), um tick com o
+  playhead em/à frente do alvo dentro do avanço normal de reprodução (`pos >= goal - tolerance` e
+  `pos <= goal + tolerance + elapsed_s * 4`) retorna `landed` e limpa o alvo. Se o elemento ignorou o
+  seek e continua muito à frente, o guard continua devolvendo `retry`.
+
 ## Subtitles
 
 - One embedded **text** subtitle track per video is converted to WebVTT by a dedicated, subtitle-only ffmpeg

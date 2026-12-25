@@ -199,6 +199,29 @@ test('a backward seek is not won by the playhead being past the target', () => {
   assert.equal(guard.target(), 600);
 });
 
+/* G1 (spec 49): after the engine applied `video.currentTime = goal` on that
+   retry, the film plays on from 600 and the next tick (~1.3 s later) sees
+   ~601.3. That is normal playback drift, not a failed seek: it must land
+   instead of re-applying the seek and rewinding the film every tick. */
+test('G1: a backward seek lands after a retry once playback resumes', () => {
+  const guard = createSeekGuard();
+  guard.arm(600, 0, 900);
+  assert.equal(guard.tick(700, 2000, 0), 'retry');
+  assert.equal(guard.target(), 600);
+  assert.equal(guard.tick(601.3, 2000, 1300), 'landed');
+  assert.equal(guard.target(), null);
+});
+
+/* G2 (negative): if the element ignored the retry and is still at 700, the
+   guard keeps insisting — it must not call that a landing. */
+test('G2: a backward seek the element ignored keeps retrying, never lands', () => {
+  const guard = createSeekGuard();
+  guard.arm(600, 0, 900);
+  assert.equal(guard.tick(700, 2000, 0), 'retry');
+  assert.equal(guard.tick(700, 2000, 1300), 'retry');
+  assert.equal(guard.target(), 600);
+});
+
 test('a new arm during a chase resets target, retry slot and the stall clock', () => {
   const guard = createSeekGuard({ retryMs: 1200, stallMs: 20000 });
   guard.arm(900, 0, 4);

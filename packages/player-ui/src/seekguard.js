@@ -56,6 +56,8 @@ export function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, s
   let lastEdge = 0;
   let nextRetry = 0;
   let tries = 0;
+  let retried = false;
+  let retryAt = 0;
 
   function clear() {
     goal = null;
@@ -65,13 +67,24 @@ export function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, s
     lastEdge = 0;
     nextRetry = 0;
     tries = 0;
+    retried = false;
+    retryAt = 0;
   }
 
   /* At the target — or past it, which for a forward seek is the same thing:
-     the film played into the target while the guard waited on production. */
-  function reached(pos) {
+     the film played into the target while the guard waited on production.
+     A backward seek cannot be won before the retry, but once the engine has
+     applied `currentTime = goal` the film plays on from the target: a later
+     tick inside normal playback drift (up to 4x the elapsed time) is a
+     landing, not a reason to rewind every tick. An element that ignored the
+     seek and stayed far ahead is still retried. */
+  function reached(pos, at) {
     if (Math.abs(pos - goal) <= near) return true;
-    return forward && pos > goal + near;
+    if (forward) return pos > goal + near;
+    if (!retried) return false;
+    if (pos < goal - near) return false;
+    const elapsed = Math.max(0, at - retryAt) / 1000;
+    return pos <= goal + near + elapsed * 4;
   }
 
   return {
@@ -93,6 +106,8 @@ export function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, s
       lastEdge = 0;
       nextRetry = at;
       tries = 0;
+      retried = false;
+      retryAt = 0;
     },
 
     cancel() {
@@ -124,7 +139,7 @@ export function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, s
       const at = Number(now);
       if (!Number.isFinite(at)) return 'idle';
       const pos = Number(position);
-      if (Number.isFinite(pos) && reached(pos)) {
+      if (Number.isFinite(pos) && reached(pos, at)) {
         clear();
         return 'landed';
       }
@@ -151,6 +166,8 @@ export function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, s
       // not a slow producer: back off instead of hammering it every retryMs
       // until the stall clock runs out.
       tries += 1;
+      retried = true;
+      retryAt = at;
       nextRetry = at + every * Math.min(tries, 5);
       return 'retry';
     },
