@@ -486,6 +486,16 @@ hls.js não pede segmento novo; o player então avisa o servidor qual produção
   é: POST de demanda → servidor reinicia o ffmpeg no alvo → enquanto o gap não vira real o hls.js pula
   para o próximo real → o guard reaplica o alvo a cada retry e o player pousa no alvo quando o segmento
   aparece.
+- Flag de gap obsoleto no hls.js: quando o reload da playlist EVENT não avança o `endSN` (um gap é
+  preenchido atrás de um final já anunciado), o hls.js funde a playlist nova na antiga com
+  `gap = old.gap || new.gap`; o SN preenchido fica `gap === true` mesmo sem a tag `#EXT-X-GAP` na
+  `tagList`, e a seleção de fragmento pula o trecho real. `staleGapAt(detailsList, seconds)` (em
+  `seekguard.js`, puro) detecta exatamente `gap === true` sem tag `GAP` cobrindo o alvo. Em
+  `tickSeekGuard`, com o alvo não bufferizado, o engine chama `hls.loadSource(api.url(streamPath()))`
+  (no máximo 1× por `SEEK_RELOAD_MS = 2000`, zerado em `seekTo`/`cancelSeek`) para reconstruir
+  `details`/fragment tracker sem o flag obsoleto e reaplica `currentTime = goal` na hora e em
+  `MANIFEST_PARSED`; o guard e a demanda de 2 s continuam armados. Reload é best-effort (exceção
+  ignorada), sem caminho de erro fatal.
 - `seekBy`, clique/arraste na barra, capítulos e pill de abertura passam todos por `seekTo` e ganham a
   demanda sem caminho paralelo; `cancelSeek()` e `destroy()` param o reenvio (zera `seekDemandAt`).
 

@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createSeekGuard } from '../packages/player-ui/src/seekguard.js';
+import { createSeekGuard, staleGapAt } from '../packages/player-ui/src/seekguard.js';
 
 test('a target the playlist already covers lands on the first tick', () => {
   const guard = createSeekGuard();
@@ -381,4 +381,35 @@ test('SR5 guard: once the gap is buffered the target lands and clears', () => {
   assert.equal(guard.tick(40.2, 120, 1300, { buffered: true }), 'landed');
   assert.equal(guard.target(), null);
   assert.equal(guard.tick(40.2, 120, 2600, { buffered: true }), 'idle');
+});
+
+/* SR6 (spec 51 item 2): hls.js merges a refreshed EVENT playlist onto the old
+   details with `gap = old.gap || new.gap`, so a hole filled behind the
+   playlist end stays flagged as a gap even though its new tag list no longer
+   carries GAP. Fragment selection then skips the now-real segment and the
+   seek target behind the frontier never lands. The engine must detect that
+   exact stale flag and reload the source to get fresh details. */
+test('SR6 staleGapAt: a gap flag without a GAP tag is stale and needs a reload', () => {
+  const details = [{
+    fragments: [
+      { start: 36, duration: 4, gap: true, tagList: [['INF', '4.000000']] },
+      { start: 40, duration: 4, gap: true, tagList: [['INF', '4.000000'], ['GAP']] },
+    ],
+  }];
+  assert.equal(staleGapAt(details, 38), true, 'filled behind the end: gap flag stale');
+  assert.equal(staleGapAt(details, 42), false, 'still a GAP tag: production has not reached it');
+  assert.equal(staleGapAt(details, 100), false, 'target outside the playlist needs no reload');
+});
+
+test('SR6 staleGapAt: fresh real and fresh gap fragments are not stale', () => {
+  const details = [{
+    fragments: [
+      { start: 40, duration: 4, gap: false, tagList: [['INF', '4.000000']] },
+      { start: 44, duration: 4, gap: true, tagList: [['INF', '4.000000'], ['GAP']] },
+    ],
+  }];
+  assert.equal(staleGapAt(details, 41), false, 'real segment with gap=false is fine');
+  assert.equal(staleGapAt(details, 45), false, 'untouched gap keeps its GAP tag');
+  assert.equal(staleGapAt(null, 41), false, 'no details yet');
+  assert.equal(staleGapAt([{ fragments: null }], 41), false, 'details without fragments');
 });

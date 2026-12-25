@@ -191,4 +191,37 @@ export function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, s
   };
 }
 
-export default { createSeekGuard };
+/* hls.js merges a refreshed EVENT playlist onto the previous details with
+   `gap = old.gap || new.gap`. A hole filled behind the playlist end therefore
+   keeps `gap === true` even though its new tag list no longer carries GAP, and
+   fragment selection skips the now-real segment. Detect that mismatch so the
+   engine can reload the source and get fresh details. Pure: `detailsList` is
+   an array of hls.js level details (each with `fragments`). */
+export function staleGapAt(detailsList, seconds) {
+  const at = Number(seconds);
+  if (!Number.isFinite(at) || at < 0) return false;
+  if (!Array.isArray(detailsList)) return false;
+  for (let d = 0; d < detailsList.length; d++) {
+    const details = detailsList[d];
+    const frags = details && details.fragments;
+    if (!Array.isArray(frags)) continue;
+    for (let i = 0; i < frags.length; i++) {
+      const frag = frags[i];
+      if (!frag || !frag.gap) continue;
+      const start = Number(frag.start);
+      const duration = Number(frag.duration);
+      if (!Number.isFinite(start) || !Number.isFinite(duration) || duration <= 0) continue;
+      if (at < start - 0.01 || at > start + duration + 0.01) continue;
+      const tags = frag.tagList;
+      if (!Array.isArray(tags)) continue;
+      let gapTagged = false;
+      for (let k = 0; k < tags.length; k++) {
+        if (tags[k] && String(tags[k][0]) === 'GAP') { gapTagged = true; break; }
+      }
+      if (!gapTagged) return true;
+    }
+  }
+  return false;
+}
+
+export default { createSeekGuard, staleGapAt };

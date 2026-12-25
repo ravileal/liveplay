@@ -34,6 +34,12 @@ n9.1:
   `#EXT-X-MAP` e aceita até trocar real→gap. Seek para dentro de gap é
   `fragGap` **non-fatal**: o hls.js continua vivo e pula o buraco para o
   próximo trecho real; seek posterior para o SN já preenchido toca normal.
+  **Ressalva medida (item 2 da prova real)**: quando o reload não avança o
+  `endSN` (gap preenchido atrás de um final já anunciado), o hls.js funde a
+  playlist nova na antiga com `gap = old.gap || new.gap`; o SN preenchido fica
+  com `gap === true` apesar de a tag `#EXT-X-GAP` ter sumido, e a seleção de
+  fragmento pula o trecho agora real. O player precisa detectar esse flag
+  obsoleto e recarregar a fonte (ver `staleGapAt`/reload na seção do player).
 - Playlist terminando em gaps (prefixo real + gaps até T-1, sem SN T ainda)
   reporta duração `T*4`; quando o SN T real é publicado depois, o hls.js o
   baixa e o vídeo avança sozinho (inclusive quando o seek foi exatamente em
@@ -166,6 +172,18 @@ Reuso/idle (`ensure_hls`, `_reusable_playlist`):
   alvo → enquanto o gap não vira real o hls.js pula para o próximo real; o
   guard reaplica o alvo a cada retry e o player pousa no alvo quando o
   segmento aparece.
+- `staleGapAt(detailsList, seconds)` (em `seekguard.js`, puro): devolve `true`
+  quando o fragmento que cobre `seconds` tem `gap === true` mas a `tagList`
+  atual não contém a tag `GAP` (flag obsoleta da fusão `old.gap || new.gap`).
+  Em `tickSeekGuard`, com alvo não bufferizado (`buffered === false`) e
+  `staleGapAt` verdadeiro, o engine recarrega a fonte via
+  `hls.loadSource(api.url(streamPath()))` (no máximo uma vez por
+  `SEEK_RELOAD_MS = 2000`, zerado em `seekTo`/`cancelSeek`) para o hls.js
+  reconstruir `details`/fragment tracker sem o flag obsoleto; reaplica
+  `currentTime = goal` na hora e de novo em `MANIFEST_PARSED` quando o guard
+  ainda tem alvo. O guard continua armado e a demanda de 2 s continua. O
+  reload é best-effort (exceção é ignorada) e não cria caminho de erro
+  fatal.
 - Sem mudança de UI, texto, CSS ou teclas; `dist/player-ui.js` reconstruído
   com `ESBUILD_BIN=/home/ravi/projects/couple-finance/node_modules/.bin/esbuild`.
 
@@ -190,6 +208,7 @@ Reuso/idle (`ensure_hls`, `_reusable_playlist`):
 | PL3 | player pulou buraco para frente | guard armado em 40, `buffered` só cobre 80..104, `currentTime=82` | tick do guard com `opts.buffered=false` | não landa; veredito `retry`, `currentTime` reaplicado em 40 e nova demanda após 2 s |
 | PL4 | player no alvo bufferizado landa | guard em 40, `buffered` cobre 40..44, `currentTime=40.2` | tick | `landed`, guard limpo, zero rewind |
 | PL5 | player fragGap/retry não perde o alvo | `wait`/`retry` com alvo 300 e fronteira congelada | ticks de 2 s | demanda reenviada no máximo 1× por janela; ao cobrir o alvo, retry landa e para de pedir |
+| PL6 | gap preenchido atrás do fim com flag obsoleta | fragmento do alvo `gap=true` sem tag `GAP` na `tagList`, alvo não bufferizado | tick do guard com `staleGapAt` verdadeiro | `hls.loadSource` chamado 1× (throttle 2 s), `currentTime = goal` reaplicado; `gap=true` com tag `GAP` ou `gap=false` não recarrega |
 
 ## Owner paths
 

@@ -16192,6 +16192,35 @@ function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, stallMs 
     }
   };
 }
+function staleGapAt(detailsList, seconds) {
+  const at = Number(seconds);
+  if (!Number.isFinite(at) || at < 0) return false;
+  if (!Array.isArray(detailsList)) return false;
+  for (let d = 0; d < detailsList.length; d++) {
+    const details = detailsList[d];
+    const frags = details && details.fragments;
+    if (!Array.isArray(frags)) continue;
+    for (let i = 0; i < frags.length; i++) {
+      const frag = frags[i];
+      if (!frag || !frag.gap) continue;
+      const start = Number(frag.start);
+      const duration = Number(frag.duration);
+      if (!Number.isFinite(start) || !Number.isFinite(duration) || duration <= 0) continue;
+      if (at < start - 0.01 || at > start + duration + 0.01) continue;
+      const tags = frag.tagList;
+      if (!Array.isArray(tags)) continue;
+      let gapTagged = false;
+      for (let k = 0; k < tags.length; k++) {
+        if (tags[k] && String(tags[k][0]) === "GAP") {
+          gapTagged = true;
+          break;
+        }
+      }
+      if (!gapTagged) return true;
+    }
+  }
+  return false;
+}
 
 // src/engine.js
 var RETRY_MS2 = 2e3;
@@ -16208,6 +16237,7 @@ var MARKERS_TRIES = 4;
 var MARKERS_RETRY_MS = 1500;
 var SEEK_DEMAND_MS = 2e3;
 var SEEK_DEMAND_SLACK_S = 0.25;
+var SEEK_RELOAD_MS = 2e3;
 function targetKey(target) {
   if (!target) return "";
   return target.kind === "local" ? "local:" + String(target.ref) : String(target.hash);
@@ -16267,6 +16297,7 @@ function createEngine(ctx) {
     seekSlow: false,
     seekTimer: null,
     seekDemandAt: 0,
+    seekReloadAt: 0,
     tickPos: null,
     /* The element said it has nothing to paint: `waiting`/`stalled` set it,
        `playing`/`canplay`/`seeked` clear it. readyState alone is not enough
@@ -16496,10 +16527,39 @@ function createEngine(ctx) {
     if (state.seekDemandAt && now - state.seekDemandAt < SEEK_DEMAND_MS) return;
     sendSeekDemand(goal);
   }
+  function hlsDetails() {
+    const hls = state.hls;
+    if (!hls || !Array.isArray(hls.levels)) return null;
+    const list = [];
+    for (let i = 0; i < hls.levels.length; i++) {
+      const level = hls.levels[i];
+      if (level && level.details) list.push(level.details);
+    }
+    return list.length ? list : null;
+  }
+  function maybeReloadStaleGap(goal, buffered, now) {
+    if (goal === null || buffered !== false) return;
+    if (state.seekReloadAt && now - state.seekReloadAt < SEEK_RELOAD_MS) return;
+    const details = hlsDetails();
+    if (!details || !staleGapAt(details, goal)) return;
+    const hls = state.hls;
+    if (!hls || typeof hls.loadSource !== "function") return;
+    state.seekReloadAt = now;
+    try {
+      hls.loadSource(api.url(streamPath()));
+    } catch (e) {
+      return;
+    }
+    try {
+      video.currentTime = goal;
+    } catch (e) {
+    }
+  }
   function tickSeekGuard() {
     const now = Date.now();
     const goal = guard.target();
     const buffered = goal === null ? void 0 : bufferedState(goal);
+    maybeReloadStaleGap(goal, buffered, now);
     const verdict = guard.tick(
       Number(video.currentTime) || 0,
       producedFrontier(),
@@ -16655,6 +16715,7 @@ function createEngine(ctx) {
     const next = Math.min(limit, Math.max(0, Number(seconds) || 0));
     guard.arm(next, Date.now(), Number(video.currentTime) || 0, { hold });
     state.seekHold = hold;
+    state.seekReloadAt = 0;
     try {
       video.currentTime = next;
     } catch (e) {
@@ -16673,6 +16734,7 @@ function createEngine(ctx) {
     state.seekPending = false;
     state.seekHold = false;
     state.seekDemandAt = 0;
+    state.seekReloadAt = 0;
     refreshLoading();
     ctx.ui.paintProgress();
   }
@@ -16765,6 +16827,13 @@ function createEngine(ctx) {
     hls.on(import_hls_min.default.Events.MANIFEST_PARSED, () => {
       if (token !== state.gen) return;
       ctx.ui.setHint("");
+      const goal = guard.target();
+      if (goal !== null) {
+        try {
+          video.currentTime = goal;
+        } catch (e) {
+        }
+      }
       tryPlay();
     });
     hls.on(import_hls_min.default.Events.FRAG_LOADED, () => {
