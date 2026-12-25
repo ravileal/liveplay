@@ -417,10 +417,12 @@ hls.js não pede segmento novo; o player então avisa o servidor qual produção
   `waiting`/`stalled`, aberto por `showWaiting`) mantém o anel visível/girando junto com a pill; quando o
   quadro volta a tocar ou avança, `playing`/avanço do tick limpa os dois.
 - `seekPending` sozinho não liga o anel: um seek pendente só o mostra se o quadro não está avançando
-  (pausado sem dados à frente, `video.seeking`/`seekSlow`, `mediaGap`, `readyState < 2`). Continuam
-  positivos: antes do primeiro frame/`readyState < 2`; `waiting`/`stalled` (latch `mediaGap`) enquanto o
-  quadro não volta; seek lento (`seeking` por mais de `SLOW_SEEK_MS`) sem dados; e pausa em trecho sem
-  dados à frente com download incompleto. Percentual e label não mudam.
+  (`video.seeking`/`seekSlow`, `mediaGap`, `readyState < 2`, ou pausado sem dados à frente com download
+  incompleto). Continuam positivos: antes do primeiro frame/`readyState < 2`; `waiting`/`stalled` (latch
+  `mediaGap`) enquanto o quadro não volta; seek lento (`seeking` por mais de `SLOW_SEEK_MS`) sem dados; e
+  pausa em trecho sem dados à frente com download incompleto. Pausado com dados em buffer (download
+  completo ou não) não mostra o anel, mesmo com latch obsoleto `mediaGap`/`seekSlow`; percentual e label
+  não mudam.
 - Latches obsoletos não sobrevivem ao vídeo avançando: quando o quadro avança (`playing`/`canplay` ou
   `currentTime` avançando mais de 0,05 s entre ticks) e não há seek ativo, `mediaGap`/`seekSlow` são
   limpos e o timer de `seekSlow` é cancelado; `retry()`/`scheduleRetry()` também limpam `mediaGap`,
@@ -428,7 +430,7 @@ hls.js não pede segmento novo; o player então avisa o servidor qual produção
 - `seekguard` para trás: antes de qualquer `retry`, o playhead estar além do alvo não conta como landed;
   depois que o guard devolveu `retry` (o engine aplicou `video.currentTime = goal`), um tick com o
   playhead em/à frente do alvo dentro do avanço normal de reprodução (`pos >= goal - tolerance` e
-  `pos <= goal + tolerance + elapsed_s * 4`) retorna `landed` e limpa o alvo. Se o elemento ignorou o
+  `pos <= goal + tolerance + elapsed_s * 1.5`) retorna `landed` e limpa o alvo. Se o elemento ignorou o
   seek e continua muito à frente, o guard continua devolvendo `retry`.
 
 ## Subtitles

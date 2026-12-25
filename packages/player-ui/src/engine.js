@@ -519,14 +519,12 @@ export function createEngine(ctx) {
          waiting overlay (frame did not advance for WAIT_MS) does. */
       if (stalled || pendingSeek || state.waiting) { loading = true; label = labelFromTorrent(); }
     } else if (video.paused) {
-      // Paused with no data ahead AND something still to download, or a seek
-      // still in flight with no frame.
+      // Base semantics: paused only shows the ring with no data ahead AND
+      // something still to download. Stale mediaGap/seekSlow latches must not
+      // light it over a paused picture with a complete buffer.
       const ahead = bufferedAhead();
       const done = state.downloadPct >= 99.9 || isLocal;
-      if (stalled || pendingSeek || (!done && ahead < RING_MIN_S)) {
-        loading = true;
-        label = labelFromTorrent();
-      }
+      if (!done && ahead < RING_MIN_S) { loading = true; label = labelFromTorrent(); }
     }
 
     if (loading === state.loading && !loading) return;

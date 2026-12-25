@@ -169,6 +169,14 @@ function assertSpinning(env, message) {
   assert.equal(env.ring.classList.contains('is-spinning'), true, message + ': is-spinning');
 }
 
+function setBuffered(video, ranges) {
+  video.buffered = {
+    length: ranges.length,
+    start: (i) => ranges[i][0],
+    end: (i) => ranges[i][1],
+  };
+}
+
 /* S1: seek beyond the produced frontier while the video plays. The guard keeps
    the target and the production demand keeps repeating, but the ring stays
    hidden; once production covers the target the playhead lands and the ring
@@ -286,10 +294,8 @@ test('S3: a pending seek with no data or a seek in course still spins the ring',
   }
 });
 
-/* S4: a lost `seeked` leaves `seekSlow` behind. The frame advancing
-   (`playing`, `canplay` or currentTime moving between ticks) clears it, and
-   `retry()` does not inherit the latch. */
-test('S4: stale seekSlow/mediaGap latches are cleared when the frame advances or retry runs', async (t) => {
+/* S4a: a lost `seeked` leaves `seekSlow` behind; `playing` clears it. */
+test('S4a: stale seekSlow is cleared by playing without seeked', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 0 });
   const env = setup({ frontier: 400 });
   try {
@@ -318,35 +324,165 @@ test('S4: stale seekSlow/mediaGap latches are cleared when the frame advances or
     env.advance(1);
     video.dispatchEvent({ type: 'playing', target: video });
     assertHidden(env, 'DEPOIS playing without seeked');
+  } finally {
+    env.player.destroy();
+  }
+});
 
-    // Same again, but the frame advances between ticks with no event at all.
-    seekFlag.on = true;
+/* S4b: the same stale seekSlow clears when currentTime advances between ticks
+   with no event at all. */
+test('S4b: stale seekSlow is cleared by currentTime advancing between ticks', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 0 });
+  const env = setup({ frontier: 400 });
+  try {
+    const video = env.video;
+    const seekFlag = { on: true };
+    Object.defineProperty(video, 'seeking', {
+      configurable: true,
+      get: () => seekFlag.on,
+      set: () => {},
+    });
+    video.paused = false;
     video.readyState = 2;
+    env.setTime(10.3);
+    await flush();
+
     video.dispatchEvent({ type: 'seeking', target: video });
     t.mock.timers.tick(300);
     await flush();
-    assertSpinning(env, 'DURANTE: slow seek again');
+    assertSpinning(env, 'DURANTE: slow seek');
     await tickFor(t, 700);               // engine tick records the frozen position
     assertSpinning(env, 'still slow seek at the tick');
+
     seekFlag.on = false;
     video.readyState = 4;
     env.advance(1.2);                    // > 0.05 s between ticks
     await tickFor(t, 1000);
     assertHidden(env, 'DEPOIS currentTime advance clears seekSlow');
+  } finally {
+    env.player.destroy();
+  }
+});
 
-    // Latch again and click "Tentar de novo": retry() clears the latch.
-    seekFlag.on = true;
+/* S4c: `retry()` clears the seekSlow latch instead of inheriting it. */
+test('S4c: retry does not inherit the stale seekSlow latch', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 0 });
+  const env = setup({ frontier: 400 });
+  try {
+    const video = env.video;
+    const seekFlag = { on: true };
+    Object.defineProperty(video, 'seeking', {
+      configurable: true,
+      get: () => seekFlag.on,
+      set: () => {},
+    });
+    video.paused = false;
     video.readyState = 2;
+    env.setTime(10.3);
+    await flush();
+
     video.dispatchEvent({ type: 'seeking', target: video });
     t.mock.timers.tick(300);
     await flush();
     assertSpinning(env, 'DURANTE: slow seek before retry');
+
     seekFlag.on = false;
     video.readyState = 4;
     const retryButton = env.wrap.querySelector('#player-retry');
     retryButton.dispatchEvent({ type: 'click', target: retryButton });
     await tickFor(t, 1000);
     assertHidden(env, 'DEPOIS retry does not inherit the latch');
+  } finally {
+    env.player.destroy();
+  }
+});
+
+/* S4d: the mediaGap latch armed by `waiting`/`stalled` is cleared by `canplay`. */
+test('S4d: mediaGap latch is cleared by canplay when data is back', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 0 });
+  const env = setup({ frontier: 400 });
+  try {
+    const video = env.video;
+    video.paused = false;
+    video.readyState = 2;
+    env.setTime(10);
+    await flush();
+
+    video.dispatchEvent({ type: 'waiting', target: video });
+    assertSpinning(env, 'DURANTE: waiting latch');
+    video.readyState = 4;
+    video.dispatchEvent({ type: 'canplay', target: video });
+    assertHidden(env, 'DEPOIS canplay clears mediaGap');
+  } finally {
+    env.player.destroy();
+  }
+});
+
+/* S4e: the mediaGap latch armed by `stalled` is cleared when currentTime
+   advances between ticks, even without a canplay event. */
+test('S4e: mediaGap latch is cleared by currentTime advancing between ticks', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 0 });
+  const env = setup({ frontier: 400 });
+  try {
+    const video = env.video;
+    video.paused = false;
+    video.readyState = 2;
+    env.setTime(10);
+    await flush();
+
+    video.dispatchEvent({ type: 'stalled', target: video });
+    assertSpinning(env, 'DURANTE: stalled latch');
+    await tickFor(t, 1000);
+    assertSpinning(env, 'still stalled at the tick');
+
+    env.advance(1);
+    await tickFor(t, 1000);
+    assertHidden(env, 'DEPOIS currentTime advance clears mediaGap');
+  } finally {
+    env.player.destroy();
+  }
+});
+
+/* S4f: `canplay` while the element is still `seeking` must not clear the
+   latches or hide a positive seek state; once the seek ends, the ring hides. */
+test('S4f: canplay while video.seeking keeps the positive seek ring visible', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 0 });
+  const env = setup({ frontier: 120 });
+  try {
+    const video = env.video;
+    const seekFlag = { on: true };
+    Object.defineProperty(video, 'seeking', {
+      configurable: true,
+      get: () => seekFlag.on,
+      set: () => {},
+    });
+    video.paused = false;
+    video.readyState = 4;
+    env.setTime(100);
+    await flush();
+
+    seekBar(env, 300);
+    await tickFor(t, 1000);
+    assertSpinning(env, 'DURANTE: pending seek with video.seeking');
+
+    // canplay while still seeking: the positive seek state stays visible.
+    video.dispatchEvent({ type: 'canplay', target: video });
+    assertSpinning(env, 'canplay while seeking keeps pendingSeek ring');
+
+    // Arm seekSlow too; canplay while seeking must not clear that latch either.
+    video.readyState = 2;
+    video.dispatchEvent({ type: 'seeking', target: video });
+    t.mock.timers.tick(300);
+    await flush();
+    assertSpinning(env, 'DURANTE: slow seek while seeking');
+    video.readyState = 4;
+    video.dispatchEvent({ type: 'canplay', target: video });
+    assertSpinning(env, 'canplay while seeking keeps seekSlow latch');
+
+    // The seek ends: playing with data and no latches hides the ring.
+    seekFlag.on = false;
+    video.dispatchEvent({ type: 'seeked', target: video });
+    assertHidden(env, 'DEPOIS seeked with data and playing');
   } finally {
     env.player.destroy();
   }
@@ -426,6 +562,67 @@ test('S6: a frozen readyState=2 picture opens the overlay with the ring spinning
     await tickFor(t, 1000);
     assert.equal(overlay.hidden, true, 'DEPOIS advance: overlay hidden');
     assertHidden(env, 'DEPOIS advance: ring hidden');
+  } finally {
+    env.player.destroy();
+  }
+});
+
+/* S7 (finding 1a): paused with the download complete and data buffered ahead
+   must hide the ring, even if a `waiting` latch was armed while playing. */
+test('S7: pausing after a waiting latch with buffered complete download hides the ring', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 0 });
+  const env = setup({ frontier: 120, percentDone: 1 });
+  try {
+    const video = env.video;
+    video.paused = false;
+    video.readyState = 2;
+    env.setTime(10);
+    setBuffered(video, [[0, 98]]);        // 88 s buffered ahead
+    await flush();
+    assertHidden(env, 'ANTES: playing with data');
+
+    video.dispatchEvent({ type: 'waiting', target: video });
+    assertSpinning(env, 'DURANTE: waiting latch while playing');
+
+    video.paused = true;
+    video.dispatchEvent({ type: 'pause', target: video });
+    assertHidden(env, 'DEPOIS paused with 100% and 88 s buffered ahead');
+    await tickFor(t, 1000);
+    assertHidden(env, 'DEPOIS paused still hidden after a tick');
+  } finally {
+    env.player.destroy();
+  }
+});
+
+/* S8 (finding 1b): paused with a stale seekSlow latch (aborted seek without
+   `seeked`) and a complete buffered download must hide the ring too. */
+test('S8: pausing with a stale seekSlow latch and buffered complete download hides the ring', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 0 });
+  const env = setup({ frontier: 120, percentDone: 1 });
+  try {
+    const video = env.video;
+    const seekFlag = { on: true };
+    Object.defineProperty(video, 'seeking', {
+      configurable: true,
+      get: () => seekFlag.on,
+      set: () => {},
+    });
+    video.paused = false;
+    video.readyState = 2;
+    env.setTime(10);
+    setBuffered(video, [[0, 98]]);        // 88 s buffered ahead
+    await flush();
+
+    video.dispatchEvent({ type: 'seeking', target: video });
+    t.mock.timers.tick(300);
+    await flush();
+    assertSpinning(env, 'DURANTE: slow seek while playing');
+
+    // The seek is aborted (no `seeked`) and the video pauses.
+    seekFlag.on = false;
+    video.paused = true;
+    video.dispatchEvent({ type: 'pause', target: video });
+    assertHidden(env, 'DEPOIS paused with stale seekSlow and buffered data');
   } finally {
     env.player.destroy();
   }

@@ -222,6 +222,26 @@ test('G2: a backward seek the element ignored keeps retrying, never lands', () =
   assert.equal(guard.target(), 600);
 });
 
+/* G3 (negative, spec 49 review): the drift window after a retry is normal
+   playback (1.5x elapsed), not 4x. An element that ignored the seek and kept
+   running 10 s past the target must never land as the seconds pass. A long
+   retryMs keeps an intervening retry from resetting the drift clock mid-loop;
+   with 4x the tick at 3 s (612 <= 600.5 + 3*4 = 612.5) would land falsely. */
+test('G3: an ignored backward seek far ahead never lands inside the drift window', () => {
+  const guard = createSeekGuard({ retryMs: 5000 });
+  guard.arm(600, 0, 900);
+  assert.equal(guard.tick(700, 2000, 0), 'retry');
+  const positions = [610, 611, 612, 613, 614];
+  let retries = 0;
+  for (let i = 0; i < positions.length; i++) {
+    const verdict = guard.tick(positions[i], 2000, (i + 1) * 1000);
+    assert.notEqual(verdict, 'landed', 'position ' + positions[i] + ' must not land');
+    if (verdict === 'retry') retries += 1;
+    assert.equal(guard.target(), 600, 'the target stays armed at ' + positions[i]);
+  }
+  assert.ok(retries >= 1, 'the guard keeps retrying instead of landing, got ' + retries);
+});
+
 test('a new arm during a chase resets target, retry slot and the stall clock', () => {
   const guard = createSeekGuard({ retryMs: 1200, stallMs: 20000 });
   guard.arm(900, 0, 4);

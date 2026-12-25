@@ -16102,7 +16102,7 @@ function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, stallMs 
     if (!retried) return false;
     if (pos < goal - near) return false;
     const elapsed = Math.max(0, at - retryAt) / 1e3;
-    return pos <= goal + near + elapsed * 4;
+    return pos <= goal + near + elapsed * 1.5;
   }
   return {
     /* A new seek always wins over the one in flight: the target, the retry
@@ -16568,7 +16568,7 @@ function createEngine(ctx) {
     } else if (video.paused) {
       const ahead = bufferedAhead();
       const done = state.downloadPct >= 99.9 || isLocal;
-      if (stalled || pendingSeek || !done && ahead < RING_MIN_S) {
+      if (!done && ahead < RING_MIN_S) {
         loading = true;
         label = labelFromTorrent();
       }

@@ -47,18 +47,25 @@ atual viola essa última cláusula.
 ### Anel (`packages/player-ui/src/engine.js`)
 
 - O anel significa "esperando dados". Com o vídeo tocando de fato — não pausado,
-  não `ended`, `readyState >= 2`, sem `mediaGap`/`seekSlow` e sem seek em curso
-  — o anel DEVE ficar oculto (`#seek-ring.hidden === true`, sem `is-spinning`),
-  mesmo com `state.seekPending` ou `state.waiting` verdadeiros.
+  não `ended`, `readyState >= 2`, sem `mediaGap`/`seekSlow`, sem seek em curso e
+  sem o overlay `state.waiting` — o anel DEVE ficar oculto
+  (`#seek-ring.hidden === true`, sem `is-spinning`), mesmo com
+  `state.seekPending` verdadeiro. O overlay `state.waiting` (quadro parado por
+  `WAIT_MS` sem `waiting`/`stalled`, aberto por `showWaiting`) mantém o anel
+  visível/girando junto com a pill; quando o quadro volta a tocar ou avança
+  (`playing`/avanço do tick), os dois ficam ocultos (S6).
 - `seekPending` sozinho não liga o anel: um seek pendente só mostra o anel se o
-  quadro não está avançando (pausado sem dados à frente, `video.seeking`/
-  `seekSlow`, `mediaGap`, `readyState < 2`). O alvo do guard, a demanda de
-  produção (`POST .../hls/seek` a cada 2 s) e a pill "Aguardando abertura…"
-  continuam funcionando sem mudança.
+  quadro não está avançando (`video.seeking`/`seekSlow`, `mediaGap`,
+  `readyState < 2`, ou pausado sem dados à frente com download incompleto). O
+  alvo do guard, a demanda de produção (`POST .../hls/seek` a cada 2 s) e a pill
+  "Aguardando abertura…" continuam funcionando sem mudança.
 - Os estados positivos continuam: antes do primeiro frame / `readyState < 2`;
   `waiting`/`stalled` (latch `mediaGap`) enquanto o quadro não volta; seek lento
   (`seeking` por mais de `SLOW_SEEK_MS`) sem dados; pausa em trecho sem dados à
-  frente com download incompleto. O percentual e o label não mudam.
+  frente com download incompleto. Pausado com dados em buffer (download completo
+  ou não) NÃO mostra o anel, mesmo com latch obsoleto `mediaGap`/`seekSlow`
+  (semântica base: pausado só com `!done && ahead < RING_MIN_S`). O percentual e
+  o label não mudam.
 - Latches obsoletos não sobrevivem ao vídeo avançando: quando o quadro avança
   (`playing`/`canplay` ou `currentTime` avançando > 0,05 s entre ticks) e não há
   seek ativo, `mediaGap`/`seekSlow` são limpos e o timer de `seekSlow` é
@@ -73,7 +80,7 @@ atual viola essa última cláusula.
   conta como landed (teste existente preservado). Depois que o guard devolveu
   `retry` (o engine aplicou `video.currentTime = goal`), um tick posterior com
   o playhead em/à frente do alvo dentro do avanço normal de reprodução
-  (`pos >= goal - tolerance` e `pos <= goal + tolerance + elapsed_s * 4`)
+  (`pos >= goal - tolerance` e `pos <= goal + tolerance + elapsed_s * 1.5`)
   retorna `landed` e limpa o alvo, em vez de re-aplicar o seek para sempre.
 - Se o elemento ignorou o seek e continua muito à frente do alvo, o guard
   continua devolvendo `retry` na cadência normal (sem landed falso).
@@ -87,6 +94,10 @@ atual viola essa última cláusula.
     devolve `retry`).
   - **G2 (negativo)** o mesmo cenário com a posição ainda em 700 (seek ignorado)
     continua devolvendo `retry`, não `landed`.
+  - **G3 (negativo)** com `retryMs: 5000`, `arm(600, 0, 900)` → tick em 700
+    devolve `retry`; ticks de 1 s em posições 610/611/612/613/614 (seek
+    ignorado, ~10 s à frente) nunca retornam `landed` e o alvo segue 600; com a
+    janela antiga de 4x, 612 em 3 s landaria falsamente.
 - `test/spinner-playing.test.mjs` (novo, ou casos equivalentes em
   `test/ring-spinning.test.mjs`), montando o bundle real com dom-stub e
   `seekable`/`currentTime` que clampam na fronteira:
@@ -100,12 +111,22 @@ atual viola essa última cláusula.
     e o anel fica oculto; se o vídeo pausa/fica sem dados, o anel aparece.
   - **S3 (positivo)** seek pendente com o quadro parado/sem dados (pausado ou
     `readyState < 2`/`seeking`) continua mostrando o anel girando.
-  - **S4 (RED/GREEN)** `seeking` sem `seeked` com `seekSlow` ligado e o vídeo
-    voltando a tocar (`playing`/`canplay`/avanço de `currentTime`) desliga o
-    anel e o spin sem depender do `seeked`; `retry()` não herda o latch.
+  - **S4a–S4c (RED/GREEN)** `seeking` sem `seeked` com `seekSlow` ligado: o
+    vídeo voltando a tocar (`playing`), o avanço de `currentTime` entre ticks
+    e `retry()` limpam o latch e desligam o anel/spin sem depender do `seeked`.
+  - **S4d–S4e (RED/GREEN)** latch `mediaGap` armado por `waiting`/`stalled` é
+    limpo por `canplay` e pelo avanço de `currentTime` entre ticks.
+  - **S4f (pin)** `canplay` durante `video.seeking` não limpa latch nem esconde
+    estado positivo de seek (`pendingSeek`/`seekSlow` seguem visíveis/girando
+    até o `seeked`).
   - **S5** seek para trás coberto com o vídeo tocando: depois de um único
     `retry`, o guard landa, o playhead não é rebobinado a cada tick e o anel
     fica oculto.
+  - **S6** quadro congelado em `readyState=2` por `WAIT_MS` sem evento
+    `waiting`/`stalled`: o overlay `#pl-waiting` aparece e o anel fica
+    visível/girando; `playing`/avanço do tick oculta os dois.
+  - **S7–S8** pausado com download 100% e 88 s em buffer à frente: oculto após
+    latch `waiting` (S7) e após `seekSlow` de seek abortado sem `seeked` (S8).
 - Regressão: `node --test test/seekguard.test.mjs test/ring-spinning.test.mjs
   test/seek-demand.test.mjs test/skip-intro.test.mjs test/spinner-playing.test.mjs`
   verde; `node --test test/*.mjs` verde; `pytest test/ -q` verde.
