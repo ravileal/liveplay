@@ -74,6 +74,10 @@ REAPER_INTERVAL = 5.0
 # de ser tratado como truncado (o último segmento sempre sai um pouco menor).
 HLS_TRUNCATED_SLACK = 12.0
 HLS_RESTART_BACKOFF = (3.0, 6.0, 12.0, 24.0, 30.0)
+# Quantos segmentos o run atual pode cobrir à frente do alvo de um seek antes
+# de ser reiniciado no alvo (spec 51). Seeks pequenos para frente só retomam o
+# throttle; seeks longe do prefixo produzem um run novo com -ss.
+HLS_RESTART_AHEAD = int(os.environ.get("HLS_RESTART_AHEAD", "4"))
 
 # --- transcode throttle ------------------------------------------------------
 # With a complete file the remuxer runs without -re pacing (see _spawn_locked),
@@ -90,6 +94,7 @@ HLS_THROTTLE = os.environ.get("HLS_THROTTLE", "1").strip().lower() \
 HLS_THROTTLE_AHEAD = int(os.environ.get("HLS_THROTTLE_AHEAD", "30"))
 HLS_THROTTLE_RESUME = int(os.environ.get("HLS_THROTTLE_RESUME", "10"))
 _SEGMENT_NAME_RE = re.compile(r"^seg(\d+)\.m4s$")
+_RUN_PLAYLIST_RE = re.compile(r"^run-(\d+)\.m3u8$")
 
 # --- video policy ----------------------------------------------------------
 # auto: stream copy when the browser can decode the source, else transcode to
@@ -419,6 +424,80 @@ def _file_ready(path: str) -> bool:
 _ATTR_URI_RE = re.compile(r'URI="([^"]*)"')
 
 
+def _extinf_duration(line: str) -> float:
+    """Duração de uma linha ``#EXTINF:<segundos>,`` (4 s se ilegível)."""
+    try:
+        value = float(line.split(":", 1)[1].split(",", 1)[0].strip())
+    except (IndexError, ValueError):
+        return HLS_SEGMENT_SECONDS
+    return value if value > 0 else HLS_SEGMENT_SECONDS
+
+
+def _parse_run_playlist(path: str, generation: int = 0,
+                        default_init: str | None = None) -> dict | None:
+    """Lê um playlist de run do ffmpeg (MEDIA-SEQUENCE, MAP, EXTINF/URI).
+
+    Devolve ``None`` quando o arquivo não existe/não é legível ou ainda não
+    tem conteúdo reconhecível. O ``start`` vem de MEDIA-SEQUENCE; cada par
+    EXTINF/URI vira um segmento indexado pelo SN real (nome segNNNNN.m4s, com
+    fallback para ``start + ordinal``).
+    """
+    fallback_init = default_init or (
+        "init.mp4" if generation == 0 else "init-%d.mp4" % generation)
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            raw = fh.read()
+    except OSError:
+        return None
+    lines = [line.strip() for line in raw.splitlines() if line.strip()]
+    if not lines:
+        return None
+    start = 0
+    init = fallback_init
+    segments: dict[int, dict] = {}
+    pending: str | None = None
+    ordinal = 0
+    endlist = False
+    recognized = False
+    for text in lines:
+        if text.startswith("#EXTM3U"):
+            recognized = True
+        elif text.startswith("#EXT-X-MEDIA-SEQUENCE:"):
+            try:
+                start = int(text.split(":", 1)[1].strip())
+            except (IndexError, ValueError):
+                pass
+            recognized = True
+        elif text.startswith("#EXT-X-MAP:"):
+            match = _ATTR_URI_RE.search(text)
+            if match:
+                init = os.path.basename(match.group(1))
+            recognized = True
+        elif text.startswith("#EXTINF:"):
+            pending = text
+        elif text.startswith("#EXT-X-ENDLIST"):
+            endlist = True
+        elif text.startswith("#"):
+            continue
+        elif pending is not None:
+            uri = os.path.basename(text)
+            match = _SEGMENT_NAME_RE.match(uri)
+            sn = int(match.group(1)) if match else start + ordinal
+            segments[sn] = {"duration_line": pending, "uri": uri}
+            ordinal += 1
+            pending = None
+    if not recognized:
+        return None
+    return {
+        "start": start,
+        "playlist": path,
+        "init": init,
+        "generation": int(generation),
+        "segments": segments,
+        "endlist": endlist,
+    }
+
+
 class _WaitSlot:
     """One in-flight poll loop shared by every request waiting on the same key.
 
@@ -437,13 +516,15 @@ class _WaitSlot:
 
 
 class _HlsProc:
-    """Bookkeeping for one ffmpeg remuxer."""
+    """Bookkeeping for one ffmpeg remuxer (current run + restart history)."""
 
     __slots__ = ("proc", "out_dir", "playlist", "last_access", "restarts", "started", "next_try",
-                 "started_bytes", "requested_segment", "throttled")
+                 "started_bytes", "requested_segment", "throttled",
+                 "run_start", "runs", "frontier", "init_name")
 
     def __init__(self, proc: subprocess.Popen, out_dir: str, playlist: str, restarts: int = 0,
-                 started_bytes: int = 0):
+                 started_bytes: int = 0, run_start: int = 0, runs: list[dict] | None = None,
+                 frontier: int = 0, init_name: str = "init.mp4"):
         self.proc = proc
         self.out_dir = out_dir
         self.playlist = playlist
@@ -456,6 +537,20 @@ class _HlsProc:
         # and whether the throttle has this remuxer frozen with SIGSTOP.
         self.requested_segment = -1
         self.throttled = False
+        # Run state (spec 51): where the current ffmpeg started, every run
+        # created so far, how far the served playlist may reach with gaps, and
+        # the init segment name of the current run.
+        self.run_start = int(run_start)
+        self.init_name = init_name or "init.mp4"
+        if runs is None:
+            runs = [{
+                "start": self.run_start,
+                "playlist": playlist,
+                "init": self.init_name,
+                "generation": 0,
+            }]
+        self.runs = list(runs)
+        self.frontier = int(frontier)
 
 
 class _SubProc:
@@ -1300,6 +1395,224 @@ class StreamEngine:
                    if _SEGMENT_NAME_RE.match(name)
                    and _file_ready(os.path.join(out_dir, name)))
 
+    def _current_run_produced(self, entry: "_HlsProc") -> int:
+        """How many segments the current run has produced so far.
+
+        Reads the current run's playlist when it exists; entries built without
+        run metadata (the legacy direct constructors in tests) fall back to
+        the ready segment files on disk.
+        """
+        playlist = getattr(entry, "playlist", "") or ""
+        if playlist and os.path.isfile(playlist):
+            parsed = _parse_run_playlist(playlist, generation=0)
+            if parsed is not None:
+                return len(parsed.get("segments") or {})
+        runs = getattr(entry, "runs", None) or []
+        if not runs or (len(runs) == 1 and entry.run_start == 0):
+            return self._ready_segment_count(entry.out_dir)
+        return 0
+
+    @staticmethod
+    def _max_real_segment(out_dir: str) -> int:
+        """Maior SN de ``segNNNNN.m4s`` não vazio em disco (-1 se nenhum)."""
+        try:
+            names = os.listdir(out_dir)
+        except OSError:
+            return -1
+        highest = -1
+        for name in names:
+            match = _SEGMENT_NAME_RE.match(name)
+            if match and _file_ready(os.path.join(out_dir, name)):
+                highest = max(highest, int(match.group(1)))
+        return highest
+
+    def _discover_disk_runs(self, out_dir: str) -> list[dict]:
+        """Runs presentes em disco em ordem: index.m3u8 (run 0), run-N.m3u8."""
+        found: dict[int, dict] = {}
+        index_path = os.path.join(out_dir, "index.m3u8")
+        if os.path.isfile(index_path):
+            parsed = _parse_run_playlist(index_path, generation=0)
+            if parsed is not None:
+                found[0] = parsed
+        try:
+            names = os.listdir(out_dir)
+        except OSError:
+            names = []
+        for name in names:
+            match = _RUN_PLAYLIST_RE.match(name)
+            if not match:
+                continue
+            generation = int(match.group(1))
+            path = os.path.join(out_dir, name)
+            parsed = _parse_run_playlist(path, generation=generation)
+            if parsed is not None:
+                found[generation] = parsed
+        return [found[gen] for gen in sorted(found)]
+
+    def _collect_runs(self, out_dir: str, entry: "_HlsProc | None") -> list[dict]:
+        """Runs do entry (se houver restart) ou descobertos do disco."""
+        disk_runs = self._discover_disk_runs(out_dir)
+        if entry is not None and entry.runs and (
+                len(entry.runs) > 1 or entry.run_start > 0):
+            runs: list[dict] = []
+            seen: set[int] = set()
+            for position, meta in enumerate(entry.runs):
+                generation = int(meta.get("generation", position))
+                playlist = str(meta.get("playlist") or "")
+                if playlist and not os.path.isabs(playlist):
+                    playlist = os.path.join(out_dir, os.path.basename(playlist))
+                if not playlist:
+                    playlist = os.path.join(
+                        out_dir, "index.m3u8" if generation == 0
+                        else "run-%d.m3u8" % generation)
+                parsed = _parse_run_playlist(
+                    playlist, generation=generation,
+                    default_init=meta.get("init")) or {}
+                runs.append({
+                    "start": int(meta.get("start", parsed.get("start", 0))),
+                    "playlist": playlist,
+                    "init": meta.get("init") or parsed.get("init") or (
+                        "init.mp4" if generation == 0
+                        else "init-%d.mp4" % generation),
+                    "generation": generation,
+                    "segments": parsed.get("segments") or {},
+                    "endlist": bool(parsed.get("endlist")),
+                })
+                seen.add(generation)
+            for parsed in disk_runs:
+                if parsed["generation"] not in seen:
+                    runs.append(parsed)
+            return runs
+        return disk_runs
+
+    def _compose_timeline(self, out_dir: str, runs: list[dict],
+                          frontier: int = 0) -> dict:
+        """Timeline composta: reais prontos, buracos e frontier monotônico."""
+        merged: dict[int, dict] = {}
+        for run in runs:
+            init = os.path.basename(str(run.get("init") or "init.mp4"))
+            for sn, seg in (run.get("segments") or {}).items():
+                sn = int(sn)
+                uri = os.path.basename(str(
+                    seg.get("uri") or ("seg%05d.m4s" % sn)))
+                merged[sn] = {
+                    "duration_line": seg.get("duration_line") or "#EXTINF:4.000000,",
+                    "uri": uri,
+                    "init": init,
+                }
+        reals: dict[int, dict] = {}
+        max_real = -1
+        for sn, seg in merged.items():
+            if _file_ready(os.path.join(out_dir, seg["uri"])) \
+                    and _file_ready(os.path.join(out_dir, seg["init"])):
+                reals[sn] = seg
+                max_real = max(max_real, sn)
+        starts = [int(run.get("start") or 0) for run in runs]
+        start_frontier = max((start - 1 for start in starts), default=-1)
+        effective = max(int(frontier or 0), max_real, start_frontier)
+        total = 0.0
+        has_gap = False
+        have_real = False
+        for sn in range(0, effective + 1):
+            if sn in reals:
+                have_real = True
+                total += _extinf_duration(reals[sn]["duration_line"])
+            else:
+                has_gap = True
+                total += HLS_SEGMENT_SECONDS
+        last_endlist = bool(runs) and bool(runs[-1].get("endlist"))
+        return {
+            "merged": merged,
+            "reals": reals,
+            "frontier": effective,
+            "total": total,
+            "has_gap": has_gap,
+            "have_real": have_real,
+            "last_endlist": last_endlist,
+        }
+
+    def _compose_playlist(self, out_dir: str, runs: list[dict],
+                          entry: "_HlsProc | None" = None) -> str:
+        """Playlist EVENT composta com gaps canônicos e mapas por run."""
+        frontier = entry.frontier if entry is not None else 0
+        timeline = self._compose_timeline(out_dir, runs, frontier)
+        effective = timeline["frontier"]
+        if entry is not None and effective > entry.frontier:
+            entry.frontier = effective
+        reals = timeline["reals"]
+        body: list[str] = []
+        current_init: str | None = None
+        max_duration = HLS_SEGMENT_SECONDS
+        for sn in range(0, effective + 1):
+            seg = reals.get(sn)
+            if seg is not None:
+                init = seg["init"]
+                if init != current_init:
+                    body.append('#EXT-X-MAP:URI="%s"' % init)
+                    current_init = init
+                duration_line = seg["duration_line"]
+                body.append(duration_line)
+                body.append(seg["uri"])
+                max_duration = max(max_duration, _extinf_duration(duration_line))
+            else:
+                body.append("#EXTINF:4.000000,")
+                body.append("#EXT-X-GAP")
+                body.append("seg%05d.m4s" % sn)
+        target_duration = max(4, int(math.ceil(max_duration)))
+        lines = [
+            "#EXTM3U",
+            "#EXT-X-VERSION:7",
+            "#EXT-X-TARGETDURATION:%d" % target_duration,
+            "#EXT-X-MEDIA-SEQUENCE:0",
+            "#EXT-X-PLAYLIST-TYPE:EVENT",
+            *body,
+        ]
+        if timeline["last_endlist"] and not timeline["has_gap"] \
+                and timeline["have_real"]:
+            lines.append("#EXT-X-ENDLIST")
+        return "\n".join(lines) + "\n"
+
+    def _restart_at_locked(self, key: tuple[str, int], entry: "_HlsProc",
+                           hash_str: str, file_index: int, target: int,
+                           seconds: float) -> None:
+        """Kill the current run and spawn a new ffmpeg at *target*."""
+        self._kill_locked(entry)
+        entry.throttled = False
+        if not entry.runs:
+            entry.runs.append({
+                "start": entry.run_start,
+                "playlist": entry.playlist,
+                "init": entry.init_name,
+                "generation": 0,
+            })
+        max_real = self._max_real_segment(entry.out_dir)
+        entry.frontier = max(entry.frontier, target - 1, max_real)
+        run_index = len(entry.runs)
+        complete = self._is_complete(hash_str, file_index)
+        fresh = self._spawn_locked(
+            hash_str, file_index, entry.out_dir, entry.restarts + 1,
+            complete=complete, start_segment=target, run_index=run_index)
+        new_run = fresh.runs[-1] if fresh.runs else {
+            "start": target,
+            "playlist": fresh.playlist,
+            "init": fresh.init_name,
+            "generation": run_index,
+        }
+        entry.proc = fresh.proc
+        entry.playlist = fresh.playlist
+        entry.run_start = target
+        entry.init_name = fresh.init_name
+        entry.started = fresh.started
+        entry.started_bytes = fresh.started_bytes
+        entry.next_try = fresh.next_try
+        entry.restarts = fresh.restarts
+        entry.throttled = False
+        entry.requested_segment = target
+        entry.runs.append(new_run)
+        entry.frontier = max(entry.frontier, fresh.frontier)
+        log.info("hls seek restart: %s/%s -> segment %d (%.1fs)",
+                 hash_str, file_index, target, seconds)
+
     def _update_throttle_locked(self, key: tuple[str, int], entry: "_HlsProc") -> None:
         """The single owner of the pause/resume decision for one remuxer.
 
@@ -1325,15 +1638,16 @@ class StreamEngine:
         send_signal = getattr(proc, "send_signal", None)
         if send_signal is None:
             return
-        produced = self._ready_segment_count(entry.out_dir)
-        ahead = produced - (entry.requested_segment + 1)
+        produced = self._current_run_produced(entry)
+        run_next = entry.run_start + produced
+        ahead = run_next - (entry.requested_segment + 1)
         try:
             if not entry.throttled and ahead > 0 and ahead >= HLS_THROTTLE_AHEAD:
                 send_signal(signal.SIGSTOP)
                 entry.throttled = True
                 log.info("hls throttle: pausing ffmpeg pid %s for %s/%s (%d segments ahead)",
                          getattr(proc, "pid", "?"), *key, ahead)
-            elif entry.throttled and (entry.requested_segment >= produced
+            elif entry.throttled and (entry.requested_segment >= run_next
                                       or ahead <= HLS_THROTTLE_RESUME):
                 send_signal(signal.SIGCONT)
                 entry.throttled = False
@@ -2572,9 +2886,16 @@ class StreamEngine:
             raise FileNotFoundError(name)
 
     def _spawn_locked(self, hash_str: str, file_index: int, out_dir: str,
-                      restarts: int, complete: bool = False) -> _HlsProc:
+                      restarts: int, complete: bool = False,
+                      start_segment: int = 0, run_index: int = 0) -> _HlsProc:
         os.makedirs(out_dir, exist_ok=True)
-        playlist = os.path.join(out_dir, "index.m3u8")
+        if run_index > 0:
+            playlist_name = "run-%d.m3u8" % run_index
+            init_name = "init-%d.mp4" % run_index
+        else:
+            playlist_name = "index.m3u8"
+            init_name = "init.mp4"
+        playlist = os.path.join(out_dir, playlist_name)
         log_path = os.path.join(out_dir, "ffmpeg.log")
         # Video is stream-copied when the browser can decode the source (H.264
         # 8-bit 4:2:0, VP8/VP9, AV1), and otherwise re-encoded to H.264 8-bit:
@@ -2607,6 +2928,8 @@ class StreamEngine:
         # the transcoder has not reached yet (measured: a 25-minute episode
         # capped at 15:54 because ffmpeg was still 9 minutes behind).
         input_args = ["-re"] if (plan == "transcode" and not complete) else []
+        if start_segment > 0:
+            input_args = ["-ss", str(start_segment * HLS_SEGMENT_SECONDS)] + input_args
         # Subtitles never ride this process: ffmpeg's hls muxer only emits a
         # subtitle rendition next to an A/V stream, and this remuxer exits as
         # soon as the file is covered. ``ensure_subtitles`` owns index_vtt.m3u8.
@@ -2628,7 +2951,8 @@ class StreamEngine:
             "-hls_playlist_type", "event",
             "-hls_list_size", "0",
             "-hls_segment_type", "fmp4",
-            "-hls_fmp4_init_filename", "init.mp4",
+            "-hls_fmp4_init_filename", init_name,
+            "-start_number", str(start_segment),
             "-hls_segment_filename", os.path.join(out_dir, "seg%05d.m4s"),
             playlist,
         ]
@@ -2659,8 +2983,16 @@ class StreamEngine:
         finally:
             log_fh.close()
         log.info("started ffmpeg pid %s for %s/%s", proc.pid, hash_str, file_index)
+        run = {
+            "start": start_segment,
+            "playlist": playlist,
+            "init": init_name,
+            "generation": run_index,
+        }
         return _HlsProc(proc, out_dir, playlist, restarts=restarts,
-                        started_bytes=started_bytes)
+                        started_bytes=started_bytes, run_start=start_segment,
+                        init_name=init_name, runs=[run],
+                        frontier=(start_segment - 1 if start_segment > 0 else 0))
 
     def _is_complete(self, hash_str: str, file_index: int) -> bool:
         try:
@@ -2900,6 +3232,21 @@ class StreamEngine:
         While the torrent is still downloading an open playlist is the expected
         output, so it keeps playing until the rest arrives.
         """
+        out_dir = os.path.dirname(playlist)
+        disk_runs = self._discover_disk_runs(out_dir)
+        multi = len(disk_runs) > 1 or any(
+            int(run.get("generation") or 0) > 0 for run in disk_runs)
+        if multi:
+            timeline = self._compose_timeline(out_dir, disk_runs, frontier=0)
+            if not timeline["have_real"]:
+                return False
+            if not timeline["last_endlist"]:
+                return not complete
+            if expected is None:
+                expected = self._expected_duration(hash_str, file_index)
+            if not expected or expected <= 0:
+                return True
+            return timeline["total"] >= expected - HLS_TRUNCATED_SLACK
         total, endlist, count = _playlist_totals(playlist)
         if count == 0 or total <= 0:
             # Degenerate output (only zero-length segments) is never proof.
@@ -2952,9 +3299,24 @@ class StreamEngine:
             if not alive:
                 return False
             entry.last_access = time.monotonic()
-            # Exact target (not max): a seek back cancels early production.
-            entry.requested_segment = target
-            self._update_throttle_locked(key, entry)
+            # 2. The target segment is already on disk: just update demand and
+            # let the throttle re-evaluate; never restart for a ready segment.
+            ready_path = os.path.join(entry.out_dir, "seg%05d.m4s" % target)
+            if _file_ready(ready_path):
+                entry.requested_segment = target
+                self._update_throttle_locked(key, entry)
+                return True
+            # 3. The current run covers the target (small forward seek, or the
+            # repeated demand while the new run has not produced yet).
+            produced = self._current_run_produced(entry)
+            run_next = entry.run_start + produced
+            if entry.run_start <= target <= run_next + HLS_RESTART_AHEAD:
+                entry.requested_segment = target
+                self._update_throttle_locked(key, entry)
+                return True
+            # 4. Far ahead or a gap behind: restart ffmpeg at the target.
+            self._restart_at_locked(key, entry, hash_str, file_index,
+                                    target, value)
             return True
 
     def hls_path(self, hash_str: str, file_index: int, name: str) -> str:
@@ -3157,12 +3519,26 @@ class StreamEngine:
                 on_lead=lambda: self._nudge_for_hls(hash_str, file_index),
                 abort=lambda: self._remuxer_gone(hash_str, file_index),
             )
+        out_dir = os.path.dirname(path)
+        key = (str(hash_str).lower(), int(file_index))
+        with self._lock:
+            entry = self._hls.get(key)
+        disk_runs = self._discover_disk_runs(out_dir)
+        has_run_files = any(int(run.get("generation") or 0) > 0
+                            for run in disk_runs)
+        restart = has_run_files or (
+            entry is not None
+            and (len(entry.runs) > 1 or entry.run_start > 0))
+        if restart:
+            runs = self._collect_runs(out_dir, entry)
+            if runs:
+                return self._compose_playlist(out_dir, runs, entry)
         try:
             with open(path, "r", encoding="utf-8", errors="replace") as fh:
                 raw = fh.read()
         except OSError:
             raise FileNotFoundError(path) from None
-        return self._filter_playlist(raw, os.path.dirname(path))
+        return self._filter_playlist(raw, out_dir)
 
     # ------------------------------------------------- markers / thumbnails
     @staticmethod
