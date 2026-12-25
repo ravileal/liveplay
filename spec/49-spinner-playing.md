@@ -59,13 +59,14 @@ atual viola essa última cláusula.
   `readyState < 2`, ou pausado sem dados à frente com download incompleto). O
   alvo do guard, a demanda de produção (`POST .../hls/seek` a cada 2 s) e a pill
   "Aguardando abertura…" continuam funcionando sem mudança.
-- Os estados positivos continuam: antes do primeiro frame / `readyState < 2`;
+- Os estados positivos continuam: com o vídeo tocando e `readyState < 2`;
   `waiting`/`stalled` (latch `mediaGap`) enquanto o quadro não volta; seek lento
   (`seeking` por mais de `SLOW_SEEK_MS`) sem dados; pausa em trecho sem dados à
   frente com download incompleto. Pausado com dados em buffer (download completo
   ou não) NÃO mostra o anel, mesmo com latch obsoleto `mediaGap`/`seekSlow`
-  (semântica base: pausado só com `!done && ahead < RING_MIN_S`). O percentual e
-  o label não mudam.
+  (semântica base: pausado só com `!done && ahead < RING_MIN_S`; pausado com
+  download completo não mostra o anel nem antes do primeiro frame). O percentual
+  e o label não mudam.
 - Latches obsoletos não sobrevivem ao vídeo avançando: quando o quadro avança
   (`playing`/`canplay` ou `currentTime` avançando > 0,05 s entre ticks) e não há
   seek ativo, `mediaGap`/`seekSlow` são limpos e o timer de `seekSlow` é

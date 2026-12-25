@@ -418,11 +418,11 @@ hls.js não pede segmento novo; o player então avisa o servidor qual produção
   quadro volta a tocar ou avança, `playing`/avanço do tick limpa os dois.
 - `seekPending` sozinho não liga o anel: um seek pendente só o mostra se o quadro não está avançando
   (`video.seeking`/`seekSlow`, `mediaGap`, `readyState < 2`, ou pausado sem dados à frente com download
-  incompleto). Continuam positivos: antes do primeiro frame/`readyState < 2`; `waiting`/`stalled` (latch
+  incompleto). Continuam positivos: com o vídeo tocando e `readyState < 2`; `waiting`/`stalled` (latch
   `mediaGap`) enquanto o quadro não volta; seek lento (`seeking` por mais de `SLOW_SEEK_MS`) sem dados; e
   pausa em trecho sem dados à frente com download incompleto. Pausado com dados em buffer (download
-  completo ou não) não mostra o anel, mesmo com latch obsoleto `mediaGap`/`seekSlow`; percentual e label
-  não mudam.
+  completo ou não) não mostra o anel, mesmo com latch obsoleto `mediaGap`/`seekSlow` (pausado com
+  download completo não mostra nem antes do primeiro frame); percentual e label não mudam.
 - Latches obsoletos não sobrevivem ao vídeo avançando: quando o quadro avança (`playing`/`canplay` ou
   `currentTime` avançando mais de 0,05 s entre ticks) e não há seek ativo, `mediaGap`/`seekSlow` são
   limpos e o timer de `seekSlow` é cancelado; `retry()`/`scheduleRetry()` também limpam `mediaGap`,
