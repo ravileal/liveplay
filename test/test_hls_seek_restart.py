@@ -16,6 +16,7 @@ import os
 import signal
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -210,6 +211,12 @@ class SeekRestartTest(unittest.TestCase):
                 engine, produced=6, throttled=True)
             calls = []
             _stub_spawn(engine, calls)
+            # Before: proc alive and throttled, no signals/spawn yet, initial demand.
+            self.assertIsNone(old_proc.poll())
+            self.assertTrue(entry.throttled)
+            self.assertEqual(old_proc.events, [])
+            self.assertEqual(calls, [])
+            self.assertEqual(entry.requested_segment, -1)
 
             self.assertTrue(engine.hls_seek_demand(HASH, 0, 80.0))
 
@@ -316,12 +323,155 @@ class SeekRestartTest(unittest.TestCase):
                 self.assertTrue(
                     os.path.exists(os.path.join(out_dir, "seg%05d.m4s" % index)))
 
+    def test_r4b_dead_proc_gap_restart_uses_restart_at_locked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = _engine(tmp)
+            out_dir = engine._hls_out_dir(HASH, 0)
+            os.makedirs(out_dir, exist_ok=True)
+            _touch(out_dir, "init.mp4")
+            _touch(out_dir, "init-1.mp4")
+            for index in list(range(3)) + [20, 21]:
+                _touch(out_dir, "seg%05d.m4s" % index)
+            index_path = os.path.join(out_dir, "index.m3u8")
+            run1_path = os.path.join(out_dir, "run-1.m3u8")
+            _write_playlist(index_path, start=0, init="init.mp4",
+                            segments=[0, 1, 2])
+            _write_playlist(run1_path, start=20, init="init-1.mp4",
+                            segments=[20, 21], endlist=True)
+            runs = [_run_meta(out_dir, 0, 0, "init.mp4"),
+                    _run_meta(out_dir, 1, 20, "init-1.mp4")]
+            proc = _FakeProc()
+            proc.poll = lambda: 0
+            proc.returncode = 0
+            entry = stream_mod._HlsProc(
+                proc, out_dir, run1_path, run_start=20,
+                init_name="init-1.mp4", frontier=19, runs=runs)
+            engine._hls[KEY] = entry
+            calls = []
+            _stub_spawn(engine, calls)
+            # Before: dead proc, two runs, gap 10 absent, no spawn yet.
+            self.assertEqual(proc.poll(), 0)
+            self.assertEqual(calls, [])
+            self.assertEqual(len(entry.runs), 2)
+            self.assertFalse(os.path.exists(os.path.join(out_dir, "run-2.m3u8")))
+            self.assertFalse(os.path.exists(os.path.join(out_dir, "seg00010.m4s")))
+            engine._torrent = lambda hash_str: {"downloadDir": tmp}
+            engine._file_entry = lambda torrent, index: {
+                "name": "episode.mkv", "length": 4096, "bytesCompleted": 4096}
+            engine._expected_duration = lambda hash_str, index: 100.0
+            # ensure_hls reuses the ENDLIST timeline covering expected: no spawn.
+            self.assertEqual(engine.ensure_hls(HASH, 0), run1_path)
+            self.assertEqual(calls, [])
+
+            # Demand at target 10 (gap) with dead proc restarts at target.
+            self.assertTrue(engine.hls_seek_demand(HASH, 0, 40.0))
+
+            # After: one spawn at 10, runs/segments preserved, frontier kept.
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(calls[0]["start_segment"], 10)
+            self.assertEqual(calls[0]["run_index"], 2)
+            self.assertEqual(entry.run_start, 10)
+            self.assertEqual(entry.requested_segment, 10)
+            self.assertGreaterEqual(entry.frontier, 19)
+            self.assertEqual(len(entry.runs), 3)
+            self.assertEqual(entry.runs[0]["start"], 0)
+            self.assertEqual(entry.runs[1]["start"], 20)
+            self.assertEqual(entry.runs[-1]["start"], 10)
+            self.assertFalse(os.path.exists(os.path.join(out_dir, "seg00010.m4s")))
+            for index in list(range(3)) + [20, 21]:
+                self.assertTrue(
+                    os.path.exists(os.path.join(out_dir, "seg%05d.m4s" % index)))
+
+    def test_r4c_dead_proc_ready_target_does_not_restart(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = _engine(tmp)
+            out_dir = engine._hls_out_dir(HASH, 0)
+            os.makedirs(out_dir, exist_ok=True)
+            _touch(out_dir, "init.mp4")
+            _touch(out_dir, "init-1.mp4")
+            for index in list(range(3)) + [10, 20, 21]:
+                _touch(out_dir, "seg%05d.m4s" % index)
+            index_path = os.path.join(out_dir, "index.m3u8")
+            run1_path = os.path.join(out_dir, "run-1.m3u8")
+            _write_playlist(index_path, start=0, init="init.mp4",
+                            segments=[0, 1, 2])
+            _write_playlist(run1_path, start=20, init="init-1.mp4",
+                            segments=[20, 21], endlist=True)
+            runs = [_run_meta(out_dir, 0, 0, "init.mp4"),
+                    _run_meta(out_dir, 1, 20, "init-1.mp4")]
+            proc = _FakeProc()
+            proc.poll = lambda: 0
+            proc.returncode = 0
+            entry = stream_mod._HlsProc(
+                proc, out_dir, run1_path, run_start=20,
+                init_name="init-1.mp4", frontier=19, runs=runs)
+            engine._hls[KEY] = entry
+            calls = []
+            _stub_spawn(engine, calls)
+            # Before: dead proc, target segment 10 already ready on disk.
+            self.assertEqual(proc.poll(), 0)
+            self.assertEqual(calls, [])
+            self.assertTrue(os.path.exists(os.path.join(out_dir, "seg00010.m4s")))
+            self.assertEqual(len(entry.runs), 2)
+
+            result = engine.hls_seek_demand(HASH, 0, 40.0)
+
+            # After: no restart, no spawn, run unchanged; False for dead session.
+            self.assertFalse(result)
+            self.assertEqual(calls, [])
+            self.assertIs(entry.proc, proc)
+            self.assertEqual(entry.run_start, 20)
+            self.assertEqual(entry.requested_segment, 10)
+            self.assertEqual(len(entry.runs), 2)
+
+    def test_r7_spawn_failure_on_restart_is_retryable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = _engine(tmp)
+            _out_dir, entry, old_proc = self._run0_entry(engine, produced=6)
+            attempts = []
+
+            def failing_spawn(*args, **kwargs):
+                attempts.append(kwargs)
+                raise OSError("spawn failed")
+
+            engine._spawn_locked = failing_spawn
+            # Before: live proc, no failed spawn yet, initial demand.
+            self.assertIsNone(old_proc.poll())
+            self.assertEqual(attempts, [])
+            self.assertEqual(entry.requested_segment, -1)
+            with self.assertLogs(stream_mod.log, level="WARNING") as captured:
+                result = engine.hls_seek_demand(HASH, 0, 80.0)
+
+            # After failure: no exception, entry left retryable, warning logged.
+            self.assertFalse(result)
+            self.assertIsNone(entry.proc)
+            self.assertFalse(entry.throttled)
+            self.assertEqual(len(attempts), 1)
+            self.assertEqual(attempts[0]["start_segment"], 20)
+            self.assertTrue(any("hls seek restart failed" in line
+                                for line in captured.output))
+            # Next demand retries the spawn and succeeds.
+            calls = []
+            _stub_spawn(engine, calls)
+            self.assertTrue(engine.hls_seek_demand(HASH, 0, 80.0))
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(calls[0]["start_segment"], 20)
+            self.assertIsNotNone(entry.proc)
+            self.assertEqual(entry.run_start, 20)
+            self.assertEqual(entry.requested_segment, 20)
+
     def test_r5_small_forward_seek_does_not_restart(self):
         with tempfile.TemporaryDirectory() as tmp:
             engine = _engine(tmp)
             _out_dir, entry, proc = self._run0_entry(engine, produced=6)
             calls = []
             _stub_spawn(engine, calls)
+            # Before: run 0 alive, no signals/spawn yet, initial demand.
+            self.assertIsNone(proc.poll())
+            self.assertEqual(calls, [])
+            self.assertEqual(proc.events, [])
+            self.assertEqual(entry.requested_segment, -1)
+            self.assertEqual(len(entry.runs), 1)
             with mock.patch.object(stream_mod, "HLS_RESTART_AHEAD", 4):
                 with mock.patch.object(
                         engine, "_update_throttle_locked",
@@ -341,13 +491,22 @@ class SeekRestartTest(unittest.TestCase):
         engine._file_entry = lambda torrent, index: {"name": "episode.mkv"}
         engine._path_from_entry = (
             lambda entry, torrent, hash_str, index: os.path.join(tmp, "episode.mkv"))
-        popen = mock.Mock(return_value=mock.Mock(pid=4242))
+        hls_dir = os.path.join(tmp, "hls")
+        proc = mock.Mock(pid=4242)
+        proc.poll.return_value = None
+        popen = mock.Mock(return_value=proc)
+        # Before: no output and no process spawned for this run yet.
+        self.assertFalse(os.path.exists(hls_dir))
+        self.assertFalse(popen.called)
         with mock.patch.object(stream_mod, "HLS_VIDEO_MODE", mode), \
                 mock.patch.object(stream_mod.subprocess, "Popen", popen):
             entry = engine._spawn_locked(
-                HASH, 0, os.path.join(tmp, "hls"), 0, complete=False,
+                HASH, 0, hls_dir, 0, complete=False,
                 start_segment=start_segment, run_index=run_index)
-        self.assertTrue(popen.called)
+        self.assertEqual(popen.call_count, 1)
+        self.assertIs(entry.proc, proc)
+        self.assertIsNone(entry.proc.poll())
+        self.assertEqual(entry.requested_segment, -1)
         return popen.call_args[0][0], entry
 
     def test_r6_restart_argv_transcode_and_copy(self):
@@ -462,6 +621,40 @@ class ComposedPlaylistTest(unittest.TestCase):
                 self.assertEqual(entries[sn]["map"], "init-1.mp4")
             self.assertEqual([m["uri"] for m in maps], ["init.mp4", "init-1.mp4"])
             self.assertEqual(maps[1]["position"], 20)
+
+    def test_p1b_missing_index_playlist_serves_composed_without_waiting(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = _engine(tmp)
+            out_dir = engine._hls_out_dir(HASH, 0)
+            os.makedirs(out_dir, exist_ok=True)
+            _touch(out_dir, "init-1.mp4")
+            _touch(out_dir, "seg00020.m4s")
+            run1_path = os.path.join(out_dir, "run-1.m3u8")
+            _write_playlist(run1_path, start=20, init="init-1.mp4",
+                            segments=[20])
+            runs = [_run_meta(out_dir, 1, 20, "init-1.mp4")]
+            entry = stream_mod._HlsProc(
+                _FakeProc(), out_dir, run1_path, run_start=20,
+                init_name="init-1.mp4", frontier=19, runs=runs)
+            engine._hls[KEY] = entry
+            # Before: index.m3u8 absent, only run 1 playlist on disk.
+            self.assertFalse(os.path.exists(os.path.join(out_dir, "index.m3u8")))
+            self.assertTrue(os.path.exists(run1_path))
+
+            started = time.monotonic()
+            text = engine.served_playlist(HASH, 0, timeout=0.3)
+            elapsed = time.monotonic() - started
+
+            # After: composed playlist served immediately, without waiting.
+            self.assertLess(elapsed, 0.2)
+            entries, maps = _parse_playlist(text)
+            self.assertEqual(len(entries), 21)
+            self.assertTrue(entries[19]["gap"])
+            self.assertFalse(entries[20]["gap"])
+            self.assertEqual(entries[20]["uri"], "seg00020.m4s")
+            self.assertEqual(entries[20]["map"], "init-1.mp4")
+            self.assertEqual([m["uri"] for m in maps], ["init-1.mp4"])
+            self.assertNotIn("#EXT-X-ENDLIST", text)
 
     def test_p2_trailing_gaps_until_target_then_real_with_new_map(self):
         with tempfile.TemporaryDirectory() as tmp:

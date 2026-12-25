@@ -1534,11 +1534,17 @@ class StreamEngine:
     def _compose_playlist(self, out_dir: str, runs: list[dict],
                           entry: "_HlsProc | None" = None) -> str:
         """Playlist EVENT composta com gaps canônicos e mapas por run."""
-        frontier = entry.frontier if entry is not None else 0
+        if entry is not None:
+            with self._lock:
+                frontier = entry.frontier
+        else:
+            frontier = 0
         timeline = self._compose_timeline(out_dir, runs, frontier)
         effective = timeline["frontier"]
-        if entry is not None and effective > entry.frontier:
-            entry.frontier = effective
+        if entry is not None:
+            with self._lock:
+                if effective > entry.frontier:
+                    entry.frontier = effective
         reals = timeline["reals"]
         body: list[str] = []
         current_init: str | None = None
@@ -1574,7 +1580,7 @@ class StreamEngine:
 
     def _restart_at_locked(self, key: tuple[str, int], entry: "_HlsProc",
                            hash_str: str, file_index: int, target: int,
-                           seconds: float) -> None:
+                           seconds: float) -> bool:
         """Kill the current run and spawn a new ffmpeg at *target*."""
         self._kill_locked(entry)
         entry.throttled = False
@@ -1589,9 +1595,17 @@ class StreamEngine:
         entry.frontier = max(entry.frontier, target - 1, max_real)
         run_index = len(entry.runs)
         complete = self._is_complete(hash_str, file_index)
-        fresh = self._spawn_locked(
-            hash_str, file_index, entry.out_dir, entry.restarts + 1,
-            complete=complete, start_segment=target, run_index=run_index)
+        try:
+            fresh = self._spawn_locked(
+                hash_str, file_index, entry.out_dir, entry.restarts + 1,
+                complete=complete, start_segment=target, run_index=run_index)
+        except Exception as exc:  # noqa: BLE001 - a failed restart must not fail the route
+            log.warning(
+                "hls seek restart failed for %s/%s -> segment %d (%.1fs): %s",
+                hash_str, file_index, target, seconds, exc)
+            entry.proc = None
+            entry.throttled = False
+            return False
         new_run = fresh.runs[-1] if fresh.runs else {
             "start": target,
             "playlist": fresh.playlist,
@@ -1612,6 +1626,7 @@ class StreamEngine:
         entry.frontier = max(entry.frontier, fresh.frontier)
         log.info("hls seek restart: %s/%s -> segment %d (%.1fs)",
                  hash_str, file_index, target, seconds)
+        return True
 
     def _update_throttle_locked(self, key: tuple[str, int], entry: "_HlsProc") -> None:
         """The single owner of the pause/resume decision for one remuxer.
@@ -3289,23 +3304,29 @@ class StreamEngine:
         key = (str(hash_str).lower(), int(file_index))
         with self._lock:
             entry = self._hls.get(key)
-            if entry is None or entry.proc is None:
-                return False
-            try:
-                alive = entry.proc.poll() is None
-            except Exception as exc:  # noqa: BLE001 - bookkeeping only
-                log.debug("hls seek demand poll for %s/%s: %s", *key, exc)
-                return False
-            if not alive:
+            if entry is None:
                 return False
             entry.last_access = time.monotonic()
+            proc = entry.proc
+            alive = False
+            if proc is not None:
+                try:
+                    alive = proc.poll() is None
+                except Exception as exc:  # noqa: BLE001 - bookkeeping only
+                    log.debug("hls seek demand poll for %s/%s: %s", *key, exc)
+                    alive = False
             # 2. The target segment is already on disk: just update demand and
             # let the throttle re-evaluate; never restart for a ready segment.
             ready_path = os.path.join(entry.out_dir, "seg%05d.m4s" % target)
             if _file_ready(ready_path):
                 entry.requested_segment = target
                 self._update_throttle_locked(key, entry)
-                return True
+                return alive
+            # A dead (or absent) process cannot produce the missing target:
+            # restart ffmpeg at the target, preserving runs/segments/frontier.
+            if not alive:
+                return self._restart_at_locked(key, entry, hash_str, file_index,
+                                               target, value)
             # 3. The current run covers the target (small forward seek, or the
             # repeated demand while the new run has not produced yet).
             produced = self._current_run_produced(entry)
@@ -3315,9 +3336,8 @@ class StreamEngine:
                 self._update_throttle_locked(key, entry)
                 return True
             # 4. Far ahead or a gap behind: restart ffmpeg at the target.
-            self._restart_at_locked(key, entry, hash_str, file_index,
-                                    target, value)
-            return True
+            return self._restart_at_locked(key, entry, hash_str, file_index,
+                                           target, value)
 
     def hls_path(self, hash_str: str, file_index: int, name: str) -> str:
         """Absolute path an HLS artefact would have; FileNotFoundError if unusable.
@@ -3504,7 +3524,56 @@ class StreamEngine:
         playlist, so hls.js keeps reloading instead of failing the level.
         """
         path = self.hls_path(hash_str, file_index, "index.m3u8")
-        if not os.path.isfile(path):
+        out_dir = os.path.dirname(path)
+        key = (str(hash_str).lower(), int(file_index))
+
+        with self._lock:
+            entry = self._hls.get(key)
+        disk_runs = self._discover_disk_runs(out_dir)
+        has_run_files = any(int(run.get("generation") or 0) > 0
+                            for run in disk_runs)
+        entry_playlist = str(entry.playlist or "") if entry is not None else ""
+        entry_run_playlist = bool(entry_playlist) and bool(
+            _RUN_PLAYLIST_RE.match(os.path.basename(entry_playlist)))
+        restart = has_run_files or (
+            entry is not None and (
+                len(entry.runs) > 1 or entry.run_start > 0
+                or (entry_run_playlist and os.path.isfile(entry_playlist))))
+
+        if restart:
+            # Wait only for a run playlist (the current one or any run-N), not
+            # for index.m3u8: run 0 may have died before writing it.
+            def run_ready() -> bool:
+                if entry_run_playlist and _file_ready(entry_playlist):
+                    return True
+                try:
+                    names = os.listdir(out_dir)
+                except OSError:
+                    return False
+                for name in names:
+                    if _RUN_PLAYLIST_RE.match(name) and _file_ready(
+                            os.path.join(out_dir, name)):
+                        return True
+                return False
+
+            if not run_ready():
+                timeout = SEGMENT_WAIT_TIMEOUT if timeout is None else float(timeout)
+                deadline = time.monotonic() + timeout
+                self._wait_for_file_head(hash_str, file_index,
+                                         max(0.0, deadline - time.monotonic()))
+                self._coalesce(
+                    ("hls-run-start", key[0], key[1]),
+                    run_ready,
+                    max(0.0, deadline - time.monotonic()),
+                    on_lead=lambda: self._nudge_for_hls(hash_str, file_index),
+                    abort=lambda: self._remuxer_gone(hash_str, file_index),
+                )
+            with self._lock:
+                entry = self._hls.get(key)
+            runs = self._collect_runs(out_dir, entry)
+            if runs:
+                return self._compose_playlist(out_dir, runs, entry)
+        elif not os.path.isfile(path):
             timeout = SEGMENT_WAIT_TIMEOUT if timeout is None else float(timeout)
             deadline = time.monotonic() + timeout
             # Nothing can be muxed before the container header is on disk, so
@@ -3513,26 +3582,12 @@ class StreamEngine:
             self._wait_for_file_head(hash_str, file_index,
                                      max(0.0, deadline - time.monotonic()))
             self._coalesce(
-                ("hls-start", str(hash_str).lower(), int(file_index)),
+                ("hls-start", key[0], key[1]),
                 self._path_probe(path, hash_str, file_index),
                 max(0.0, deadline - time.monotonic()),
                 on_lead=lambda: self._nudge_for_hls(hash_str, file_index),
                 abort=lambda: self._remuxer_gone(hash_str, file_index),
             )
-        out_dir = os.path.dirname(path)
-        key = (str(hash_str).lower(), int(file_index))
-        with self._lock:
-            entry = self._hls.get(key)
-        disk_runs = self._discover_disk_runs(out_dir)
-        has_run_files = any(int(run.get("generation") or 0) > 0
-                            for run in disk_runs)
-        restart = has_run_files or (
-            entry is not None
-            and (len(entry.runs) > 1 or entry.run_start > 0))
-        if restart:
-            runs = self._collect_runs(out_dir, entry)
-            if runs:
-                return self._compose_playlist(out_dir, runs, entry)
         try:
             with open(path, "r", encoding="utf-8", errors="replace") as fh:
                 raw = fh.read()

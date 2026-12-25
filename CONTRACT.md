@@ -191,33 +191,43 @@ Rules:
   when the target is far from the current run: `seconds` must be a finite number (`int` or `float`, not
   `bool`) `>= 0`; any invalid value (non-numeric types, `bool`, `NaN`, `inf`, negative) raises `ValueError`.
   It derives `target = int(seconds // HLS_SEGMENT_SECONDS)` (single conversion owner; `HLS_SEGMENT_SECONDS`
-  stays `4.0`); with `_lock` held, if no live session exists in `self._hls` for `(hash, index)` it returns
-  `False` without creating a session or signalling. With a live session it refreshes `last_access` and
-  decides in four steps:
-  1. `target = int(seconds // HLS_SEGMENT_SECONDS)`; no live session → `False`;
+  stays `4.0`); with `_lock` held, if no entry exists in `self._hls` for `(hash, index)` it returns
+  `False` without creating a session or signalling. With an existing entry it refreshes `last_access`
+  (even when the process already exited) and decides:
+  1. `target = int(seconds // HLS_SEGMENT_SECONDS)`; no entry → `False`;
   2. the segment `target` is already ready on disk (`segNNNNN.m4s` non-empty): **no restart**, just
-     `requested_segment = target` and `_update_throttle_locked`;
-  3. the current run covers the target (`run_start <= target <= run_next + HLS_RESTART_AHEAD`, with
-     `run_next = run_start + produced_no_run_atual`): **no restart**, just `requested_segment = target` and
-     throttle — this covers small forward seeks and the repeated demand while a new run has not produced
-     its first segment;
-  4. otherwise — far ahead (`target > run_next + HLS_RESTART_AHEAD`) or a hole behind (`target < run_start`
-     with no ready segment) — `_restart_at_locked` kills the current process via `_kill_locked` (SIGCONT
-     first when throttled), clears `throttled`, preserves every produced segment/playlist/run, advances
-     `frontier = max(frontier, target - 1, maior SN real em disco)`, spawns a new run (`run_index =
-     len(runs)`, `start_segment = target`, `complete = self._is_complete(...)`), swaps `proc`, `playlist`,
-     `run_start`, `init_name`, `started`, `started_bytes`, `next_try`, sets `requested_segment = target`,
-     records the run in `runs` and logs `hls seek restart: ... -> segment <target> (<seconds>s)`.
+     `requested_segment = target` and `_update_throttle_locked`; returns `True` when the process is alive,
+     `False` when the process is dead/`None` (zero spawn);
+  3. entry with a dead process (`proc is None` or `proc.poll() is not None`) and the target segment absent:
+     restarts ffmpeg at the target through `_restart_at_locked` (preserving runs/segments/frontier) and
+     returns `True`; an existing `ensure_hls` ENDLIST timeline covering `expected` is still reused without
+     spawn until this demand arrives;
+  4. live process, current run covers the target (`run_start <= target <= run_next + HLS_RESTART_AHEAD`,
+     with `run_next = run_start + produced_no_run_atual`): **no restart**, just `requested_segment = target`
+     and throttle — this covers small forward seeks and the repeated demand while a new run has not
+     produced its first segment;
+  5. live process, otherwise — far ahead (`target > run_next + HLS_RESTART_AHEAD`) or a hole behind
+     (`target < run_start` with no ready segment) — `_restart_at_locked` kills the current process via
+     `_kill_locked` (SIGCONT first when throttled), clears `throttled`, preserves every produced
+     segment/playlist/run, advances `frontier = max(frontier, target - 1, maior SN real em disco)`,
+     spawns a new run (`run_index = len(runs)`, `start_segment = target`, `complete =
+     self._is_complete(...)`), swaps `proc`, `playlist`, `run_start`, `init_name`, `started`,
+     `started_bytes`, `next_try`, sets `requested_segment = target`, records the run in `runs` and logs
+     `hls seek restart: ... -> segment <target> (<seconds>s)`.
+  If `_spawn_locked` raises during `_restart_at_locked`, the exception is captured, a warning is logged,
+  `entry.proc` becomes `None`, `throttled` stays `False`, the demand returns `False` and the HTTP route
+  still answers `200 {"ok": true}`; the next demand retries the spawn at the target.
   `requested_segment` is the **exact** target (not `max`: a seek back cancels early production); the HTTP
   answer stays `200 {"ok": true}` and repeating the same demand while the new run produces is idempotent
-  (step 3).
+  (step 4).
   The subtitle segmenter and `hls_path` are untouched by the demand.
 - Restart runs (spec 51): `HLS_RESTART_AHEAD = int(os.environ.get("HLS_RESTART_AHEAD", "4"))` (segments,
   ~16 s) is the forward slack a current run may cover before being restarted. `_HlsProc` carries
   `run_start` (SN where the current ffmpeg started, 0 in the initial run), `runs` (each `{start, playlist,
   init, generation}` in creation order: run 0 `index.m3u8` + `init.mp4`, run N>0 `run-<N>.m3u8` +
   `init-<N>.mp4`), `frontier` (highest SN the served playlist may reach — monotonic max across real
-  segments and `target - 1` of each restart) and `init_name`. `_spawn_locked(..., start_segment=0,
+  segments and `target - 1` of each restart; the composed-playlist update is monotonic and taken under
+  `_lock` so it cannot race `hls_seek_demand`/the reaper) and `init_name`. `_spawn_locked(..., start_segment=0,
   run_index=0)` inserts `-ss <start_segment * HLS_SEGMENT_SECONDS>` before `-i` (alongside `-re` when it is
   an incomplete transcode), passes `-start_number <start_segment>`, keeps writing `seg%05d.m4s` into the
   same `out_dir`, and uses `run-<N>.m3u8`/`init-<N>.mp4` for run N>0 while run 0 keeps
@@ -236,6 +246,10 @@ Rules:
   `seg%05d.m4s` (same URI the real will use later, so hls.js accepts gap→real on the same SN); gaps are
   never announced past `frontier`; `#EXT-X-ENDLIST` appears only when there are no gaps and the last run
   closed with ENDLIST. Multiple `#EXT-X-MAP` entries are legal and let a `copy` run use its own init.
+  In the restart path `served_playlist` waits (bounded) only for a run playlist — the current
+  `entry.playlist` when it is a `run-<N>.m3u8` or any `run-*.m3u8` on disk — never for a missing
+  `index.m3u8`, so a run 0 that died before writing its playlist cannot stall requests for the full
+  timeout; an existing run playlist is composed immediately.
 - Throttle per run: `_update_throttle_locked` counts `produced` from the current run's playlist (falling
   back to `_ready_segment_count` when the entry has no run metadata, preserving the existing single-run
   tests) and computes `ahead = (run_start + produced) - (requested_segment + 1)`. `_stuck_locked`,
