@@ -236,7 +236,13 @@ export function createChrome(ctx) {
   function paintProgress() {
     const { seconds: duration, live } = clock();
     const known = duration > 0;
-    const now = Math.max(0, Number(video.currentTime) || 0);
+    // While the pointer is down the bar follows the pointer, not the media
+    // element: a drag is visual until release (spec 53). Media events arriving
+    // mid-drag must not pull the thumb back to the old playhead.
+    const dragging = state.dragging && Number.isFinite(state.dragRatio) && state.dragRatio >= 0;
+    const now = dragging
+      ? duration * state.dragRatio
+      : Math.max(0, Number(video.currentTime) || 0);
     const pct = known ? Math.min(100, (now / duration) * 100) : 0;
 
     nodes.played.style.width = pct.toFixed(2) + '%';
@@ -705,9 +711,12 @@ export function createChrome(ctx) {
     state.dragging = true;
     state.dragMoved = false;
     nodes.seek.setPointerCapture && nodes.seek.setPointerCapture(evt.pointerId);
+    // Starting a drag drops any seek in flight: the guard must not reapply its
+    // old target while the viewer is choosing a new one.
+    ctx.eng.cancelSeek();
     const ratio = ratioFromEvent(evt);
     state.dragRatio = ratio;
-    seekToRatio(ratio);
+    paintProgress();
     showPreviewAt(ratio, true);
     activity();
   }
@@ -719,7 +728,7 @@ export function createChrome(ctx) {
     if (state.dragging) {
       state.dragMoved = true;
       state.dragRatio = ratio;
-      seekToRatio(ratio);
+      paintProgress();
       showPreviewAt(ratio, false);
       return;
     }
@@ -727,21 +736,20 @@ export function createChrome(ctx) {
     showPreviewAt(ratio, false);
   }
 
-  /* The release point is the target the viewer picked: a `pointermove` can be
-     a few pixels (seconds) behind the finger that let go, and a release
-     without any move at all never published a seek. Pointer cancel has no
-     meaningful position, so it only ends the drag. */
+  /* A drag is visual: no seek is issued until the pointer is released, and
+     the release commits exactly one seek at the point where the finger let
+     go (even a click with no movement). Pointer cancel has no meaningful
+     position, so it only ends the drag and the bar returns to currentTime. */
   function onSeekPointerUp(evt) {
     if (!state.dragging) return;
-    state.dragging = false;
     const isRelease = !evt || evt.type === undefined || evt.type === 'pointerup';
-    if (isRelease && evt && typeof evt.clientX === 'number') {
-      const ratio = ratioFromEvent(evt);
-      if (Math.abs(ratio - state.dragRatio) > 0.0005) {
-        state.dragRatio = ratio;
-        seekToRatio(ratio);
-      }
-    }
+    const ratio = isRelease
+      ? (evt && typeof evt.clientX === 'number' ? ratioFromEvent(evt) : state.dragRatio)
+      : state.dragRatio;
+    state.dragging = false;
+    state.dragRatio = -1;
+    paintProgress();
+    if (isRelease && ratio >= 0) seekToRatio(ratio);
     schedulePreviewHide();
     scheduleIdle();
   }

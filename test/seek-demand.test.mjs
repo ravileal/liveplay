@@ -493,6 +493,111 @@ test('SR5: gap retries beyond the 20 s stall clock keep the target armed', async
   }
 });
 
+/* DR1–DR3 (spec 53): the slider is visual during the drag. No seekTo, no
+   currentTime write and no demand POST per pointermove; one seek and at most
+   one demand on release; cancel ends the drag with nothing sent. */
+test('DR1: dragging past the frontier posts nothing until release, then one demand', async () => {
+  const env = setup({ frontier: 120, buffered: [[0, 120]] });
+  try {
+    await sleep(60);
+    const rect = env.bar.getBoundingClientRect();
+    const at = (ratio) => rect.width * ratio;
+    const startCt = env.video.currentTime;
+    assert.equal(env.fetch.seekPosts().length, 0, 'ANTES: zero demand');
+    assert.equal(env.sets.length, 0, 'ANTES: currentTime untouched');
+
+    env.bar.dispatchEvent({ type: 'pointerdown', target: env.bar, clientX: at(0.02), button: 0, pointerId: 1 });
+    assert.equal(env.sets.length, 0, 'pointerdown does not seek');
+    assert.equal(env.fetch.seekPosts().length, 0, 'pointerdown does not demand');
+
+    let ratio = 0.02;
+    for (let i = 0; i < 12; i++) {
+      ratio = 0.02 + (0.82 - 0.02) * ((i + 1) / 12);
+      env.bar.dispatchEvent({ type: 'pointermove', target: env.bar, clientX: at(ratio), button: 0, pointerId: 1 });
+    }
+    const during = env.fetch.seekPosts().length;
+    assert.equal(during, 0, 'DURANTE: zero POST /hls/seek during the drag, got ' + during);
+    assert.equal(env.sets.length, 0, 'DURANTE: video.currentTime was never assigned');
+    assert.equal(env.video.currentTime, startCt, 'DURANTE: playhead stays where it was');
+    assert.equal(env.wrap.querySelector('#pl-seek-thumb').style.left, '82.000%', 'DURANTE: thumb follows the pointer');
+    assert.equal(env.wrap.querySelector('#pl-seek-played').style.width, '82.00%');
+    assert.equal(env.wrap.querySelector('#pl-time-now').textContent, '8:44');
+
+    const releaseRatio = 0.82;
+    env.bar.dispatchEvent({ type: 'pointerup', target: env.bar, clientX: at(releaseRatio), button: 0, pointerId: 1 });
+    const posts = env.fetch.seekPosts();
+    assert.equal(posts.length, 1, 'DEPOIS: exactly one demand on release, got ' + posts.length);
+    assert.deepEqual(JSON.parse(posts[0].body), { seconds: 640 * releaseRatio });
+    assert.equal(posts[0].path, '/api/torrents/' + TORRENT.hash + '/0/hls/seek');
+    assert.equal(env.sets.length, 1, 'DEPOIS: exactly one currentTime assignment');
+    assert.equal(env.video.currentTime, 120, 'DEPOIS: element clamps to the frontier');
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('DR2: pointercancel ends the drag with zero seeks and zero demands', async () => {
+  const env = setup({ frontier: 120, buffered: [] });
+  try {
+    await sleep(60);
+    const rect = env.bar.getBoundingClientRect();
+    const startCt = env.video.currentTime;
+    env.bar.dispatchEvent({ type: 'pointerdown', target: env.bar, clientX: rect.width * 0.25, button: 0, pointerId: 1 });
+    for (let i = 1; i <= 10; i++) {
+      env.bar.dispatchEvent({ type: 'pointermove', target: env.bar, clientX: rect.width * (0.25 + 0.05 * i), button: 0, pointerId: 1 });
+    }
+    assert.equal(env.sets.length, 0, 'DURANTE: no currentTime assignment');
+    assert.equal(env.fetch.seekPosts().length, 0, 'DURANTE: zero demand POSTs');
+    assert.equal(env.wrap.querySelector('#pl-seek-thumb').style.left, '75.000%');
+
+    env.bar.dispatchEvent({ type: 'pointercancel', target: env.bar, pointerId: 1 });
+    assert.equal(env.sets.length, 0, 'DEPOIS: cancel does not seek');
+    assert.equal(env.fetch.seekPosts().length, 0, 'DEPOIS: cancel does not demand');
+    assert.equal(env.video.currentTime, startCt, 'DEPOIS: playhead stays where it was');
+    env.video.dispatchEvent({ type: 'timeupdate', target: env.video });
+    assert.equal(env.wrap.querySelector('#pl-seek-thumb').style.left, '0.000%',
+      'DEPOIS: thumb returns to video.currentTime');
+    await sleep(50);
+    assert.equal(env.fetch.seekPosts().length, 0, 'no delayed demand after cancel');
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('DR3: pointerdown cancels a pending seek so the guard cannot reapply it mid-drag', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1000000 });
+  const env = setup({ frontier: 120, buffered: [[0, 120]] });
+  try {
+    await flush();
+    // A seek beyond the frontier arms the guard at 300 s and posts one demand.
+    seekBar(env, 300);
+    assert.equal(env.fetch.seekPosts().length, 1, 'ANTES: the pending seek asked for demand');
+    assert.equal(env.video.currentTime, 120, 'ANTES: playhead clamped to the frontier');
+    const setsBeforeDrag = env.sets.length;
+
+    const rect = env.bar.getBoundingClientRect();
+    env.bar.dispatchEvent({ type: 'pointerdown', target: env.bar, clientX: rect.width * 0.5, button: 0, pointerId: 1 });
+    env.bar.dispatchEvent({ type: 'pointermove', target: env.bar, clientX: rect.width * 0.5, button: 0, pointerId: 1 });
+    assert.equal(env.sets.length, setsBeforeDrag, 'DURANTE: pointerdown cancels instead of seeking');
+
+    // Production catches up; the cancelled guard would land on the next tick.
+    env.frontier.end = 640;
+    env.buffered.ranges = [[0, 640]];
+    await tickFor(t, 2500);
+    assert.equal(env.sets.length, setsBeforeDrag, 'DURANTE: the cancelled guard does not reapply 300');
+    assert.equal(env.video.currentTime, 120, 'DURANTE: playhead stays on the frontier while dragging');
+    assert.equal(env.fetch.seekPosts().length, 1, 'DURANTE: no new demand during the drag');
+    assert.equal(env.wrap.querySelector('#pl-seek-thumb').style.left, '50.000%', 'DURANTE: thumb stays on the pointer');
+
+    env.bar.dispatchEvent({ type: 'pointerup', target: env.bar, clientX: rect.width * 0.5, button: 0, pointerId: 1 });
+    assert.equal(env.sets.length, setsBeforeDrag + 1, 'DEPOIS: one seek on release');
+    assert.equal(env.video.currentTime, 320, 'DEPOIS: release target 50 % = 320 s');
+    assert.equal(env.fetch.seekPosts().length, 1, 'DEPOIS: buffered target needs no new demand');
+  } finally {
+    env.player.destroy();
+  }
+});
+
 test('SR5: once the gap is filled and buffered, the guard lands and stops demanding', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1000000 });
   const env = setup({ frontier: 120, buffered: [[80, 104]] });

@@ -60,3 +60,11 @@ Causa raiz: `onSeekPointerMove` chama `seekToRatio` a cada movimento (cada chama
    - registrar números medidos no `TODO.md` (item SR7/DR) e em `spec/53-slider-drag.md`.
 5. `CONTRACT.md` atualizado com a regra do arraste (visual durante o arraste, commit único no release, cancel sem seek).
 6. `git status` limpo no branch `fix/seek-slider`, commits com paths explícitos, `TODO.md` com status e evidências.
+
+## Medição (base `1d563b0` → fix)
+
+- RED na base: `node --test test/player-chrome.test.mjs test/seek-demand.test.mjs` = 53 testes, 46 pass / 7 fail (seek no `pointerdown`, thumb puxado para `1.220%` por `timeupdate`, clique sem movimento buscando antes do release, cancel buscando, DR1 com POST no `pointerdown`, DR2 com 11 escritas de `currentTime` no arraste, DR3 sem cancelar o guard).
+- GREEN focado: 165 pass / 0 fail nos seis arquivos da spec; gate completo `GATE: PASS 613 tests (pytest 363, node 250)`.
+- Prova real em Chromium + servidor local com ffmpeg real e 40 passos de `page.mouse`:
+  - H.264 copy (420 s, arraste 2%→82% em 1,96 s): erro máximo do thumb `0.0000` da largura, `0` POST `/hls/seek` durante o arraste, `1` POST no release (`seconds=344.4189`), `0` escritas de `currentTime` durante o arraste, `0` restarts, pouso em `344.440 s` (alvo `344.419 s`, erro `0.021 s`) e avanço de `4.006 s` em 4 s.
+  - HEVC 1080p (1423 s, arraste 2%→82% em 2,38 s, alvo `1167.008 s` além do produzido): erro máximo do thumb `0.0000`, `0` POST durante o arraste, `1` POST no release (`seconds=1167.0076`) + `1` reenvio de `SEEK_DEMAND_MS` 2,7 s depois antes do pouso, `1` restart de ffmpeg, pouso em `1167.008 s` e avanço de `1.043 s` em 4 s.

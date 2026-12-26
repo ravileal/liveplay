@@ -328,38 +328,170 @@ test('a pill that leaves the screen gives the focus back', async () => {
   }
 });
 
-test('a seek-bar drag lands on the release point, not on the last move', async () => {
-  // Measured on the disposable stack: dragging and letting go 40 px past the
-  // last `pointermove` left the playhead on the move instead of on the
-  // release — the element only ever published the moves, and a release with
-  // no move at all never published anything.
+test('a seek-bar drag is visual: pointer moves do not touch the video and the release commits once', async () => {
+  // Spec 53: the measured bug was 42 seek POSTs and a thumb frozen at 0.0122
+  // during the drag. The slider is visual while the pointer is down; a single
+  // seek lands on the release point.
   const env = setup({ routes: [['/markers/', MARKERS]] });
   try {
     await settle();
     const seek = env.$('#pl-seek');       // the stub's box is 0..320, 40 high
     assert.ok(seek, 'the slider exists');
     const total = MARKERS.duration;       // the bar's total, from the probe
-    seek.dispatchEvent({ type: 'pointerdown', pointerType: 'mouse', button: 0, clientX: 32, clientY: 20, bubbles: true });
+    const start = total * 0.0122;
+    env.video.currentTime = start;
+    env.video.dispatchEvent({ type: 'timeupdate', target: env.video });
+    let current = env.video.currentTime;
+    const sets = [];
+    Object.defineProperty(env.video, 'currentTime', {
+      configurable: true,
+      get: () => current,
+      set: (value) => { current = Number(value); sets.push(current); },
+    });
+
+    // ANTES: the bar shows the playhead and nothing was written.
+    assert.equal(env.$('#pl-seek-thumb').style.left, (0.0122 * 100).toFixed(3) + '%');
+    assert.equal(env.$('#pl-time-now').textContent, '0:17');
+    assert.equal(sets.length, 0, 'ANTES: no currentTime assignment');
+
+    seek.dispatchEvent({ type: 'pointerdown', pointerType: 'mouse', button: 0, clientX: 6.4, clientY: 20, bubbles: true });
+    // DURANTE (pointerdown): visual only; no seek, no currentTime write.
+    assert.equal(sets.length, 0, 'pointerdown does not seek');
+    assert.equal(current, start, 'pointerdown leaves video.currentTime untouched');
+    assert.equal(env.$('#pl-seek-thumb').style.left, '2.000%', 'thumb jumps to the pointer');
+    assert.equal(env.$('#pl-seek-played').style.width, '2.00%');
+    assert.equal(env.$('#pl-time-now').textContent, '0:28');
+    assert.equal(env.$('#pl-seek').getAttribute('aria-valuenow'), '2');
+    assert.match(env.$('#pl-seek').getAttribute('aria-valuetext'), /^0:28 de 23:42/);
+    assert.equal(env.$('#seek-preview-time').hidden, false, 'time preview is up');
+    assert.equal(env.$('#seek-preview-time').textContent, '0:28');
+
     seek.dispatchEvent({ type: 'pointermove', pointerType: 'mouse', clientX: 160, clientY: 20, bubbles: true });
-    assert.ok(Math.abs(env.video.currentTime - total * 0.5) < 0.01, 'mid-drag it follows the pointer');
-    seek.dispatchEvent({ type: 'pointerup', pointerType: 'mouse', clientX: 320, clientY: 20, bubbles: true });
-    assert.ok(Math.abs(env.video.currentTime - total) < 0.01,
-      'the release point is the target, got ' + env.video.currentTime);
+    // DURANTE (move): follows the pointer with no timeupdate and no seek.
+    assert.equal(sets.length, 0, 'no video.currentTime assignment during the drag');
+    assert.equal(current, start, 'playhead did not move during the drag');
+    assert.equal(env.$('#pl-seek-thumb').style.left, '50.000%', 'thumb follows the pointer');
+    assert.equal(env.$('#pl-seek-played').style.width, '50.00%');
+    assert.equal(env.$('#pl-time-now').textContent, '11:51');
+    assert.equal(env.$('#pl-seek').getAttribute('aria-valuenow'), '50');
+    assert.match(env.$('#pl-seek').getAttribute('aria-valuetext'), /^11:51 de 23:42/);
+    await sleep(180);
+    assert.equal(env.$('#seek-preview-time').textContent, '11:51', 'time preview follows the pointer');
+
+    seek.dispatchEvent({ type: 'pointerup', pointerType: 'mouse', clientX: 262.4, clientY: 20, bubbles: true });
+    // DEPOIS: exactly one seek, at the release point (82 %).
+    assert.equal(sets.length, 1, 'exactly one seek on release');
+    assert.ok(Math.abs(current - total * 0.82) < 0.01,
+      'the release point is the target, got ' + current);
+    assert.equal(env.video.currentTime, current);
+    env.video.dispatchEvent({ type: 'timeupdate', target: env.video });
+    assert.equal(env.$('#pl-seek-thumb').style.left, '82.000%', 'after release the bar follows currentTime');
+    assert.equal(env.$('#pl-time-now').textContent, '19:26');
   } finally {
     env.player.destroy();
   }
 });
 
-test('pointer cancel ends the drag without seeking to a bogus position', async () => {
+test('media events during a drag do not pull the thumb back to video.currentTime', async () => {
   const env = setup({ routes: [['/markers/', MARKERS]] });
   try {
     await settle();
     const seek = env.$('#pl-seek');
+    const total = MARKERS.duration;
+    const start = total * 0.0122;
+    env.video.currentTime = start;
+    let current = start;
+    let record = true;
+    const sets = [];
+    Object.defineProperty(env.video, 'currentTime', {
+      configurable: true,
+      get: () => current,
+      set: (value) => { current = Number(value); if (record) sets.push(current); },
+    });
+
+    seek.dispatchEvent({ type: 'pointerdown', pointerType: 'mouse', button: 0, clientX: 6.4, clientY: 20, bubbles: true });
+    seek.dispatchEvent({ type: 'pointermove', pointerType: 'mouse', clientX: 160, clientY: 20, bubbles: true });
+    // The element still reports the old playhead (the real browser keeps
+    // currentTime at the start while the server has not produced the target).
+    record = false;
+    env.video.currentTime = start;
+    record = true;
+
+    for (const type of ['timeupdate', 'progress', 'seeking', 'seeked', 'durationchange']) {
+      env.video.dispatchEvent({ type, target: env.video });
+      assert.equal(env.$('#pl-seek-thumb').style.left, '50.000%', type + ' cannot pull the thumb back');
+      assert.equal(env.$('#pl-seek-played').style.width, '50.00%', type + ' cannot rewind played');
+      assert.equal(env.$('#pl-time-now').textContent, '11:51', type + ' cannot rewind timeNow');
+      assert.equal(env.$('#pl-seek').getAttribute('aria-valuenow'), '50', type + ' cannot rewind aria-valuenow');
+      assert.match(env.$('#pl-seek').getAttribute('aria-valuetext'), /^11:51 de 23:42/, type + ' cannot rewind aria-valuetext');
+    }
+    assert.equal(sets.length, 0, 'no seek happened during the drag');
+
+    seek.dispatchEvent({ type: 'pointerup', pointerType: 'mouse', clientX: 160, clientY: 20, bubbles: true });
+    assert.equal(sets.length, 1, 'one seek on release');
+    assert.ok(Math.abs(current - total * 0.5) < 0.01, 'release lands on the pointer point');
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('a click on the seek bar without movement seeks exactly once on release', async () => {
+  const env = setup({ routes: [['/markers/', MARKERS]] });
+  try {
+    await settle();
+    const seek = env.$('#pl-seek');
+    const total = MARKERS.duration;
+    let current = env.video.currentTime;
+    const sets = [];
+    Object.defineProperty(env.video, 'currentTime', {
+      configurable: true,
+      get: () => current,
+      set: (value) => { current = Number(value); sets.push(current); },
+    });
+
+    seek.dispatchEvent({ type: 'pointerdown', pointerType: 'mouse', button: 0, clientX: 80, clientY: 20, bubbles: true });
+    assert.equal(sets.length, 0, 'pointerdown alone does not seek');
+    assert.equal(current, 0, 'playhead untouched before release');
+    assert.equal(env.$('#pl-seek-thumb').style.left, '25.000%', 'thumb follows the pointer down');
+
+    seek.dispatchEvent({ type: 'pointerup', pointerType: 'mouse', clientX: 80, clientY: 20, bubbles: true });
+    assert.equal(sets.length, 1, 'the click commits exactly one seek on release');
+    assert.ok(Math.abs(current - total * 0.25) < 0.01,
+      'the click point is the target, got ' + current);
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('pointer cancel drops the drag without seeking and restores the thumb to currentTime', async () => {
+  const env = setup({ routes: [['/markers/', MARKERS]] });
+  try {
+    await settle();
+    const seek = env.$('#pl-seek');
+    const total = MARKERS.duration;
+    const start = total * 0.0122;
+    env.video.currentTime = start;
+    env.video.dispatchEvent({ type: 'timeupdate', target: env.video });
+    let current = start;
+    const sets = [];
+    Object.defineProperty(env.video, 'currentTime', {
+      configurable: true,
+      get: () => current,
+      set: (value) => { current = Number(value); sets.push(current); },
+    });
+
     seek.dispatchEvent({ type: 'pointerdown', pointerType: 'touch', button: 0, clientX: 160, clientY: 20, bubbles: true });
-    const at = env.video.currentTime;
+    seek.dispatchEvent({ type: 'pointermove', pointerType: 'touch', clientX: 240, clientY: 20, bubbles: true });
+    assert.equal(sets.length, 0, 'no seek during the touch drag');
+    assert.equal(env.$('#pl-seek-thumb').style.left, '75.000%', 'thumb followed the touch');
+
     // A cancel carries no meaningful coordinate: it must not move the playhead.
     seek.dispatchEvent({ type: 'pointercancel', pointerType: 'touch', bubbles: true });
-    assert.equal(env.video.currentTime, at, 'the playhead stays where the drag left it');
+    assert.equal(sets.length, 0, 'cancel does not seek');
+    assert.equal(current, start, 'the playhead stays where it was');
+    env.video.dispatchEvent({ type: 'timeupdate', target: env.video });
+    assert.equal(env.$('#pl-seek-thumb').style.left, (0.0122 * 100).toFixed(3) + '%',
+      'the thumb goes back to video.currentTime');
   } finally {
     env.player.destroy();
   }
