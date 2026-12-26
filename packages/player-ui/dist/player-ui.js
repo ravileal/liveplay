@@ -15386,7 +15386,8 @@ function createChrome(ctx) {
   function paintProgress() {
     const { seconds: duration, live } = clock();
     const known = duration > 0;
-    const now = Math.max(0, Number(video.currentTime) || 0);
+    const dragging = state.dragging && Number.isFinite(state.dragRatio) && state.dragRatio >= 0;
+    const now = dragging ? duration * state.dragRatio : Math.max(0, Number(video.currentTime) || 0);
     const pct2 = known ? Math.min(100, now / duration * 100) : 0;
     nodes.played.style.width = pct2.toFixed(2) + "%";
     const shownNow = fmtTime(now);
@@ -15790,9 +15791,10 @@ function createChrome(ctx) {
     state.dragging = true;
     state.dragMoved = false;
     nodes.seek.setPointerCapture && nodes.seek.setPointerCapture(evt.pointerId);
+    ctx.eng.cancelSeek();
     const ratio = ratioFromEvent(evt);
     state.dragRatio = ratio;
-    seekToRatio(ratio);
+    paintProgress();
     showPreviewAt(ratio, true);
     activity();
   }
@@ -15802,7 +15804,7 @@ function createChrome(ctx) {
     if (state.dragging) {
       state.dragMoved = true;
       state.dragRatio = ratio;
-      seekToRatio(ratio);
+      paintProgress();
       showPreviewAt(ratio, false);
       return;
     }
@@ -15811,15 +15813,12 @@ function createChrome(ctx) {
   }
   function onSeekPointerUp(evt) {
     if (!state.dragging) return;
-    state.dragging = false;
     const isRelease = !evt || evt.type === void 0 || evt.type === "pointerup";
-    if (isRelease && evt && typeof evt.clientX === "number") {
-      const ratio = ratioFromEvent(evt);
-      if (Math.abs(ratio - state.dragRatio) > 5e-4) {
-        state.dragRatio = ratio;
-        seekToRatio(ratio);
-      }
-    }
+    const ratio = isRelease ? evt && typeof evt.clientX === "number" ? ratioFromEvent(evt) : state.dragRatio : state.dragRatio;
+    state.dragging = false;
+    state.dragRatio = -1;
+    paintProgress();
+    if (isRelease && ratio >= 0) seekToRatio(ratio);
     schedulePreviewHide();
     scheduleIdle();
   }

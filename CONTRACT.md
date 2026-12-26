@@ -439,10 +439,12 @@ origens, nesta ordem (`packages/player-ui/src/clock.js`):
 
 Regras que os testes de `test/player-chrome.test.mjs` pinam:
 
-- **A posição é lida de `video.currentTime` em cada pintura**, nunca de uma fração guardada: um
-  `durationchange` (novos segmentos, ou o probe chegando) recalcula a porcentagem sem mexer nem zerar
-  o playhead. `seeking`/`seeked`/`loadeddata` também repintam, porque um seek muda o tempo antes do
-  primeiro `timeupdate` e uma playlist que cresce sob o vídeo pausado não emite `timeupdate` nenhum;
+- **A posição é lida de `video.currentTime` em cada pintura**, nunca de uma fração guardada — a única
+  exceção é o arraste em andamento (`state.dragging` com `state.dragRatio` finito), que pinta a barra no
+  ponto do ponteiro até o release (ver "Arraste do slider de seek"): um `durationchange` (novos
+  segmentos, ou o probe chegando) recalcula a porcentagem sem mexer nem zerar o playhead.
+  `seeking`/`seeked`/`loadeddata` também repintam, porque um seek muda o tempo antes do primeiro
+  `timeupdate` e uma playlist que cresce sob o vídeo pausado não emite `timeupdate` nenhum;
 - **o total nunca anda para trás**: cada pintura levanta um piso (`chrome.js state.floor`), então um
   reload do playlist que devolva menos não encolhe a barra embaixo do playhead;
 - **o probe manda** quando chega: `setDuration()` é monotônico e derruba a marca de "crescendo";
@@ -498,6 +500,30 @@ hls.js não pede segmento novo; o player então avisa o servidor qual produção
   ignorada), sem caminho de erro fatal.
 - `seekBy`, clique/arraste na barra, capítulos e pill de abertura passam todos por `seekTo` e ganham a
   demanda sem caminho paralelo; `cancelSeek()` e `destroy()` param o reenvio (zera `seekDemandAt`).
+
+### Arraste do slider de seek (`chrome.js`, spec 53)
+
+O slider é visual enquanto o ponteiro está pressionado; o seek acontece uma única vez no release.
+
+- Durante o arraste (`state.dragging === true` com `state.dragRatio` finito):
+  - `paintProgress` usa `duration * state.dragRatio` para `played`, `thumb`, `timeNow`, `aria-valuenow`
+    e `aria-valuetext`; eventos `timeupdate`/`progress`/`seeking`/`seeked`/`durationchange` no meio do
+    arraste não puxam o thumb de volta para `video.currentTime`;
+  - cada `pointermove` atualiza `dragRatio`, o preview de tempo, `extras.peekAtRatio` e repinta a barra
+    na hora, sem esperar `timeupdate`;
+  - nenhum `seekTo`, nenhuma escrita em `video.currentTime` e nenhum POST `/hls/seek` acontecem por
+    `pointerdown`/`pointermove`;
+  - `pointerdown` chama `ctx.eng.cancelSeek()` antes de armar o arraste, para o guard anterior não
+    reaplicar o alvo antigo no meio do gesto.
+- No release (`pointerup`): limpa `state.dragging`, repinta a partir do `video.currentTime` e chama
+  exatamente UM `ctx.eng.seekTo(duration * ratio)` com o ponto do release (inclusive clique sem
+  movimento). Se o alvo exigir produção, sai um POST `/hls/seek` com o `seconds` do release; o guard,
+  `seekNeedsDemand`, o reenvio de `SEEK_DEMAND_MS`, o reload de `staleGapAt` e o landing continuam os
+  mesmos.
+- Em `pointercancel`: limpa o arraste, NÃO faz seek e NÃO envia demanda; o playhead fica onde estava e o
+  thumb volta ao `video.currentTime` na próxima pintura.
+- Teclado (`ArrowLeft`/`ArrowRight`), pills, capítulos e clique em capítulo continuam usando `seekTo`
+  como antes.
 
 ### Anel de carregamento e `seekguard` com o vídeo tocando (`engine.js`)
 
