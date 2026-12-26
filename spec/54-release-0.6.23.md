@@ -23,3 +23,9 @@ Leia `/home/ravi/AGENTS-DEVELOPMENT.md` inteiro antes de começar.
 - `VERSION` e `packages/player-ui/package.json` dizem `0.6.23`; `CONTRACT` permanece `1`.
 - Gate local registra `GATE: PASS`.
 - Pipeline `liveplay-release` (channel `stable`, version `0.6.23`) verde; `anime2-player` healthy e `/api/health` na versão nova.
+
+## Resultado (medido)
+
+- Commit de release `00a6a49d193d581d441b29eb5c44a3e642149505`; gate local `GATE: PASS 613 tests (pytest 363, node 250)`.
+- Pipeline `liveplay-release`, run `1210` `succeeded`, inputs `PIPELINE_RELEASE_CHANNEL=stable`, `PIPELINE_RELEASE_VERSION=0.6.23`, `PIPELINE_RELEASE_COMMIT=00a6a49d193d581d441b29eb5c44a3e642149505`, `PIPELINE_RELEASE_REF=main`; digest `ghcr.io/ravileal/liveplay@sha256:d753b35e420875b5dd56baa0cb4333b55f84c5898ecc534ccd498e97117ba008` em `v0.6.23` e `latest`.
+- Host: `anime2-player` `running`/`healthy` em `ghcr.io/ravileal/liveplay:v0.6.23`; `/api/health` = 200 `{"ok": true, "version": "v0.6.23", "contract": 1}`; `git ls-remote origin` com `main`, `v0.6.23` e `latest` em `00a6a49`.
