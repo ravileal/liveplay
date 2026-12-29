@@ -654,10 +654,10 @@ export function createEngine(ctx) {
       ? (state.duration > 0 ? state.duration : Number.MAX_SAFE_INTEGER)
       : (producedIsALimit ? total.seconds : Number.MAX_SAFE_INTEGER);
     const next = Math.min(limit, Math.max(0, Number(seconds) || 0));
-    // A manual seek into a not-yet-produced HLS range must behave like a committed
-    // jump: arm the guard and demand the target so the playhead is not trapped at
-    // the produced frontier.
-    const hold = requestedHold || (!isLocal && next > producedFrontier() + 0.5);
+    // A manual seek into a not-yet-produced or unbuffered HLS range must behave
+    // like a committed jump: arm the guard and demand the target so the playhead
+    // is not trapped at the frontier or in a gap.
+    const hold = requestedHold || (!isLocal && seekNeedsDemand(next));
     // The playlist may still be growing: remember where the user wants to be,
     // so the periodic tick can insist on it while hls.js clamps to the
     // frontier of what has already been produced. `now` and the position we

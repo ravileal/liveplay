@@ -16712,7 +16712,7 @@ function createEngine(ctx) {
     const producedIsALimit = !requestedHold && total.seconds > 0 && !total.live;
     const limit = requestedHold ? state.duration > 0 ? state.duration : Number.MAX_SAFE_INTEGER : producedIsALimit ? total.seconds : Number.MAX_SAFE_INTEGER;
     const next = Math.min(limit, Math.max(0, Number(seconds) || 0));
-    const hold = requestedHold || !isLocal && next > producedFrontier() + 0.5;
+    const hold = requestedHold || !isLocal && seekNeedsDemand(next);
     guard.arm(next, Date.now(), Number(video.currentTime) || 0, { hold });
     state.seekHold = hold;
     state.seekReloadAt = 0;
