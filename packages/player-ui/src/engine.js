@@ -451,10 +451,6 @@ export function createEngine(ctx) {
     if (verdict === 'retry') {
       state.seekPending = true;
       const target = guard.target();
-      const posNow = Number(video.currentTime) || 0;
-      if (target !== null && posNow > target + 10) {
-        maybeReloadStaleGap(target, false, now);
-      }
       try { video.currentTime = target; } catch (e) { /* seek before metadata */ }
       maybeSeekDemand(target, now);
       refreshLoading();
