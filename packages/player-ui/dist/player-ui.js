@@ -16569,6 +16569,10 @@ function createEngine(ctx) {
     if (verdict === "retry") {
       state.seekPending = true;
       const target2 = guard.target();
+      const posNow = Number(video.currentTime) || 0;
+      if (target2 !== null && posNow > target2 + 10) {
+        maybeReloadStaleGap(target2, false, now);
+      }
       try {
         video.currentTime = target2;
       } catch (e) {
