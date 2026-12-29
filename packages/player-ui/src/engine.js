@@ -647,13 +647,17 @@ export function createEngine(ctx) {
      would make the seek land exactly on the frontier and look successful —
      the silent half of the "it only jumps as far as the download got" report. */
   function seekTo(seconds, seekOpts) {
-    const hold = !!(seekOpts && seekOpts.hold);
+    const requestedHold = !!(seekOpts && seekOpts.hold);
     const total = clockTotal();
-    const producedIsALimit = !hold && total.seconds > 0 && !total.live;
-    const limit = hold
+    const producedIsALimit = !requestedHold && total.seconds > 0 && !total.live;
+    const limit = requestedHold
       ? (state.duration > 0 ? state.duration : Number.MAX_SAFE_INTEGER)
       : (producedIsALimit ? total.seconds : Number.MAX_SAFE_INTEGER);
     const next = Math.min(limit, Math.max(0, Number(seconds) || 0));
+    // A manual seek into a not-yet-produced HLS range must behave like a committed
+    // jump: arm the guard and demand the target so the playhead is not trapped at
+    // the produced frontier.
+    const hold = requestedHold || (!isLocal && next > producedFrontier() + 0.5);
     // The playlist may still be growing: remember where the user wants to be,
     // so the periodic tick can insist on it while hls.js clamps to the
     // frontier of what has already been produced. `now` and the position we
