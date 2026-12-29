@@ -89,7 +89,8 @@ export function createSeekGuard({ tolerance = TOLERANCE_S, retryMs = RETRY_MS, s
     if (!retried) return false;
     if (pos < goal - near) return false;
     const elapsed = Math.max(0, at - retryAt) / 1000;
-    return pos <= goal + near + elapsed * 1.5;
+    const drift = Math.min(3, elapsed * 1.5);
+    return pos <= goal + near + drift;
   }
 
   return {
