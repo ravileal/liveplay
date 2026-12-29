@@ -428,11 +428,13 @@ export function createEngine(ctx) {
   function maybeReloadStaleGap(goal, buffered, now) {
     if (goal === null || buffered !== false) return;
     if (state.seekReloadAt && now - state.seekReloadAt < SEEK_RELOAD_MS) return;
+    if (state.seekReloadGoal === goal) return;
     const details = hlsDetails();
     if (!details || !staleGapAt(details, goal)) return;
     const hls = state.hls;
     if (!hls || typeof hls.loadSource !== 'function') return;
     state.seekReloadAt = now;
+    state.seekReloadGoal = goal;
     try {
       hls.loadSource(api.url(streamPath()));
     } catch (e) {
@@ -665,6 +667,8 @@ export function createEngine(ctx) {
     guard.arm(next, Date.now(), Number(video.currentTime) || 0, { hold });
     state.seekHold = hold;
     state.seekReloadAt = 0;
+    state.seekReloadGoal = null;
+    state.seekReloadGoal = null;
     try { video.currentTime = next; } catch (e) { /* seek before metadata */ }
     if (seekNeedsDemand(next)) sendSeekDemand(next);
     resetWaitingClock();
