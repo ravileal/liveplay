@@ -666,7 +666,13 @@ export function createEngine(ctx) {
     state.seekReloadGoal = null;
     state.seekReloadGoal = null;
     try { video.currentTime = next; } catch (e) { /* seek before metadata */ }
-    if (seekNeedsDemand(next)) sendSeekDemand(next);
+    if (seekNeedsDemand(next)) {
+      sendSeekDemand(next);
+      const hls = state.hls;
+      if (hls && typeof hls.startLoad === 'function') {
+        try { hls.startLoad(next); } catch (e) { /* keep seeking */ }
+      }
+    }
     resetWaitingClock();
     /* A seek the user asked for re-evaluates the ring on the spot: if the
        element is already starved, the wait starts here and not on the next

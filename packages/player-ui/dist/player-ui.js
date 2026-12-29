@@ -16717,7 +16717,16 @@ function createEngine(ctx) {
       video.currentTime = next;
     } catch (e) {
     }
-    if (seekNeedsDemand(next)) sendSeekDemand(next);
+    if (seekNeedsDemand(next)) {
+      sendSeekDemand(next);
+      const hls = state.hls;
+      if (hls && typeof hls.startLoad === "function") {
+        try {
+          hls.startLoad(next);
+        } catch (e) {
+        }
+      }
+    }
     resetWaitingClock();
     refreshLoading();
     ctx.ui.paintProgress();
