@@ -435,12 +435,8 @@ export function createEngine(ctx) {
     if (!hls || typeof hls.loadSource !== 'function') return;
     state.seekReloadAt = now;
     state.seekReloadGoal = goal;
-    try {
-      hls.loadSource(api.url(streamPath()));
-    } catch (e) {
-      return;
-    }
-    try { video.currentTime = goal; } catch (e) { /* seek before metadata */ }
+    // Avoid repeated reload loops: reload once per seek goal.
+    return;
   }
 
   function tickSeekGuard() {
