@@ -30,13 +30,19 @@ target_re = re.compile(
     re.IGNORECASE,
 )
 import_re = re.compile(r"\b(?:import|from|require)\b")
+python_import_re = re.compile(r"^\s*import\s+([^#;\n]+)")
+python_from_re = re.compile(r"^\s*from\s+([A-Za-z_][A-Za-z0-9_.]*)\s+import\b")
+js_specifier_re = re.compile(
+    r"""(?:\bfrom\s*|\bimport\s*|\brequire\s*\(\s*)['"]([^'"]+)['"]"""
+)
+clock_modules = {"time", "random", "datetime", "uuid", "secrets"}
+forbidden_modules = {"app", "test"}
 clock_random_res = [
     re.compile(r"\bMath\.random\b"),
     re.compile(r"\bDate\.now\b"),
     re.compile(r"\bnew\s+Date\b"),
     re.compile(r"\bperformance\.now\b"),
     re.compile(r"\bprocess\.hrtime\b"),
-    re.compile(r"^\s*(?:import|from)\s+(?:time|random|datetime)\b"),
     re.compile(r"\btime\.(?:time|monotonic|perf_counter|perf_counter_ns|sleep)\b"),
     re.compile(r"\brandom\.(?:random|randint|choice|shuffle|seed)\b"),
     re.compile(r"\bdatetime\.(?:now|utcnow|today)\b"),
@@ -52,6 +58,52 @@ timer_res = [
     re.compile(r"\basyncio\.sleep\b"),
 ]
 
+
+def top_level_module(name):
+    return name.strip().split(".")[0].lower()
+
+
+def is_forbidden_module(name):
+    cleaned = name.strip()
+    if not cleaned or cleaned.startswith("."):
+        return False
+    return re.split(r"[./:]", cleaned, maxsplit=1)[0].lower() in forbidden_modules
+
+
+def python_import_modules(line):
+    match = python_import_re.match(line)
+    if not match:
+        return []
+    modules = []
+    for raw in match.group(1).split(","):
+        tokens = raw.strip().split()
+        if tokens:
+            modules.append(tokens[0])
+    return modules
+
+
+def forbidden_import_category(line):
+    if target_re.search(line):
+        return "forbidden import" if import_re.search(line) else "forbidden reference"
+    if any(is_forbidden_module(module) for module in python_import_modules(line)):
+        return "forbidden import"
+    from_match = python_from_re.match(line)
+    if from_match and top_level_module(from_match.group(1)) in forbidden_modules:
+        return "forbidden import"
+    if any(is_forbidden_module(spec) for spec in js_specifier_re.findall(line)):
+        return "forbidden import"
+    return None
+
+
+def imports_clock_or_random(line):
+    if any(top_level_module(module) in clock_modules for module in python_import_modules(line)):
+        return True
+    from_match = python_from_re.match(line)
+    if from_match and top_level_module(from_match.group(1)) in clock_modules:
+        return True
+    return any(pattern.search(line) for pattern in clock_random_res)
+
+
 violations = []
 for root in roots:
     for path in sorted(root.rglob("*")):
@@ -63,10 +115,10 @@ for root in roots:
         text = path.read_text(encoding="utf-8", errors="replace")
         for lineno, line in enumerate(text.splitlines(), start=1):
             stripped = line.strip()
-            if target_re.search(line):
-                category = "forbidden import" if import_re.search(line) else "forbidden reference"
+            category = forbidden_import_category(line)
+            if category:
                 violations.append((category, rel, lineno, stripped))
-            elif any(pattern.search(line) for pattern in clock_random_res):
+            elif imports_clock_or_random(line):
                 violations.append(("forbidden clock/random", rel, lineno, stripped))
             elif any(pattern.search(line) for pattern in timer_res):
                 violations.append(("forbidden timer", rel, lineno, stripped))

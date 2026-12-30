@@ -143,27 +143,38 @@ test("state-engine package entry exports a module namespace", () => {
   assert.notEqual(stateEngine, null);
 });
 
-test("verify-isolation rejects a temporary fixture importing app.stream", () => {
-  const tempRoot = mkdtempSync(path.join(os.tmpdir(), "state-engine-isolation-"));
-  try {
-    const copyDir = path.join(tempRoot, "state-engine");
-    cpSync(MODULE_ROOT, copyDir, {
-      recursive: true,
-      filter: (source) => !source.includes("__pycache__"),
-    });
-    writeFileSync(
-      path.join(copyDir, "python", "state_engine", "_forbidden_fixture.py"),
-      "import app.stream\n",
-      "utf8",
-    );
-    const result = spawnSync("bash", [path.join(copyDir, "scripts", "verify-isolation.sh")], {
-      cwd: tempRoot,
-      encoding: "utf8",
-    });
-    const output = `${result.stdout ?? ""}${result.stderr ?? ""}`;
-    assert.notEqual(result.status, 0, `expected failure, got status ${result.status}: ${output}`);
-    assert.match(output, /forbidden import/);
-  } finally {
-    rmSync(tempRoot, { recursive: true, force: true });
-  }
-});
+const ISOLATION_FIXTURES = [
+  { name: "dotted app module", source: "import app.stream\n", expected: /forbidden import/ },
+  { name: "from app import", source: "from app import stream\n", expected: /forbidden import/ },
+  { name: "bare import app", source: "import app\n", expected: /forbidden import/ },
+  { name: "from test import", source: "from test import helper\n", expected: /forbidden import/ },
+  { name: "comma import with time", source: "import os, time\n", expected: /forbidden clock\/random/ },
+  { name: "comma import with random", source: "import json, random\n", expected: /forbidden clock\/random/ },
+];
+
+for (const fixture of ISOLATION_FIXTURES) {
+  test(`verify-isolation rejects temporary fixture (${fixture.name})`, () => {
+    const tempRoot = mkdtempSync(path.join(os.tmpdir(), "state-engine-isolation-"));
+    try {
+      const copyDir = path.join(tempRoot, "state-engine");
+      cpSync(MODULE_ROOT, copyDir, {
+        recursive: true,
+        filter: (source) => !source.includes("__pycache__"),
+      });
+      writeFileSync(
+        path.join(copyDir, "python", "state_engine", "_forbidden_fixture.py"),
+        fixture.source,
+        "utf8",
+      );
+      const result = spawnSync("bash", [path.join(copyDir, "scripts", "verify-isolation.sh")], {
+        cwd: tempRoot,
+        encoding: "utf8",
+      });
+      const output = `${result.stdout ?? ""}${result.stderr ?? ""}`;
+      assert.notEqual(result.status, 0, `expected failure, got status ${result.status}: ${output}`);
+      assert.match(output, fixture.expected);
+    } finally {
+      rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+}
