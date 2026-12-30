@@ -1,5 +1,38 @@
 # TODO — ffmpeg externo (player)
 
+## SE — motor de estados client-server (pendente)
+
+Spec: `spec/56-state-engine.md`. Plano: `docs/plans/2026-12-30-state-engine.md`. Implementação em worktree/branch própria; sem integração no runtime antes da Onda 4 verde; release/deploy só com ok explícito via pipeline do hub.
+
+- [pending] SE0.1 (Onda 0, fase 0.1): esqueleto extraível `packages/state-engine/`, runners `test-all.sh`/`verify-isolation.sh`, harness determinístico mínimo. Prova: `test-all.sh` e `verify-isolation.sh` verdes no módulo limpo; `verify-isolation` falha em fixture que importa `app.stream`.
+- [pending] SE0.2 (fase 0.2): contrato v1 (schemas, charts `clientPlayer`/`serverDelivery`, vetores) e lint de contrato. Prova: charts válidos carregam; fixtures inválidos rejeitam com códigos estáveis nos dois lados (`UNKNOWN_TARGET` etc.).
+- [pending] SE0.3 (fase 0.3): docs base `docs/state-engine/{architecture,protocol,testing}.md`, bloco TODO e `AGENTS.md` com referência. Prova: docs sem contradição com schemas; revisão read-only PASS.
+- [pending] SE1.1: loader/validador de definição JS+Python. Prova: unit-definition verde dos dois lados com mesmos `code/path`.
+- [pending] SE1.2: reducer puro + epoch + rejeições explícitas. Prova: matriz estado × evento 100% executada; `STALE_EPOCH`/`INVALID_TRANSITION` sem mudar estado/efeitos; pureza comprovada.
+- [pending] SE1.3: conformidade cruzada JS↔Python e coverage. Prova: `coverage: missing=0`; vetores canônicos idênticos nos dois lados.
+- [pending] SE2.1: runtime cliente (cancellation/observer/fila). Prova: integração com fake transport/clock verde; 1 token ativo por canal; dispose zera tokens/timers/assinaturas.
+- [pending] SE2.2: server bridge + single-flight + cancelamento. Prova: 5 waiters mesma key = 1 worker; cancelar 1 mantém; cancelar último sinaliza worker e não emite resultado tardio; stats zera.
+- [pending] SE2.3: strategies JS/Python. Prova: 100% dos estados com strategy direta/herdada; estado desconhecido falha; strategy não altera estado nem chama reducer.
+- [pending] SE2.4: protocolo/serialização + integração cliente↔servidor fake. Prova: vetores de protocolo idênticos; jornada mínima com lag/out-of-order verde; `runtime-and-bridge.md` atualizado.
+- [pending] SE3.1: harness de jornadas determinístico e catálogo. Prova: cenário repetido N vezes com snapshots idênticos; sem sleep real.
+- [pending] SE3.2: jornadas cliente J1–J11 (inclui seek para trás em gap, rajada, stale, dispose). Prova: todas verdes com antes/durante/depois e negativo; zero vazamento.
+- [pending] SE3.3: jornadas servidor (single-flight/cancelamento/throttle/gap/prefetch). Prova: todas verdes; pedido cancelado não emite; workers/stats zerados ao final.
+- [pending] SE3.4: loopback cruzado JS↔Python via stdio determinístico (J1/J4/J5/J6/J10). Prova: snapshots coerentes dos dois lados; processo filho encerrado.
+- [pending] SE3.5: cobertura jornadas × transições e `journeys.md`. Prova: `missing=0` para transições e jornadas; docs completos.
+- [pending] SE4.1: API congelada + packaging extraível (`api.md`, `decisions.md`, `README.md`). Prova: teste de exports públicos verde; import limpo fora do repo.
+- [pending] SE4.2: prova de isolamento/extração. Prova: `verify-isolation.sh`/cópia temporária roda `test-all.sh` sem tocar liveplay e reprova imports proibidos; `extraction.md` escrito.
+- [pending] SE4.3: stress/leak/determinismo. Prova: rajadas 500–1000 sem tokens/observers/workers/timers residuais; snapshots J4/J5 repetidos 20× idênticos.
+- [pending] SE4.4: gate do liveplay inclui módulo + review Onda 4. Prova: `GATE: PASS` com contagens antigas+módulo; reviewer read-only PASS; worktree limpa.
+- [pending] SE5.1: adapter servidor atrás de `LIVEPLAY_STATE_ENGINE` (default off) + Dockerfile copia módulo/contrato. Prova: `test_state_engine_adapter.py` verde; flag 0 preserva caminho atual.
+- [pending] SE5.2: paridade servidor caminho antigo × engine. Prova: `test_state_engine_server_parity.py` verde em seek/gap/throttle/wait/stop/restart/erro; suíte Python flag 0 sem regressão.
+- [pending] SE5.3: E2E servidor real com ffmpeg/arquivo real. Prova: HTTP/segmentos medidos em play/seek frente/fronteira/gap/throttle/cancelamento; workers zerados.
+- [pending] SE5.4: docs/contrato servidor + review. Prova: `CONTRACT.md`/README/docs integração atualizados; `GATE: PASS`; reviewer PASS.
+- [pending] SE6.1: adapter cliente atrás de `stateEngine` (default off) + tests unit/integração/jornada. Prova: suíte dedicada verde; `stateEngine=false` inalterado; `dist/` rebuild determinístico.
+- [pending] SE6.2: paridade/regressão player flag off × on. Prova: cenários seekguard/seek-demand/spinner/chrome/skip/player-ui equivalentes; suíte node completa verde flag off; cenários-chave verdes flag on.
+- [pending] SE6.3: E2E real Chromium+servidor+ffmpeg (gap para trás, fronteira, drag, throttle, storm, destroy). Prova: números medidos antes/durante/depois, requests de segmento e posição final; prints se UI mudar.
+- [pending] SE6.4: docs/contrato player + gate + reviewer. Prova: `GATE: PASS`, cobertura/isolamento verdes, reviewer PASS, flag default off.
+- [pending] SE6.5: rollout (somente com ok explícito). Prova: release pela pipeline `liveplay-release` com todos os estágios verdes; host `/api/health` e repro real; rollback documentado.
+
 | # | Item | Status | Prova |
 |---|---|---|---|
 | 1 | Env override nos 7 sites + remover binários da imagem | done | b34c07e, 7/7 testes, imagem 173 MB, smoke HLS 200 |
