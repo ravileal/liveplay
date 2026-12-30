@@ -4,7 +4,7 @@
 
 Spec: `spec/56-state-engine.md`. Plano: `docs/plans/2026-12-30-state-engine.md`. Implementação em worktree/branch própria; sem integração no runtime antes da Onda 4 verde; release/deploy só com ok explícito via pipeline do hub.
 
-- [pending] SE0.1 (Onda 0, fase 0.1): esqueleto extraível `packages/state-engine/`, runners `test-all.sh`/`verify-isolation.sh`, harness determinístico mínimo. Prova: `test-all.sh` e `verify-isolation.sh` verdes no módulo limpo; `verify-isolation` falha em fixture que importa `app.stream`.
+- [done] SE0.1 (Onda 0, fase 0.1): esqueleto extraível `packages/state-engine/`, runners `test-all.sh`/`verify-isolation.sh`, harness determinístico mínimo. Prova: `test-all.sh` = `STATE-ENGINE: PASS 24 tests (pytest 11, node 13)`; `verify-isolation.sh` = `PASS extracted test-all` + 6 fixtures negativas (`forbidden import`/`forbidden clock/random`); reviewer read-only PASS após fix round 1 (`9f55d98`, `9d7af5a`).
 - [pending] SE0.2 (fase 0.2): contrato v1 (schemas, charts `clientPlayer`/`serverDelivery`, vetores) e lint de contrato. Prova: charts válidos carregam; fixtures inválidos rejeitam com códigos estáveis nos dois lados (`UNKNOWN_TARGET` etc.).
 - [pending] SE0.3 (fase 0.3): docs base `docs/state-engine/{architecture,protocol,testing}.md`, bloco TODO e `AGENTS.md` com referência. Prova: docs sem contradição com schemas; revisão read-only PASS.
 - [pending] SE1.1: loader/validador de definição JS+Python. Prova: unit-definition verde dos dois lados com mesmos `code/path`.
