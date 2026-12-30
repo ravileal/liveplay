@@ -1,0 +1,303 @@
+{
+  "id": "serverDelivery",
+  "version": 1,
+  "initial": "idle",
+  "events": [
+    "REQUEST",
+    "CHECK_READY",
+    "CHECK_MISSING",
+    "THROTTLE_PAUSE",
+    "THROTTLE_RESUME",
+    "SEGMENT_READY",
+    "CANCEL",
+    "FAIL",
+    "RESET"
+  ],
+  "channels": {
+    "check": {
+      "keyFrom": "payload.segment"
+    },
+    "produce": {
+      "keyFrom": "payload.segment"
+    },
+    "serve": {
+      "keyFrom": "payload.segment"
+    }
+  },
+  "guards": {},
+  "states": {
+    "idle": {},
+    "checking": {
+      "exit": [
+        {
+          "op": "cancel",
+          "channel": "check",
+          "key": "segment",
+          "args": {}
+        }
+      ]
+    },
+    "producing": {
+      "initial": "running",
+      "exit": [
+        {
+          "op": "cancel",
+          "channel": "produce",
+          "key": "segment",
+          "args": {}
+        }
+      ],
+      "substates": {
+        "running": {},
+        "throttled": {}
+      }
+    },
+    "serving": {
+      "exit": [
+        {
+          "op": "cancel",
+          "channel": "serve",
+          "key": "segment",
+          "args": {}
+        }
+      ]
+    },
+    "cancelled": {},
+    "failed": {}
+  },
+  "transitions": [
+    {
+      "from": "idle",
+      "event": "REQUEST",
+      "target": "checking",
+      "startsEpoch": true,
+      "effects": [
+        {
+          "op": "check-segment",
+          "channel": "check",
+          "key": "segment",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "from": "checking",
+      "event": "REQUEST",
+      "target": "checking",
+      "startsEpoch": true,
+      "effects": [
+        {
+          "op": "check-segment",
+          "channel": "check",
+          "key": "segment",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "from": "producing",
+      "event": "REQUEST",
+      "target": "checking",
+      "startsEpoch": true,
+      "effects": [
+        {
+          "op": "check-segment",
+          "channel": "check",
+          "key": "segment",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "from": "serving",
+      "event": "REQUEST",
+      "target": "checking",
+      "startsEpoch": true,
+      "effects": [
+        {
+          "op": "check-segment",
+          "channel": "check",
+          "key": "segment",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "from": "cancelled",
+      "event": "REQUEST",
+      "target": "checking",
+      "startsEpoch": true,
+      "effects": [
+        {
+          "op": "check-segment",
+          "channel": "check",
+          "key": "segment",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "from": "failed",
+      "event": "REQUEST",
+      "target": "checking",
+      "startsEpoch": true,
+      "effects": [
+        {
+          "op": "check-segment",
+          "channel": "check",
+          "key": "segment",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "from": "checking",
+      "event": "CHECK_READY",
+      "target": "serving",
+      "effects": [
+        {
+          "op": "serve-segment",
+          "channel": "serve",
+          "key": "segment",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "from": "checking",
+      "event": "CHECK_MISSING",
+      "target": "producing",
+      "effects": [
+        {
+          "op": "produce-segment",
+          "channel": "produce",
+          "key": "segment",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "from": "producing",
+      "event": "THROTTLE_PAUSE",
+      "target": "producing.throttled",
+      "effects": [
+        {
+          "op": "pause-worker",
+          "channel": "produce",
+          "key": "segment",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "from": "producing",
+      "event": "THROTTLE_RESUME",
+      "target": "producing.running",
+      "effects": [
+        {
+          "op": "resume-worker",
+          "channel": "produce",
+          "key": "segment",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "from": "producing",
+      "event": "SEGMENT_READY",
+      "target": "serving",
+      "effects": [
+        {
+          "op": "serve-segment",
+          "channel": "serve",
+          "key": "segment",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "from": "checking",
+      "event": "CANCEL",
+      "target": "cancelled",
+      "effects": [
+        {
+          "op": "cancel-worker",
+          "channel": "produce",
+          "key": "segment",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "from": "producing",
+      "event": "CANCEL",
+      "target": "cancelled",
+      "effects": [
+        {
+          "op": "cancel-worker",
+          "channel": "produce",
+          "key": "segment",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "from": "serving",
+      "event": "CANCEL",
+      "target": "cancelled",
+      "effects": [
+        {
+          "op": "cancel-worker",
+          "channel": "produce",
+          "key": "segment",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "from": "checking",
+      "event": "FAIL",
+      "target": "failed"
+    },
+    {
+      "from": "producing",
+      "event": "FAIL",
+      "target": "failed"
+    },
+    {
+      "from": "serving",
+      "event": "FAIL",
+      "target": "failed"
+    },
+    {
+      "from": "idle",
+      "event": "RESET",
+      "target": "idle"
+    },
+    {
+      "from": "checking",
+      "event": "RESET",
+      "target": "idle"
+    },
+    {
+      "from": "producing",
+      "event": "RESET",
+      "target": "idle"
+    },
+    {
+      "from": "serving",
+      "event": "RESET",
+      "target": "idle"
+    },
+    {
+      "from": "cancelled",
+      "event": "RESET",
+      "target": "idle"
+    },
+    {
+      "from": "failed",
+      "event": "RESET",
+      "target": "idle"
+    }
+  ]
+}

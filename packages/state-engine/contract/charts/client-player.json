@@ -1,0 +1,515 @@
+{
+  "id": "clientPlayer",
+  "version": 1,
+  "initial": "idle",
+  "events": [
+    "LOAD",
+    "MANIFEST_READY",
+    "PLAY",
+    "PAUSE",
+    "SEEK",
+    "SEGMENT_PENDING",
+    "SEGMENT_READY",
+    "BUFFER_EMPTY",
+    "BUFFER_READY",
+    "FAILED",
+    "ENDED",
+    "DISPOSE"
+  ],
+  "channels": {
+    "manifest": {},
+    "seek": {
+      "keyFrom": "payload.position"
+    },
+    "playback": {},
+    "prefetch": {
+      "keyFrom": "payload.segment"
+    },
+    "session": {}
+  },
+  "guards": {
+    "hasSeekTarget": {
+      "op": "exists",
+      "path": "payload.position"
+    },
+    "isTransientFailure": {
+      "op": "eq",
+      "path": "payload.transient",
+      "value": true
+    },
+    "isTerminalFailure": {
+      "op": "ne",
+      "path": "payload.transient",
+      "value": true
+    }
+  },
+  "states": {
+    "idle": {},
+    "loading": {
+      "initial": "manifest",
+      "entry": [
+        {
+          "op": "load-source",
+          "channel": "manifest",
+          "key": "manifest",
+          "args": {}
+        },
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": true
+          }
+        }
+      ],
+      "exit": [
+        {
+          "op": "cancel",
+          "channel": "manifest",
+          "key": "manifest",
+          "args": {}
+        }
+      ],
+      "substates": {
+        "manifest": {},
+        "buffering": {}
+      }
+    },
+    "ready": {
+      "initial": "playing",
+      "substates": {
+        "playing": {},
+        "paused": {}
+      }
+    },
+    "seeking": {
+      "initial": "requesting",
+      "exit": [
+        {
+          "op": "cancel",
+          "channel": "seek",
+          "key": "seek",
+          "args": {}
+        }
+      ],
+      "substates": {
+        "requesting": {},
+        "waiting": {}
+      }
+    },
+    "stalled": {
+      "entry": [
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": true
+          }
+        }
+      ],
+      "exit": [
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": false
+          }
+        }
+      ]
+    },
+    "ended": {
+      "entry": [
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": false
+          }
+        }
+      ]
+    },
+    "error": {
+      "entry": [
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": false
+          }
+        }
+      ]
+    }
+  },
+  "transitions": [
+    {
+      "from": "idle",
+      "event": "LOAD",
+      "target": "loading",
+      "startsEpoch": true
+    },
+    {
+      "from": "loading",
+      "event": "MANIFEST_READY",
+      "target": "ready.playing",
+      "effects": [
+        {
+          "op": "start-load",
+          "channel": "manifest",
+          "key": "manifest",
+          "args": {}
+        },
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": false
+          }
+        }
+      ]
+    },
+    {
+      "from": "loading",
+      "event": "FAILED",
+      "target": "error"
+    },
+    {
+      "from": "loading",
+      "event": "ENDED",
+      "target": "ended"
+    },
+    {
+      "from": "loading",
+      "event": "DISPOSE",
+      "target": "idle",
+      "effects": [
+        {
+          "op": "stop-session",
+          "channel": "session",
+          "key": "session",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "from": "ready.paused",
+      "event": "PLAY",
+      "target": "ready.playing"
+    },
+    {
+      "from": "ready.playing",
+      "event": "PAUSE",
+      "target": "ready.paused"
+    },
+    {
+      "from": "ready",
+      "event": "SEEK",
+      "guard": "hasSeekTarget",
+      "target": "seeking.requesting",
+      "startsEpoch": true,
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "seek",
+          "key": "seek",
+          "args": {}
+        },
+        {
+          "op": "send-seek-demand",
+          "channel": "seek",
+          "key": "seek",
+          "args": {}
+        },
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": true
+          }
+        }
+      ]
+    },
+    {
+      "from": "seeking",
+      "event": "SEEK",
+      "guard": "hasSeekTarget",
+      "target": "seeking.requesting",
+      "startsEpoch": true,
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "seek",
+          "key": "seek",
+          "args": {}
+        },
+        {
+          "op": "send-seek-demand",
+          "channel": "seek",
+          "key": "seek",
+          "args": {}
+        },
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": true
+          }
+        }
+      ]
+    },
+    {
+      "from": "stalled",
+      "event": "SEEK",
+      "guard": "hasSeekTarget",
+      "target": "seeking.requesting",
+      "startsEpoch": true,
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "seek",
+          "key": "seek",
+          "args": {}
+        },
+        {
+          "op": "send-seek-demand",
+          "channel": "seek",
+          "key": "seek",
+          "args": {}
+        },
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": true
+          }
+        }
+      ]
+    },
+    {
+      "from": "seeking",
+      "event": "SEGMENT_PENDING",
+      "target": "seeking.waiting"
+    },
+    {
+      "from": "seeking",
+      "event": "SEGMENT_READY",
+      "target": "ready.playing",
+      "effects": [
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": false
+          }
+        }
+      ]
+    },
+    {
+      "from": "ready",
+      "event": "BUFFER_EMPTY",
+      "target": "stalled"
+    },
+    {
+      "from": "stalled",
+      "event": "BUFFER_READY",
+      "target": "ready.playing",
+      "effects": [
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": false
+          }
+        }
+      ]
+    },
+    {
+      "from": "ready",
+      "event": "FAILED",
+      "guard": "isTransientFailure",
+      "target": "stalled",
+      "effects": [
+        {
+          "op": "start-load",
+          "channel": "manifest",
+          "key": "manifest",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "from": "ready",
+      "event": "FAILED",
+      "guard": "isTerminalFailure",
+      "target": "error"
+    },
+    {
+      "from": "seeking",
+      "event": "FAILED",
+      "guard": "isTransientFailure",
+      "target": "stalled",
+      "effects": [
+        {
+          "op": "start-load",
+          "channel": "manifest",
+          "key": "manifest",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "from": "seeking",
+      "event": "FAILED",
+      "guard": "isTerminalFailure",
+      "target": "error"
+    },
+    {
+      "from": "stalled",
+      "event": "FAILED",
+      "guard": "isTransientFailure",
+      "target": "stalled",
+      "effects": [
+        {
+          "op": "start-load",
+          "channel": "manifest",
+          "key": "manifest",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "from": "stalled",
+      "event": "FAILED",
+      "guard": "isTerminalFailure",
+      "target": "error"
+    },
+    {
+      "from": "ready",
+      "event": "ENDED",
+      "target": "ended"
+    },
+    {
+      "from": "seeking",
+      "event": "ENDED",
+      "target": "ended"
+    },
+    {
+      "from": "stalled",
+      "event": "ENDED",
+      "target": "ended"
+    },
+    {
+      "from": "ended",
+      "event": "LOAD",
+      "target": "loading",
+      "startsEpoch": true
+    },
+    {
+      "from": "error",
+      "event": "LOAD",
+      "target": "loading",
+      "startsEpoch": true
+    },
+    {
+      "from": "idle",
+      "event": "DISPOSE",
+      "target": "idle",
+      "effects": [
+        {
+          "op": "stop-session",
+          "channel": "session",
+          "key": "session",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "from": "loading",
+      "event": "DISPOSE",
+      "target": "idle",
+      "effects": [
+        {
+          "op": "stop-session",
+          "channel": "session",
+          "key": "session",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "from": "ready",
+      "event": "DISPOSE",
+      "target": "idle",
+      "effects": [
+        {
+          "op": "stop-session",
+          "channel": "session",
+          "key": "session",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "from": "seeking",
+      "event": "DISPOSE",
+      "target": "idle",
+      "effects": [
+        {
+          "op": "stop-session",
+          "channel": "session",
+          "key": "session",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "from": "stalled",
+      "event": "DISPOSE",
+      "target": "idle",
+      "effects": [
+        {
+          "op": "stop-session",
+          "channel": "session",
+          "key": "session",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "from": "ended",
+      "event": "DISPOSE",
+      "target": "idle",
+      "effects": [
+        {
+          "op": "stop-session",
+          "channel": "session",
+          "key": "session",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "from": "error",
+      "event": "DISPOSE",
+      "target": "idle",
+      "effects": [
+        {
+          "op": "stop-session",
+          "channel": "session",
+          "key": "session",
+          "args": {}
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://state-engine.local/schemas/protocol.schema.json",
+  "title": "State Engine Protocol v1",
+  "description": "Wire objects shared by the pure core, client runtime and server bridge.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/Event"
+    },
+    {
+      "$ref": "#/$defs/Effect"
+    },
+    {
+      "$ref": "#/$defs/Decision"
+    },
+    {
+      "$ref": "#/$defs/Rejected"
+    }
+  ],
+  "$defs": {
+    "State": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "context", "epochId"],
+      "properties": {
+        "value": {
+          "type": "string",
+          "minLength": 1
+        },
+        "context": {
+          "type": "object"
+        },
+        "epochId": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "Event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "epochId": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "payload": {
+          "type": "object"
+        }
+      }
+    },
+    "Effect": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "channel", "args", "epochId"],
+      "properties": {
+        "op": {
+          "type": "string",
+          "minLength": 1
+        },
+        "channel": {
+          "type": "string",
+          "minLength": 1
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1
+        },
+        "args": {
+          "type": "object"
+        },
+        "epochId": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "Rejected": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "from", "event"],
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "from": {
+          "type": "string",
+          "minLength": 1
+        },
+        "event": {
+          "$ref": "#/$defs/Event"
+        }
+      }
+    },
+    "Decision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "effects"],
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/State"
+        },
+        "effects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Effect"
+          }
+        },
+        "rejected": {
+          "$ref": "#/$defs/Rejected"
+        }
+      }
+    }
+  }
+}
