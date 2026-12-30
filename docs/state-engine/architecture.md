@@ -1,0 +1,168 @@
+# Arquitetura — motor de estados client-server
+
+Motor de estados declarativo do liveplay, isolado em `packages/state-engine/` e
+extraível como biblioteca independente. A spec é `spec/56-state-engine.md`; o
+contrato JSON v1 vive em `packages/state-engine/contract/`.
+
+## Escopo
+
+- Duas implementações sem dependências externas: JavaScript ESM (núcleo +
+  runtime cliente + strategies) e Python stdlib (núcleo + ponte servidor).
+- O contrato (`contract/charts/*.json`, `contract/vectors/*.json` e os schemas
+  em `contract/*.schema.json`) é a fonte única de estados, eventos, canais,
+  guardas e transições para os dois lados.
+- O módulo não conhece `app/`, `packages/player-ui/`, HTTP, DOM, ffmpeg,
+  relógio real nem `random` global. I/O pertence ao runtime/bridge.
+- Integração no liveplay só existe nas ondas 5 (servidor) e 6 (player), atrás
+  de flag com default desligado; até o fim da onda 4 o módulo é autocontido.
+- Estado atual da implementação: onda 0 (esqueleto, contrato v1 e harness
+  determinístico). As camadas 2–5 abaixo descrevem o contrato arquitetural que
+  as ondas 1–3 implementam.
+
+## Camadas
+
+| # | Camada | Responsabilidade | Onde vive | Nunca faz |
+|---|---|---|---|---|
+| 1 | Definição declarativa | Chart em dados: estados/subestados, `initial`, eventos, canais, guardas declarativas, `entry`/`exit`, transições com `startsEpoch` e efeitos | `contract/statechart.schema.json`, `contract/charts/*.json`, validação em `js/src/definition.js` e `python/state_engine/definition.py` | I/O, lógica imperativa, `eval`, decisão fora do chart |
+| 2 | Núcleo puro | Reducer síncrono `(state, event) => { state, effects, rejected? }` com `epochId`, guardas e ordenação de efeitos | `js/src/reducer.js`, `js/src/epoch.js`; `python/state_engine/reducer.py`, `epoch.py` | I/O, timer, mutação da entrada, exceção silenciosa, efeito sem `channel`/`key` |
+| 3 | Ponte cliente | Runtime + observer + cancelamento ativo por canal; traduz eventos/efeitos em transporte e reentrada assíncrona | `js/src/runtime.js`, `cancellation.js`, `observer.js` | Decidir transição por conta própria, aplicar resposta sem passar pelo reducer |
+| 4 | Ponte servidor | Single-flight por `key` + cancelamento de trabalho por waiter/key; emite respostas só se o pedido ainda é atual | `python/state_engine/server_bridge.py`, `single_flight.py`, `cancellation.py` | Duplicar worker para a mesma `key`, emitir resultado tardio de pedido cancelado |
+| 5 | Consumo | Strategy indexada por caminho de estado (exato, depois pai); devolve visão e intenções puras | `js/src/strategies.js`, `python/state_engine/strategies.py` | Decidir transição, chamar o reducer, esconder estado desconhecido |
+
+### 1. Definição declarativa
+
+- Chart v1: `{ id, version, initial, events, channels, guards?, states, transitions }`,
+  com `version` fixa em `1`. Estado: `{ initial?, history?, entry?, exit?, substates? }`;
+  subestados exigem `initial`. Transição: `{ from, event, guard?, target, startsEpoch?, effects? }`.
+- Efeito declarativo: `{ op, channel, key?, args? }`. `key` pode ser omitida quando
+  o canal declara `keyFrom` (`payload.<campo>`), que deriva a chave do payload do
+  evento que originou o efeito.
+- Guardas v1 são apenas dados: `eq`, `ne`, `exists` e `in`, sem `eval`. Nome da
+  guarda é referenciado pela transição.
+- Caminhos de estado usam notação pontuada (`ready.playing`,
+  `producing.throttled`); subestados aparecem como folhas do caminho.
+- Validação retorna códigos estáveis (`UNKNOWN_TARGET`, `INVALID_GUARD`, ...)
+  com `path` idênticos em JS e Python; o lint completo do contrato é
+  `node packages/state-engine/scripts/check-contract.mjs`.
+
+### 2. Núcleo puro
+
+- Assinatura única nos dois lados: `(state, event) => decision`.
+- `State = { value, context, epochId }`; o estado inicial do chart tem
+  `epochId = 0`. `Decision = { state, effects, rejected? }`.
+- O reducer não acessa relógio, `random`, rede, arquivo, timer nem DOM; não muta
+  `state`/`event` e sempre devolve uma cópia do estado.
+- Transições de subestado para pai e regras de entrada/saída seguem a hierarquia
+  do chart; um caminho exato tem precedência sobre o pai.
+- Efeitos preservam a ordem declarada (`exit`, `entry`, transição).
+- Rejeição explícita nunca altera o estado de origem:
+  - transição proibida ou evento inválido → `rejected.code = "INVALID_TRANSITION"`;
+  - resposta assíncrona com `epochId` diferente do estado → `rejected.code = "STALE_EPOCH"`,
+    sem mudar estado nem gerar efeitos.
+
+### 3. Ponte cliente
+
+- O runtime executa o reducer de forma síncrona e serializada; efeitos são
+  despachados ao transporte injetado (`transport.send(effect, { signal, epochId, key, channel })`).
+- Toda resposta assíncrona reentra na fila como evento; nunca altera estado
+  diretamente. Resposta de epoch antigo é descartada pelo reducer (`STALE_EPOCH`).
+- `CancellationRegistry`: no máximo um pedido ativo por `channel`. Novo efeito no
+  mesmo canal aborta o token anterior (`AbortSignal`) antes de iniciar o novo.
+  `exit` cancela somente o canal correspondente; `dispose` chama `cancelAll`.
+- `Observer`: notifica `{ state, previousState, event, effects }`; falha de um
+  assinante é isolada e não derruba o motor nem os demais assinantes.
+- `dispose` cancela canais, limpa timers/observadores/assinaturas e ignora
+  promises pendentes; chamadas reentrantes do observer respeitam a fila.
+
+### 4. Ponte servidor
+
+- `SingleFlight.submit(key, waiter, factory)` executa o worker uma única vez por
+  `key`; pedidos simultâneos da mesma chave compartilham o resultado.
+- Cancelar um waiter não mata o trabalho enquanto houver outro waiter; o último
+  cancelamento sinaliza/aborta o worker e nenhum resultado tardio é emitido.
+- `ServerBridge` usa o chart `serverDelivery` por `key`/canal; efeitos chaveados
+  passam pelo single-flight e respostas (`SEGMENT_READY`/falha) só são emitidas
+  se o pedido associado ainda é atual.
+- Cancelamento por novo epoch no mesmo canal cancela tickets antigos;
+  desconexão do cliente cancela o waiter; `close()` cancela tudo e limpa mapas.
+- `stats()` expõe `{ active_keys, active_work, waiters, cancelled }` e volta a
+  zero após conclusão, cancelamento ou `close()`.
+
+### 5. Consumo por strategy
+
+- `createStrategies(table)` resolve por caminho exato e depois por fallback
+  hierárquico (ex.: `ready.playing` → `ready`); caminho ausente lança
+  `StrategyNotFound` com o path.
+- Strategy expõe apenas `view` e `intents`: funções puras que descrevem a visão e
+  devolvem eventos; não acessam reducer nem estado mutável.
+- Cobertura obrigatória: todo estado/subestado dos charts tem strategy direta ou
+  herdada; estado desconhecido é erro explícito, nunca fallback silencioso.
+
+## Fluxo de dados
+
+Cliente:
+
+```
+intenção (ex.: SEEK)
+  -> reducer(state, event)
+  -> decision { state, effects, rejected? }
+  -> runtime executa efeitos por canal (AbortSignal + epochId)
+  -> resposta assíncrona { type, epochId, payload }
+  -> runtime enfileira como evento
+  -> reducer: epoch atual aplica; epoch antigo rejeita STALE_EPOCH
+  -> observer notifica; strategy renderiza a visão do novo estado
+```
+
+Servidor:
+
+```
+REQUEST(channel, key, payload)
+  -> reducer(serverDelivery) -> efeitos (check/produce/serve)
+  -> ServerBridge -> SingleFlight por key
+  -> worker executa (signal de cancelamento)
+  -> resultado vira evento de resposta
+  -> emit() somente se o pedido ainda é atual
+  -> CANCEL/último waiter/close cancela worker e limpa stats
+```
+
+## Canais e epoch
+
+- **Canais cliente (`clientPlayer`)**: `manifest`, `seek` (`keyFrom:
+  payload.position`), `playback`, `prefetch` (`keyFrom: payload.segment`) e
+  `session`.
+- **Canais servidor (`serverDelivery`)**: `check`, `produce` e `serve`, todos com
+  `keyFrom: payload.segment`.
+- **Chave de efeito**: todo efeito é nomeado por `channel` + `key`. A `key` vem
+  explícita do chart ou é derivada do payload do evento via `keyFrom`; ausência
+  ou payload inválido gera `MISSING_EFFECT_KEY`.
+- **Epoch**: eventos de nova intenção marcados com `startsEpoch: true` no chart
+  (ex.: `LOAD` e `SEEK` no cliente; `REQUEST` no servidor) incrementam `epochId`.
+  Respostas assíncronas carregam o `epochId` do efeito que as originou.
+- **Dupla barreira**: cancelamento ativo (aborta transporte/worker) + epoch no
+  reducer (descarta resposta que ainda chegue depois). Nenhuma resposta velha
+  pode mudar estado, disparar efeito ou atualizar a UI.
+
+## Fronteiras e extração
+
+- Permitido no núcleo (`js/src/`, `python/state_engine/`): apenas stdlib
+  Python/Node builtins; `packages/state-engine/` não importa `app.*`,
+  `packages/player-ui/*`, `test/*`, DOM, HTTP nem ffmpeg.
+- Proibido no núcleo: `time`/`random`/`datetime`/`uuid`/`secrets`, `Math.random`,
+  `Date.now`, `new Date`, `performance.now`, `process.hrtime`, `setTimeout`,
+  `setInterval`, `setImmediate`, `threading.Timer`, `asyncio.sleep`.
+- O harness de teste (`test-harness/`) fornece relógio virtual, deferred,
+  transporte e observer falsos; não é importado pelo código de produção.
+- Prova de extração: `verify-isolation.sh` varre imports/relógio/timers proibidos
+  e copia `packages/state-engine/` para um diretório temporário, rodando
+  `test-all.sh` sem o repositório do liveplay. O contrato viaja junto com o
+  módulo (`contract/`).
+- Sem dependências externas novas no módulo; `contract`/`VERSION` do liveplay
+  não mudam antes da integração.
+
+## Documentos relacionados
+
+- `docs/state-engine/protocol.md` — formato do chart, evento, efeito, decisão,
+  rejeições e serialização JSON.
+- `docs/state-engine/testing.md` — pirâmide de testes, antes/durante/depois,
+  matriz e jornadas determinísticas.
+- `packages/state-engine/README.md` — comandos do módulo e estrutura atual.

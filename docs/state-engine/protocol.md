@@ -1,0 +1,254 @@
+# Protocolo v1 — charts, eventos, efeitos e decisões
+
+Contrato declarativo compartilhado entre JavaScript e Python. Os arquivos de
+referência ficam em `packages/state-engine/contract/`:
+
+- `statechart.schema.json` — schema JSON (draft 2020-12) do chart;
+- `protocol.schema.json` — schema JSON dos objetos de protocolo;
+- `charts/client-player.json` — chart `clientPlayer` v1;
+- `charts/server-delivery.json` — chart `serverDelivery` v1;
+- `vectors/` — vetores compartilhados; formato em `vectors/README.md`.
+
+Lint determinístico do contrato:
+
+```bash
+node packages/state-engine/scripts/check-contract.mjs
+# contrato válido: contract: ok charts=2 schemas=2 vectors=0
+# inválido:        contract: FAIL <CODE> <path> (<file>)
+```
+
+## Chart (`statechart` v1)
+
+Objeto JSON com chaves conhecidas apenas (`additionalProperties: false`):
+
+| Campo | Tipo | Regra |
+|---|---|---|
+| `id` | string | não vazio, único entre charts |
+| `version` | inteiro | exatamente `1` (`const: 1`) |
+| `initial` | string | caminho de estado existente |
+| `events` | array de strings | nomes não vazios, únicos, pelo menos 1 |
+| `channels` | objeto | nome do canal → `{}` ou `{ "keyFrom": "payload.<campo>" }` |
+| `guards` | objeto (opcional) | nome da guarda → definição de guarda |
+| `states` | objeto | pelo menos 1 estado; chaves são nomes de estado |
+| `transitions` | array | pelo menos 1 transição |
+
+Estado:
+
+| Campo | Tipo | Regra |
+|---|---|---|
+| `initial` | string | obrigatório quando há `substates` e deve apontar para um subestado |
+| `history` | booleano | opcional |
+| `entry` | array de efeitos declarativos | opcional |
+| `exit` | array de efeitos declarativos | opcional |
+| `substates` | objeto de estados | opcional, não vazio; caminhos viram `pai.filho` |
+
+Transição:
+
+| Campo | Tipo | Regra |
+|---|---|---|
+| `from` | string | caminho de estado existente |
+| `event` | string | precisa estar em `events` |
+| `guard` | string | opcional; precisa existir em `guards` |
+| `target` | string | caminho de estado existente |
+| `startsEpoch` | booleano | opcional; `true` incrementa `epochId` na transição |
+| `effects` | array de efeitos declarativos | opcional |
+
+Efeito declarativo (dentro de `entry`/`exit`/`effects`):
+
+```json
+{ "op": "send-seek-demand", "channel": "seek", "key": "position:42", "args": {} }
+```
+
+- `op`: string não vazia (obrigatória);
+- `channel`: string não vazia e declarada em `channels` (obrigatória);
+- `key`: string não vazia; pode ser omitida somente quando o canal tem
+  `keyFrom` (a chave é derivada do payload do evento);
+- `args`: objeto JSON opcional.
+
+Canal:
+
+```json
+{ "seek": { "keyFrom": "payload.position" } }
+```
+
+`keyFrom` segue o padrão `^payload(\.[A-Za-z0-9_]+)+$` e aponta um caminho
+dentro do payload do evento que originou o efeito. Na resolução da chave
+(`resolveEffectKey` em JS, `resolve_effect_key` em Python), o valor do payload
+precisa ser string não vazia ou número finito e vira string; caso contrário o
+erro é `MISSING_EFFECT_KEY` com `path = "key"`.
+
+Guarda:
+
+| `op` | Campos obrigatórios | Campos proibidos |
+|---|---|---|
+| `eq` | `path`, `value` | `values` |
+| `ne` | `path`, `value` | `values` |
+| `exists` | `path` | `value`, `values` |
+| `in` | `path`, `values` (array) | `value` |
+
+`path` é string não vazia. Guardas v1 são declarativas; não existe `eval`.
+
+### Charts de referência
+
+**`clientPlayer`** (`charts/client-player.json`):
+
+- `initial: "idle"`; estados de topo `idle`, `loading`, `ready`, `seeking`,
+  `stalled`, `ended`, `error`.
+- Subestados: `loading.{manifest,buffering}` (inicial `manifest`),
+  `ready.{playing,paused}` (inicial `playing`),
+  `seeking.{requesting,waiting}` (inicial `requesting`).
+- Eventos: `LOAD`, `MANIFEST_READY`, `PLAY`, `PAUSE`, `SEEK`,
+  `SEGMENT_PENDING`, `SEGMENT_READY`, `BUFFER_EMPTY`, `BUFFER_READY`, `FAILED`,
+  `ENDED`, `DISPOSE`.
+- Canais: `manifest`, `seek` (`keyFrom: payload.position`), `playback`,
+  `prefetch` (`keyFrom: payload.segment`), `session`.
+- Guardas: `hasSeekTarget` (`exists payload.position`), `isTransientFailure`
+  (`eq payload.transient true`), `isTerminalFailure`
+  (`ne payload.transient true`).
+- Transições de nova intenção com `startsEpoch: true`: `LOAD` (de `idle`,
+  `ended`, `error`), `SEEK` (de `ready`, `seeking`, `stalled`, guarda
+  `hasSeekTarget`). `SEEK` cancela o canal `seek`, emite
+  `send-seek-demand` nesse canal e atualiza o canal `playback`. `DISPOSE` leva a
+  `idle` com efeito `stop-session` no canal `session`.
+- `entry`/`exit` de `loading`, `stalled`, `ended`, `error` e `seeking` mantêm os
+  efeitos declarados de carregamento e cancelamento correspondentes.
+
+**`serverDelivery`** (`charts/server-delivery.json`):
+
+- `initial: "idle"`; estados `idle`, `checking`, `producing`, `serving`,
+  `cancelled`, `failed`; subestados `producing.{running,throttled}` (inicial
+  `running`).
+- Eventos: `REQUEST`, `CHECK_READY`, `CHECK_MISSING`, `THROTTLE_PAUSE`,
+  `THROTTLE_RESUME`, `SEGMENT_READY`, `CANCEL`, `FAIL`, `RESET`.
+- Canais: `check`, `produce`, `serve`, todos com `keyFrom: payload.segment`.
+- Sem guardas declaradas (`guards: {}`).
+- `REQUEST` em qualquer estado leva a `checking` com `startsEpoch: true` e
+  efeito `check-segment` (canal `check`); `CHECK_READY` → `serving` com
+  `serve-segment`; `CHECK_MISSING` → `producing` com `produce-segment`;
+  `THROTTLE_PAUSE`/`THROTTLE_RESUME` alternam `producing.throttled`/`producing.running`
+  com `pause-worker`/`resume-worker`; `SEGMENT_READY` → `serving`;
+  `CANCEL` → `cancelled` com `cancel-worker`; `FAIL` → `failed`; `RESET` → `idle`.
+- `exit` de `checking`, `producing` e `serving` cancela o canal correspondente.
+
+## Objetos de protocolo
+
+Definidos em `contract/protocol.schema.json` (`$defs`):
+
+### State
+
+```json
+{ "value": "ready.playing", "context": {}, "epochId": 1 }
+```
+
+- `value`: caminho de estado não vazio;
+- `context`: objeto JSON;
+- `epochId`: inteiro `>= 0`; o estado inicial do chart nasce com `epochId = 0`.
+
+### Event
+
+```json
+{ "type": "SEEK", "epochId": 1, "payload": { "position": 42 } }
+```
+
+- `type`: string não vazia (obrigatória);
+- `epochId`: inteiro `>= 0` opcional; respostas assíncronas carregam o
+  `epochId` do efeito que as originou;
+- `payload`: objeto JSON opcional.
+
+### Effect
+
+```json
+{ "op": "send-seek-demand", "channel": "seek", "key": "42", "args": {}, "epochId": 1 }
+```
+
+- `op`, `channel`, `args`, `epochId` são obrigatórios no schema; `key` é uma
+  string não vazia quando presente;
+- todo efeito emitido tem `channel` e `key` resolvidos (explícita ou derivada de
+  `keyFrom`), além do `epochId` corrente;
+- `op` é interpretado por um registry injetado no runtime/bridge; o reducer
+  nunca executa I/O.
+
+### Decision e Rejected
+
+```json
+{
+  "state": { "value": "seeking.requesting", "context": {}, "epochId": 1 },
+  "effects": [
+    { "op": "send-seek-demand", "channel": "seek", "key": "42", "args": {}, "epochId": 1 }
+  ]
+}
+```
+
+```json
+{
+  "state": { "value": "seeking.requesting", "context": {}, "epochId": 1 },
+  "effects": [],
+  "rejected": {
+    "code": "STALE_EPOCH",
+    "from": "seeking.requesting",
+    "event": { "type": "SEGMENT_READY", "epochId": 0, "payload": {} }
+  }
+}
+```
+
+- `Decision` exige `state` e `effects` (array); `rejected` é opcional.
+- `Rejected` exige `code`, `from` (caminho do estado de origem) e `event` (o
+  objeto `Event` completo, conforme `protocol.schema.json`).
+- Em rejeição, `state` é o estado de origem inalterado e `effects` é vazio.
+
+## Rejeições
+
+Códigos de rejeição da decisão do reducer:
+
+| Código | Quando | Estado | Efeitos |
+|---|---|---|---|
+| `INVALID_TRANSITION` | evento sem transição válida no estado atual (evento não permitido, guarda falsa ou evento inválido) | inalterado | nenhum |
+| `STALE_EPOCH` | evento assíncrono com `epochId` diferente do `state.epochId` | inalterado | nenhum |
+
+- Eventos de intenção sem `epochId` não são respostas assíncronas: não passam
+  pela checagem de epoch e seguem a resolução normal de transições.
+- `STALE_EPOCH` é verificado como guarda de entrada do reducer, antes de
+  qualquer transição ou geração de efeito (dupla barreira com o cancelamento
+  ativo do runtime/bridge).
+- Evento malformado/transição proibida nunca derruba o motor: devolve
+  `Decision` com `rejected` estável, sem mudança silenciosa de estado.
+
+Códigos estáveis da validação de chart v1 (`lintStatechart`/`lint_statechart`,
+reportados como `StatechartError { code, path, message }` e `{ code, path }` na
+lista de lint):
+
+| Código | Causa |
+|---|---|
+| `INVALID_CHART` | estrutura/tipo inválido, campo desconhecido ou `version` diferente de `1` |
+| `MISSING_INITIAL` | chart sem `initial` ou estado com `substates` sem `initial` |
+| `UNKNOWN_STATE` | `initial`, `from` ou `initial` de subestado aponta estado inexistente |
+| `UNKNOWN_TARGET` | `target` de transição não existe no chart |
+| `UNKNOWN_EVENT` | evento da transição não está em `events` |
+| `UNKNOWN_CHANNEL` | efeito usa canal fora de `channels` |
+| `UNKNOWN_GUARD` | transição referencia guarda não declarada em `guards` |
+| `INVALID_GUARD` | guarda fora de `eq`/`ne`/`exists`/`in`, com campos incompatíveis ou com `eval` |
+| `MISSING_EFFECT_OP` | efeito sem `op` (ou `op` vazio) |
+| `MISSING_EFFECT_KEY` | efeito sem `key` e canal sem `keyFrom` (ou chave não derivável na resolução) |
+| `DUPLICATE_EVENT` | evento repetido em `events` |
+| `DUPLICATE_TRANSITION` | mais de uma transição com mesmo `from` + `event` + `guard` (guarda ausente conta como a mesma chave; guardas distintas para o mesmo par continuam válidas) |
+
+Códigos adicionais do lint do diretório de contrato
+(`scripts/check-contract.mjs`): `MISSING_CONTRACT_FILE`, `INVALID_SCHEMA`,
+`INVALID_JSON`, `DUPLICATE_CHART_ID`, `MISSING_CHART_ID` e `INVALID_ARGUMENT`
+(uso incorreto de `--contract-dir`).
+
+## Serialização JSON
+
+Regras compartilhadas mais em `contract/vectors/README.md`:
+
+- UTF-8, JSON estrito (sem comentários, sem vírgula final);
+- indentação de 2 espaços e quebra de linha final nos arquivos do contrato;
+- chaves em ordem estável (ordem declarada no arquivo);
+- `epochId` é inteiro `>= 0`; `payload`, `context` e `args` são objetos JSON;
+- campos opcionais são omitidos quando ausentes; `null` não substitui omissão;
+- na comparação cruzada JS ↔ Python, a decisão é serializada de forma canônica
+  (chaves ordenadas) depois de normalizar os mesmos campos nos dois lados;
+- vetores são a fonte única de entradas e saídas esperadas; nenhum lado gera o
+  próprio vetor em tempo de teste. Famílias previstas: `fixtures/*.json` (task
+  1.1), `reducer-matrix.json` (tasks 1.2/1.3) e `protocol.json` (task 2.4,
+  incluindo envelopes de transporte request/cancel/response).

@@ -1,0 +1,190 @@
+# Testes — pirâmide, matriz, jornadas e determinismo
+
+Estratégia de teste do motor de estados isolado (`packages/state-engine/`).
+Regras gerais de desenvolvimento valem sempre: `~/AGENTS-DEVELOPMENT.md`.
+
+## Pirâmide obrigatória
+
+| Camada | Prova o quê | Fakes / harness | Onde |
+|---|---|---|---|
+| Unitários | Validação de chart, reducer puro, epoch, rejeições, strategy, cancellation registry, observer, single-flight isolado | Dados puros, fixtures JSON | `js/tests/unit-*.test.mjs`, `python/tests/test_unit_*.py` |
+| Integração de componentes | Runtime cliente + transporte/relógio falsos; bridge servidor + worker/barreira falsos; protocolo/serialização; concorrência (single-flight, joiners, cancelamento, resposta atrasada) | `test-harness/js/{fake-clock,fake-transport,deferred,recording-observer}.js`; futuros `scripted-server.js`, `fake_worker.py`, `recording_client.py` | `js/tests/integration-*.test.mjs`, `python/tests/test_integration_*.py` |
+| Contrato cruzado | Mesmos vetores JSON em JS e Python com saída idêntica (estado, efeitos, rejeições) | `contract/vectors/*.json` | `js/tests/contract-*.test.mjs`, `python/tests/test_contract_*.py` |
+| Jornadas de domínio | Cenários realistas J1–J11 contra o módulo isolado, com loopback JS ↔ Python | `test-harness/scenarios/*.json`, `server_stdio.py` | `js/tests/journey-*.test.mjs`, `python/tests/test_journey_*.py` |
+| Gate | Soma de tudo + `coverage missing=0` + reviewer separado read-only | Scripts do módulo e `scripts/gate.sh` (onda 4) | `scripts/test-all.sh`, `scripts/verify-isolation.sh`, `scripts/check-coverage.mjs` |
+
+Cada fase fecha em `RED` (teste falha pelo motivo esperado e nomeado) → `GREEN`
+mínimo → regressão das suítes relacionadas → docs/TODO → reviewer separado
+read-only → commit.
+
+## Regras obrigatórias de asserção
+
+1. **Antes / durante / depois**: toda transição é medida nos três pontos, nunca
+   só no estado final.
+   - **Antes:** estado/canal/worker de origem visível; condição inicial positiva
+     e negativa (ex.: nenhum token ativo; nenhum pedido antigo pendente).
+   - **Durante:** estado intermediário esperado (ex.: pedido ativo com
+     `AbortSignal` não abortado; worker único executando; estado de destino
+     ainda ausente).
+   - **Depois:** estado de destino e o que apareceu; e o que sumiu/continua
+     ausente (ex.: token anterior abortado, resposta antiga sem efeito, stats
+     zerados).
+2. **Asserção positiva + negativa** em cada ponto: confirmar o que deve existir
+   e o que não pode existir. Só a positiva passa por acidente.
+3. **Transição proibida é testada explicitamente**: caminho inválido devolve
+   `Decision` com `rejected` estável (`INVALID_TRANSITION`/`STALE_EPOCH`), sem
+   mudar estado, sem gerar efeito e sem crash/deadlock.
+4. **Nada só de caminho feliz**: toda fase cobre o caminho válido, a rejeição, a
+   resposta velha e o cancelamento com asserção negativa.
+5. **Determinismo**: nenhuma dependência de relógio real, sleep, rede ou
+   `random`; relógio virtual e barreiras controlam o tempo.
+6. **Sem vazamento**: ao final de `ENDED`/`DISPOSE`/desconexão/`close()`,
+   `activeChannels = 0`, nenhum timer pendente, observer/assinaturas no estado
+   inicial, `stats()` e entradas de single-flight zerados.
+7. **Sem caminho especial de teste no código de produção**: fakes ficam no
+   harness/testes.
+8. **Bug corrigido nasce com regressão pinada** que falha antes e passa depois,
+   commitada junto com o fix.
+
+## Medição por camada
+
+### Reducer e epoch (unitário)
+
+- Estado puro: `{ value, context, epochId }`; decisão `{ state, effects, rejected? }`.
+- Testes verificam que `state`/`event` de entrada não são mutados, que
+  `Decision.state` é cópia e que o reducer não acessa relógio/random/timer/I/O
+  (scanner de isolamento + revisão).
+- Epoch: `startsEpoch: true` incrementa antes de montar os efeitos; efeitos
+  carregam o epoch novo; resposta com `epochId` antigo devolve `STALE_EPOCH`
+  antes de qualquer transição, mantendo estado e `effects: []`.
+- Ordem dos efeitos: `exit`, `entry` e efeitos da transição preservam a ordem
+  declarada no chart (asserção positiva da ordem e negativa de efeito extra).
+
+### Runtime cliente (integração)
+
+- Antes: canal sem token; depois de efeito: exatamente 1 token ativo por canal.
+- Novo efeito no mesmo canal aborta o `AbortSignal` anterior antes de iniciar o
+  novo; efeito em outro canal não afeta o primeiro.
+- Resposta do pedido abortado, mesmo resolvendo depois, entra na fila como
+  evento, é rejeitada por epoch e não muda estado nem notifica observer.
+- Observer recebe `{ state, previousState, event, effects }`; assinante que
+  lança exceção não derruba a fila nem os demais; unsubscribe para notificações.
+- `dispose` cancela todos os canais, limpa timers/observers/assinaturas e
+  ignora promise pendente.
+
+### Server bridge e single-flight (integração concorrente)
+
+- 5 pedidos simultâneos da mesma `key` → 1 worker; todos os 5 waiters recebem a
+  mesma resposta; `key` diferente → 2 workers em paralelo.
+- Cancelar 1 waiter mantém o trabalho para os 4 restantes; cancelar o último
+  seta o signal/cancel event, o worker encerra e `emit` não recebe resultado
+  tardio (asserção negativa).
+- Erro do worker é compartilhado por todos os waiters e limpa a entrada; pedido
+  novo depois de cancelamento/erro inicia worker novo.
+- Novo epoch no mesmo canal cancela tickets antigos; desconexão cancela o
+  waiter; `close()` cancela tudo e zera `stats()`.
+- Barreiras/eventos determinísticos (`threading.Event`, fake worker), sem
+  busy-wait nem sleep real.
+
+### Strategies (unitário)
+
+- Iterar todos os estados/subestados dos charts exige strategy direta ou
+  herdada; filha sobrescreve pai; path exato não é sombreado.
+- Estado desconhecido lança `StrategyNotFound` com o path (nunca fallback
+  silencioso).
+- Strategy expõe apenas `view` e `intents`; teste com spy negativo prova que
+  render não altera estado nem chama reducer; intents devolvem apenas os
+  eventos esperados.
+
+## Matriz estado × evento e cobertura
+
+- **Reducer:** vetores em `contract/vectors/reducer-matrix.json` cobrem 100%
+  dos pares `(estado do chart, evento declarado)` — válidos e proibidos — para
+  `clientPlayer` e `serverDelivery`, com estado inicial/contexto e expectativa
+  (`state`, `effects`, `rejected` opcional). Os dois lados executam a mesma
+  matriz.
+- **Cobertura:** `scripts/check-coverage.mjs` (ondas 1–3) falha se algum par
+  estado × evento não tiver vetor e imprime linha estável:
+  `coverage: states=<n> transitions=<n> forbidden=<n> covered=<n> missing=0`.
+- **Transições × jornadas:** a partir da task 3.5, cobre transições críticas e
+  as jornadas obrigatórias:
+  `journeys: scenarios=<n> transitions_required=<m> transitions_covered=<k> missing=0`.
+- Qualquer item sem vetor/jornada é `missing>0` nomeado; o gate falha.
+
+## Contrato cruzado JS ↔ Python
+
+- Vetores são a fonte única; nenhum lado gera o próprio vetor em tempo de teste.
+- Comparação da serialização canônica da `Decision` (chaves ordenadas) depois
+  de normalizar os mesmos campos nos dois lados.
+- Fixtures inválidos de chart comparam `code`/`path` idênticos nos dois lados
+  (`UNKNOWN_TARGET`, `UNKNOWN_EVENT`, `MISSING_EFFECT_KEY`, ...).
+- Famílias: `fixtures/*.json` (task 1.1), `reducer-matrix.json` (1.2/1.3),
+  `protocol.json` (2.4).
+
+## Jornadas de domínio
+
+Catálogo em `test-harness/scenarios/`; cada cenário mede antes/durante/depois,
+positivo/negativo, snapshots repetidos e ausência de vazamento.
+
+| ID | Cenário |
+|---|---|
+| J1 | Cold start → load → manifest → playing |
+| J2 | Seek dentro do buffer pousa direto |
+| J3 | Seek além da fronteira → waiting → ready |
+| J4 | Seek para trás em gap (regressão do bug): pede segmento alvo, não mantém pedido antigo, pousa no alvo |
+| J5 | Rajada/arraste de seek (40 movimentos → 1 commit); último alvo vence |
+| J6 | Resposta atrasada de epoch antigo não muda estado/UI |
+| J7 | Pausa/retoma e throttle (`running`/`throttled`) sem estado inconsistente |
+| J8 | Falha transitória → retry → ready; falha terminal → error |
+| J9 | Cancelamento/desconexão libera canal e cancela worker/waiter |
+| J10 | `ENDED`/`DISPOSE`/`close` cancela tudo e zera tokens/timers/observers/stats |
+| J11 | Prefetch em canal separado é cancelado/preemptado por seek atual |
+
+- **Cliente (J1–J11):** task 3.2.
+- **Servidor:** J2/J3/J4/J5/J6/J7/J8/J9/J10/J11 no módulo isolado (task 3.3),
+  com worker fake bloqueado/atrasado e verificação negativa de `emit`.
+- **Loopback cruzado:** J1/J4/J5/J6/J10 via `server_stdio.py` (task 3.4), com
+  snapshots coerentes dos dois lados e processo filho encerrado.
+- Cada jornada é repetida N=5 vezes no mesmo processo com snapshots idênticos;
+  stress da onda 4 repete J4/J5 20× e rajadas de 500–1000 seeks.
+
+## Determinismo e harness
+
+- **JS:** `test-harness/js/fake-clock.js` (tempo virtual, timers ordenados por
+  tempo e id), `deferred.js`, `fake-transport.js` (promises controladas),
+  `recording-observer.js`. Futuros: `scripted-server.js`, `stdio-transport.js`.
+- **Python:** `test-harness/python/fake_clock.py` (tempo virtual em ms, ordem
+  por tempo e id), futuros `fake_worker.py`, `recording_client.py`,
+  `server_stdio.py`.
+- Nenhum teste usa `sleep` real, relógio do sistema, rede, DOM, ffmpeg ou
+  `random`; o tempo avança só por `advance(ms)` e respostas são liberadas por
+  deferred/barreiras.
+- Testes de isolamento: `verify-isolation.sh` varre imports proibidos
+  (`app.`, `packages/player-ui`, `test/`, `/home/`, `liveplay`), relógio/random
+  global e timers, e roda `test-all.sh` numa cópia temporária do módulo.
+- Repetições comparam hash/serialização de snapshots de estado, efeitos,
+  observer, tokens, timers, workers e stats; qualquer diferença ou resíduo falha.
+
+## Comandos e provas
+
+Na onda 0:
+
+```bash
+bash packages/state-engine/scripts/test-all.sh
+# STATE-ENGINE: PASS <n> tests (pytest <a>, node <b>)
+
+node packages/state-engine/scripts/check-contract.mjs
+# contract: ok charts=2 schemas=2 vectors=0
+
+bash packages/state-engine/scripts/verify-isolation.sh
+# verify-isolation: PASS extracted test-all
+```
+
+A partir da onda 1/3: `node packages/state-engine/scripts/check-coverage.mjs`
+(`coverage: ... missing=0`); a partir da onda 4, `bash scripts/gate.sh` inclui o
+passo `state-engine` e termina em
+`GATE: PASS <total> tests (pytest <a>, node <b>, state-engine <c>)`.
+
+Cada fase registra no `TODO.md` a prova numérica: comandos, contagens reais de
+testes, estados/transições cobertos, resultado do gate e veredito do reviewer
+por item. RED/GREEN citam o motivo esperado da falha e o resultado medido.
