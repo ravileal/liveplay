@@ -1,0 +1,8 @@
+{
+  "id": "duplicate-initial",
+  "raw": "{\n  \"id\": \"fixture\",\n  \"version\": 1,\n  \"initial\": \"idle\",\n  \"initial\": \"done\",\n  \"events\": [\"GO\"],\n  \"channels\": {\"work\": {}},\n  \"states\": {\"idle\": {}, \"done\": {}},\n  \"transitions\": [{\"from\": \"idle\", \"event\": \"GO\", \"target\": \"done\"}]\n}\n",
+  "expect": {
+    "code": "DUPLICATE_KEY",
+    "path": "initial"
+  }
+}

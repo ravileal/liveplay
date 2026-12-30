@@ -174,7 +174,7 @@ bash packages/state-engine/scripts/test-all.sh
 # STATE-ENGINE: PASS <n> tests (pytest <a>, node <b>)
 
 node packages/state-engine/scripts/check-contract.mjs
-# contract: ok charts=2 schemas=2 vectors=0
+# contract: ok charts=2 schemas=2 vectors=10
 
 bash packages/state-engine/scripts/verify-isolation.sh
 # verify-isolation: PASS extracted test-all

@@ -1,0 +1,32 @@
+{
+  "id": "valid-chart",
+  "chart": {
+    "id": "fixture",
+    "version": 1,
+    "initial": "idle",
+    "events": ["GO"],
+    "channels": {
+      "work": {}
+    },
+    "states": {
+      "idle": {},
+      "done": {}
+    },
+    "transitions": [
+      {
+        "from": "idle",
+        "event": "GO",
+        "target": "done",
+        "effects": [
+          {
+            "op": "do-work",
+            "channel": "work",
+            "key": "job",
+            "args": {}
+          }
+        ]
+      }
+    ]
+  },
+  "expect": []
+}

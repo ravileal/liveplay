@@ -1,9 +1,16 @@
-"""Minimal declarative statechart validation shared with the contract lint.
+"""Declarative statechart validation and definition loading shared with the contract lint.
 
-Pure and synchronous: no I/O, no global clock/random, no mutation of input.
+Pure and synchronous except for the loader's read-only file access: no clock/random,
+no mutation of input.
 """
 
 from __future__ import annotations
+
+import copy
+import json
+import math
+from dataclasses import dataclass
+from pathlib import Path
 
 CHART_KEYS = {
     "id",
@@ -20,13 +27,24 @@ TRANSITION_KEYS = {"from", "event", "guard", "target", "startsEpoch", "effects"}
 EFFECT_KEYS = {"op", "channel", "key", "args"}
 GUARD_KEYS = {"op", "path", "value", "values"}
 GUARD_OPS = {"eq", "ne", "exists", "in"}
+SEGMENT_CHARS = frozenset(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_"
+)
 
 
 class StatechartError(Exception):
     def __init__(self, code: str, path: str, message: str | None = None) -> None:
-        super().__init__(message or f"Invalid statechart: {code} at {path}")
+        self.message = message or f"Invalid statechart: {code} at {path}"
+        super().__init__(self.message)
         self.code = code
         self.path = path
+
+
+@dataclass(frozen=True)
+class Definition:
+    charts: dict
+    guards: dict
+    contract_version: int = 1
 
 
 def _is_object(value: object) -> bool:
@@ -41,7 +59,11 @@ def _is_payload_path(value: object) -> bool:
     if not _is_non_empty_string(value):
         return False
     parts = value.split(".")
-    return len(parts) >= 2 and parts[0] == "payload" and all(parts[1:])
+    return (
+        len(parts) >= 2
+        and parts[0] == "payload"
+        and all(part and all(char in SEGMENT_CHARS for char in part) for part in parts[1:])
+    )
 
 
 def _read_path(root: object, path: str) -> object:
@@ -73,13 +95,75 @@ def resolve_effect_key(effect: object, channels: object, event: object) -> str:
     value = _read_path(event if _is_object(event) else {}, channel["keyFrom"])
     if isinstance(value, str) and len(value) > 0:
         return value
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
+    if isinstance(value, bool):
+        pass
+    elif isinstance(value, int):
+        return str(value)
+    elif isinstance(value, float) and math.isfinite(value):
+        if value.is_integer() and abs(value) < 1e21:
+            return str(int(value))
         return str(value)
     raise StatechartError(
         "MISSING_EFFECT_KEY",
         "key",
         f"Effect key could not be derived from {channel['keyFrom']}",
     )
+
+
+def _check_guard(guard: object, path: str, add) -> None:
+    if not _is_object(guard):
+        add("INVALID_GUARD", path)
+        return
+    for key in guard:
+        if key not in GUARD_KEYS:
+            add("INVALID_GUARD", f"{path}.{key}")
+    op = guard.get("op")
+    if not _is_non_empty_string(op) or op not in GUARD_OPS:
+        add("INVALID_GUARD", f"{path}.op")
+        return
+    if not _is_non_empty_string(guard.get("path")):
+        add("INVALID_GUARD", f"{path}.path")
+    if op in ("eq", "ne"):
+        if "value" not in guard:
+            add("INVALID_GUARD", f"{path}.value")
+        if "values" in guard:
+            add("INVALID_GUARD", f"{path}.values")
+    elif op == "exists":
+        if "value" in guard:
+            add("INVALID_GUARD", f"{path}.value")
+        if "values" in guard:
+            add("INVALID_GUARD", f"{path}.values")
+    elif op == "in":
+        if not isinstance(guard.get("values"), list):
+            add("INVALID_GUARD", f"{path}.values")
+        if "value" in guard:
+            add("INVALID_GUARD", f"{path}.value")
+
+
+def parse_chart_json(text: str) -> object:
+    def object_hook(pairs: list[tuple[str, object]]) -> dict:
+        result: dict = {}
+        for key, value in pairs:
+            if key in result:
+                raise StatechartError("DUPLICATE_KEY", key, f"Duplicate key {key}")
+            result[key] = value
+        return result
+
+    def reject_constant(token: str) -> object:
+        raise StatechartError("INVALID_JSON", "$", f"Invalid JSON: {token}")
+
+    if not isinstance(text, str):
+        raise StatechartError("INVALID_JSON", "$", "Invalid JSON: source must be a string")
+    try:
+        return json.loads(
+            text,
+            object_pairs_hook=object_hook,
+            parse_constant=reject_constant,
+        )
+    except StatechartError:
+        raise
+    except (json.JSONDecodeError, ValueError) as exc:
+        raise StatechartError("INVALID_JSON", "$", f"Invalid JSON: {exc}") from exc
 
 
 def lint_statechart(chart: object) -> list[dict]:
@@ -104,7 +188,7 @@ def lint_statechart(chart: object) -> list[dict]:
 
     events: set[str] = set()
     raw_events = chart.get("events")
-    if not isinstance(raw_events, list):
+    if not isinstance(raw_events, list) or len(raw_events) == 0:
         add("INVALID_CHART", "events")
     else:
         for index, event_name in enumerate(raw_events):
@@ -139,37 +223,11 @@ def lint_statechart(chart: object) -> list[dict]:
             add("INVALID_CHART", "guards")
         else:
             for name, guard in raw_guards.items():
-                path = f"guards.{name}"
                 guard_names.add(name)
-                if not _is_object(guard):
-                    add("INVALID_GUARD", path)
-                    continue
-                for key in guard:
-                    if key not in GUARD_KEYS:
-                        add("INVALID_GUARD", f"{path}.{key}")
-                op = guard.get("op")
-                if not _is_non_empty_string(op) or op not in GUARD_OPS:
-                    add("INVALID_GUARD", f"{path}.op")
-                    continue
-                if not _is_non_empty_string(guard.get("path")):
-                    add("INVALID_GUARD", f"{path}.path")
-                if op in ("eq", "ne"):
-                    if "value" not in guard:
-                        add("INVALID_GUARD", f"{path}.value")
-                    if "values" in guard:
-                        add("INVALID_GUARD", f"{path}.values")
-                elif op == "exists":
-                    if "value" in guard:
-                        add("INVALID_GUARD", f"{path}.value")
-                    if "values" in guard:
-                        add("INVALID_GUARD", f"{path}.values")
-                elif op == "in":
-                    if not isinstance(guard.get("values"), list):
-                        add("INVALID_GUARD", f"{path}.values")
-                    if "value" in guard:
-                        add("INVALID_GUARD", f"{path}.value")
+                _check_guard(guard, f"guards.{name}", add)
 
     state_paths: set[str] = set()
+    seen_containers: set[int] = set()
 
     def validate_effect(effect: object, path: str) -> None:
         if not _is_object(effect):
@@ -198,48 +256,68 @@ def lint_statechart(chart: object) -> list[dict]:
         for index, effect in enumerate(effects):
             validate_effect(effect, f"{path}[{index}]")
 
-    def walk_states(states: dict, value_prefix: str, definition_prefix: str) -> None:
+    def walk_states(
+        states: object,
+        value_prefix: str,
+        definition_prefix: str,
+        ancestor_names: set[str],
+    ) -> None:
         if not _is_object(states) or len(states) == 0:
             add("INVALID_CHART", definition_prefix)
             return
-        for name, state in states.items():
-            value_path = f"{value_prefix}.{name}" if value_prefix else name
-            definition_path = f"{definition_prefix}.{name}"
-            state_paths.add(value_path)
-            if not _is_object(state):
-                add("INVALID_CHART", definition_path)
-                continue
-            for key in state:
-                if key not in STATE_KEYS:
-                    add("INVALID_CHART", f"{definition_path}.{key}")
-            if "history" in state and not isinstance(state.get("history"), bool):
-                add("INVALID_CHART", f"{definition_path}.history")
-            if "entry" in state:
-                validate_effects(state["entry"], f"{definition_path}.entry")
-            if "exit" in state:
-                validate_effects(state["exit"], f"{definition_path}.exit")
-            if "initial" in state and not _is_non_empty_string(state.get("initial")):
-                add("INVALID_CHART", f"{definition_path}.initial")
-            if "substates" in state:
-                substates = state.get("substates")
-                if not _is_object(substates) or len(substates) == 0:
-                    add("INVALID_CHART", f"{definition_path}.substates")
-                else:
-                    if not _is_non_empty_string(state.get("initial")):
-                        add("MISSING_INITIAL", f"{definition_path}.initial")
-                    elif state.get("initial") not in substates:
-                        add("UNKNOWN_STATE", f"{definition_path}.initial")
-                    walk_states(
-                        substates,
-                        value_path,
-                        f"{definition_path}.substates",
-                    )
+        container_id = id(states)
+        if container_id in seen_containers:
+            add("HIERARCHY_CYCLE", definition_prefix)
+            return
+        seen_containers.add(container_id)
+        try:
+            for name, state in states.items():
+                value_path = f"{value_prefix}.{name}" if value_prefix else str(name)
+                definition_path = f"{definition_prefix}.{name}"
+                if not _is_non_empty_string(name) or "." in name:
+                    add("INVALID_CHART", definition_path)
+                    continue
+                if name in ancestor_names:
+                    add("HIERARCHY_CYCLE", definition_path)
+                    continue
+                state_paths.add(value_path)
+                if not _is_object(state):
+                    add("INVALID_CHART", definition_path)
+                    continue
+                for key in state:
+                    if key not in STATE_KEYS:
+                        add("INVALID_CHART", f"{definition_path}.{key}")
+                if "history" in state and not isinstance(state.get("history"), bool):
+                    add("INVALID_CHART", f"{definition_path}.history")
+                if "entry" in state:
+                    validate_effects(state["entry"], f"{definition_path}.entry")
+                if "exit" in state:
+                    validate_effects(state["exit"], f"{definition_path}.exit")
+                if "initial" in state and not _is_non_empty_string(state.get("initial")):
+                    add("INVALID_CHART", f"{definition_path}.initial")
+                if "substates" in state:
+                    substates = state.get("substates")
+                    if not _is_object(substates) or len(substates) == 0:
+                        add("INVALID_CHART", f"{definition_path}.substates")
+                    else:
+                        if not _is_non_empty_string(state.get("initial")):
+                            add("MISSING_INITIAL", f"{definition_path}.initial")
+                        elif state.get("initial") not in substates:
+                            add("UNKNOWN_STATE", f"{definition_path}.initial")
+                        walk_states(
+                            substates,
+                            value_path,
+                            f"{definition_path}.substates",
+                            ancestor_names | {name},
+                        )
+        finally:
+            seen_containers.discard(container_id)
 
     raw_states = chart.get("states")
     if not _is_object(raw_states) or len(raw_states) == 0:
         add("INVALID_CHART", "states")
     else:
-        walk_states(raw_states, "", "states")
+        walk_states(raw_states, "", "states", set())
 
     if "initial" not in chart or not _is_non_empty_string(chart.get("initial")):
         add("MISSING_INITIAL", "initial")
@@ -247,7 +325,7 @@ def lint_statechart(chart: object) -> list[dict]:
         add("UNKNOWN_STATE", "initial")
 
     raw_transitions = chart.get("transitions")
-    if not isinstance(raw_transitions, list):
+    if not isinstance(raw_transitions, list) or len(raw_transitions) == 0:
         add("INVALID_CHART", "transitions")
     else:
         seen_transitions: set[tuple[str, str, str]] = set()
@@ -304,3 +382,109 @@ def validate_statechart(chart: object) -> None:
             first["path"],
             f"Invalid statechart: {first['code']} at {first['path']}",
         )
+
+
+def create_definition(charts: object, guards: object | None = None) -> Definition:
+    if _is_object(charts):
+        raw_charts = list(charts.values())
+    elif isinstance(charts, (list, tuple)):
+        raw_charts = list(charts)
+    else:
+        raise StatechartError("INVALID_CHART", "charts", "Definition charts must be a list or map")
+    if not raw_charts:
+        raise StatechartError(
+            "INVALID_CHART", "charts", "Definition requires at least one chart"
+        )
+
+    if guards is None:
+        guards_map: dict = {}
+    elif not _is_object(guards):
+        raise StatechartError("INVALID_CHART", "guards", "Definition guards must be an object")
+    else:
+        issues: list[dict] = []
+        for name, guard in guards.items():
+            _check_guard(guard, f"guards.{name}", lambda code, path: issues.append({"code": code, "path": path}))
+        if issues:
+            first = issues[0]
+            raise StatechartError(first["code"], first["path"])
+        guards_map = copy.deepcopy(guards)
+
+    charts_by_id: dict = {}
+    for raw_chart in raw_charts:
+        if not _is_object(raw_chart):
+            raise StatechartError("INVALID_CHART", "$", "Chart must be an object")
+        chart = copy.deepcopy(raw_chart)
+        if guards_map:
+            if "guards" not in chart:
+                chart["guards"] = copy.deepcopy(guards_map)
+            elif _is_object(chart["guards"]):
+                merged = copy.deepcopy(guards_map)
+                merged.update(copy.deepcopy(chart["guards"]))
+                chart["guards"] = merged
+        validate_statechart(chart)
+        chart_id = chart["id"]
+        if chart_id in charts_by_id:
+            raise StatechartError(
+                "DUPLICATE_CHART_ID", "id", f"Duplicate chart id: {chart_id}"
+            )
+        charts_by_id[chart_id] = chart
+    return Definition(charts=charts_by_id, guards=guards_map)
+
+
+def load_definition(contract_dir: str | Path) -> Definition:
+    root = Path(contract_dir)
+    charts_dir = root / "charts"
+    if not charts_dir.is_dir():
+        raise StatechartError(
+            "MISSING_CONTRACT_FILE", "charts", f"Missing charts directory: {charts_dir}"
+        )
+    charts: list[object] = []
+    for file in sorted(charts_dir.glob("*.json")):
+        try:
+            text = file.read_text(encoding="utf-8")
+        except OSError as exc:
+            raise StatechartError(
+                "MISSING_CONTRACT_FILE", file.name, f"Could not read chart file: {file.name}"
+            ) from exc
+        try:
+            chart = parse_chart_json(text)
+        except StatechartError as exc:
+            raise StatechartError(exc.code, exc.path, f"{exc.message} ({file.name})") from exc
+        charts.append(chart)
+    return create_definition(charts)
+
+
+def state_path(definition: object, chart_id: str, path: str) -> dict:
+    charts = definition.charts if isinstance(definition, Definition) else (
+        definition.get("charts") if _is_object(definition) else None
+    )
+    if not _is_object(charts) or chart_id not in charts:
+        raise StatechartError("UNKNOWN_CHART", str(chart_id), f"Unknown chart: {chart_id}")
+    if not _is_non_empty_string(path):
+        raise StatechartError("UNKNOWN_STATE", str(path), "State path must be a string")
+    chart = charts[chart_id]
+    parts = path.split(".")
+    states = chart.get("states") if _is_object(chart) else None
+    state = None
+    for index, name in enumerate(parts):
+        if not _is_object(states) or name not in states or not _is_object(states[name]):
+            raise StatechartError("UNKNOWN_STATE", path, f"Unknown state: {path}")
+        state = states[name]
+        if index < len(parts) - 1:
+            states = state.get("substates")
+    assert _is_object(state)
+    parent = ".".join(parts[:-1]) if len(parts) > 1 else None
+    substates = state.get("substates")
+    children = (
+        [f"{path}.{name}" for name in substates] if _is_object(substates) else []
+    )
+    initial_value = state.get("initial")
+    initial = f"{path}.{initial_value}" if _is_non_empty_string(initial_value) else None
+    return {
+        "chart_id": chart_id,
+        "path": path,
+        "state": state,
+        "parent": parent,
+        "initial": initial,
+        "children": children,
+    }

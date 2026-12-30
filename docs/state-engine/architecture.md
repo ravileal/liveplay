@@ -44,6 +44,12 @@ contrato JSON v1 vive em `packages/state-engine/contract/`.
 - Validação retorna códigos estáveis (`UNKNOWN_TARGET`, `INVALID_GUARD`, ...)
   com `path` idênticos em JS e Python; o lint completo do contrato é
   `node packages/state-engine/scripts/check-contract.mjs`.
+- `createDefinition({ charts, guards })` (JS) e
+  `create_definition(charts, guards=None)`/`load_definition(contract_dir)`
+  (Python) validam os charts e produzem a `Definition` imutável indexada por
+  `id`; `statePath`/`state_path` resolve um caminho pontuado com metadados de
+  pai, inicial e filhos. Fixtures inválidos compartilhados vivem em
+  `contract/vectors/fixtures/*.json`.
 
 ### 2. Núcleo puro
 

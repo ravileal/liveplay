@@ -1,0 +1,36 @@
+{
+  "id": "invalid-keyfrom-segment",
+  "chart": {
+    "id": "fixture",
+    "version": 1,
+    "initial": "idle",
+    "events": ["GO"],
+    "channels": {
+      "work": {
+        "keyFrom": "payload.bad-segment"
+      }
+    },
+    "states": {
+      "idle": {},
+      "done": {}
+    },
+    "transitions": [
+      {
+        "from": "idle",
+        "event": "GO",
+        "target": "done",
+        "effects": [
+          {
+            "op": "do-work",
+            "channel": "work",
+            "args": {}
+          }
+        ]
+      }
+    ]
+  },
+  "expect": {
+    "code": "INVALID_CHART",
+    "path": "channels.work.keyFrom"
+  }
+}

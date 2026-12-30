@@ -1,0 +1,32 @@
+{
+  "id": "orphan-substate",
+  "chart": {
+    "id": "fixture",
+    "version": 1,
+    "initial": "idle",
+    "events": ["GO"],
+    "channels": {
+      "work": {}
+    },
+    "states": {
+      "idle": {},
+      "loading": {
+        "substates": {
+          "one": {}
+        }
+      },
+      "done": {}
+    },
+    "transitions": [
+      {
+        "from": "idle",
+        "event": "GO",
+        "target": "done"
+      }
+    ]
+  },
+  "expect": {
+    "code": "MISSING_INITIAL",
+    "path": "states.loading.initial"
+  }
+}

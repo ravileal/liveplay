@@ -6,9 +6,10 @@ lados pode gerar o próprio vetor em tempo de teste.
 
 ## Formato por família
 
-- `fixtures/*.json` (Task 1.1) — charts inválidos/válidos com `id` e `expect`
-  (`{ "code": "...", "path": "..." }` ou lista de erros), usados pelos testes de
-  validação nos dois lados.
+- `fixtures/*.json` (Task 1.1) — charts inválidos/válidos com `id`, `chart` (objeto
+  do chart) ou `raw` (texto JSON cru para casos de parse, como JSON malformado ou
+  chave duplicada) e `expect` (`[]` para chart válido, `{ "code": "...", "path":
+  "..." }` ou lista de erros), usados pelos testes de validação nos dois lados.
 - `reducer-matrix.json` (Tasks 1.2/1.3) — cada vetor tem os campos
   `{ "id", "chart", "state", "event", "expect" }`; `state` é
   `{ "value", "context", "epochId" }`, `event` é
@@ -49,6 +50,13 @@ lados pode gerar o próprio vetor em tempo de teste.
 - `DUPLICATE_TRANSITION` — mais de uma transição com mesmo `from` + `event` +
   `guard` (guarda ausente conta como a mesma chave; guardas distintas para o
   mesmo par `from`/`event` continuam válidas).
+- `HIERARCHY_CYCLE` — estado com o mesmo nome de um ancestral ou grafo de
+  `substates` cíclico em memória.
+- `INVALID_JSON` — texto JSON malformado no parse do loader.
+- `DUPLICATE_KEY` — chave repetida no objeto JSON do chart (ex.: `initial`).
+- `DUPLICATE_CHART_ID` — mais de um chart com o mesmo `id` na definição.
+- `UNKNOWN_CHART` — `statePath`/`state_path` consulta chart inexistente.
+- `MISSING_CONTRACT_FILE` — diretório/arquivo obrigatório ausente no loader.
 - Efeitos em canal com `keyFrom` (por exemplo `payload.segment` ou
   `payload.position`) omitem `key` e derivam a chave do payload do evento
   (`resolveEffectKey`/`resolve_effect_key`).

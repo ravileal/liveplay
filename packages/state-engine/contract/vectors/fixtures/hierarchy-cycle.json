@@ -1,0 +1,32 @@
+{
+  "id": "hierarchy-cycle",
+  "chart": {
+    "id": "fixture",
+    "version": 1,
+    "initial": "idle",
+    "events": ["GO"],
+    "channels": {
+      "work": {}
+    },
+    "states": {
+      "idle": {},
+      "loop": {
+        "initial": "loop",
+        "substates": {
+          "loop": {}
+        }
+      }
+    },
+    "transitions": [
+      {
+        "from": "idle",
+        "event": "GO",
+        "target": "loop"
+      }
+    ]
+  },
+  "expect": {
+    "code": "HIERARCHY_CYCLE",
+    "path": "states.loop.substates.loop"
+  }
+}

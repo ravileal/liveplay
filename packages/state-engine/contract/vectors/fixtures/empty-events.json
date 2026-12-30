@@ -1,0 +1,33 @@
+{
+  "id": "empty-events",
+  "chart": {
+    "id": "fixture",
+    "version": 1,
+    "initial": "idle",
+    "events": [],
+    "channels": {
+      "work": {}
+    },
+    "states": {
+      "idle": {},
+      "done": {}
+    },
+    "transitions": [
+      {
+        "from": "idle",
+        "event": "GO",
+        "target": "done"
+      }
+    ]
+  },
+  "expect": [
+    {
+      "code": "INVALID_CHART",
+      "path": "events"
+    },
+    {
+      "code": "UNKNOWN_EVENT",
+      "path": "transitions[0].event"
+    }
+  ]
+}

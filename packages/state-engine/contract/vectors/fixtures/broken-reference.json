@@ -1,0 +1,27 @@
+{
+  "id": "broken-reference",
+  "chart": {
+    "id": "fixture",
+    "version": 1,
+    "initial": "idle",
+    "events": ["GO"],
+    "channels": {
+      "work": {}
+    },
+    "states": {
+      "idle": {},
+      "done": {}
+    },
+    "transitions": [
+      {
+        "from": "idle",
+        "event": "GO",
+        "target": "missing"
+      }
+    ]
+  },
+  "expect": {
+    "code": "UNKNOWN_TARGET",
+    "path": "transitions[0].target"
+  }
+}

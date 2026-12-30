@@ -1,0 +1,8 @@
+{
+  "id": "malformed-json",
+  "raw": "{\n  \"id\": \"broken\",\n  \"version\": 1,\n",
+  "expect": {
+    "code": "INVALID_JSON",
+    "path": "$"
+  }
+}

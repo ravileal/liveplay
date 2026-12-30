@@ -13,7 +13,7 @@ Lint determinístico do contrato:
 
 ```bash
 node packages/state-engine/scripts/check-contract.mjs
-# contrato válido: contract: ok charts=2 schemas=2 vectors=0
+# contrato válido: contract: ok charts=2 schemas=2 vectors=10
 # inválido:        contract: FAIL <CODE> <path> (<file>)
 ```
 
@@ -231,6 +231,24 @@ lista de lint):
 | `MISSING_EFFECT_KEY` | efeito sem `key` e canal sem `keyFrom` (ou chave não derivável na resolução) |
 | `DUPLICATE_EVENT` | evento repetido em `events` |
 | `DUPLICATE_TRANSITION` | mais de uma transição com mesmo `from` + `event` + `guard` (guarda ausente conta como a mesma chave; guardas distintas para o mesmo par continuam válidas) |
+| `HIERARCHY_CYCLE` | estado com nome de ancestral ou `substates` cíclico em memória |
+| `INVALID_JSON` | JSON malformado no parse do loader |
+| `DUPLICATE_KEY` | chave repetida no objeto JSON (ex.: `initial`) |
+| `DUPLICATE_CHART_ID` | chart com `id` repetido em `createDefinition`/`load_definition` |
+| `UNKNOWN_CHART` | `statePath`/`state_path` em chart inexistente |
+| `MISSING_CONTRACT_FILE` | diretório `charts`/arquivo ausente no loader |
+
+Definição carregada (`Definition`): `createDefinition({ charts, guards })` em JS e
+`create_definition(charts, guards=None)`/`load_definition(contract_dir)` em Python
+validam os charts (mapa ou lista; `guards` compartilhadas opcionais são mescladas
+ao `guards` de cada chart, sem mutar a entrada) e expõem `charts` indexado por
+`id`, `guards` e `contractVersion`/`contract_version = 1` (objeto congelado em
+JS; dataclass frozen em Python). `statePath(def, chartId, path)` e
+`state_path(definition, chart_id, path)` resolvem um caminho pontuado e devolvem
+`{ chartId/chart_id, path, state, parent, initial, children }`, ou lançam
+`UNKNOWN_CHART`/`UNKNOWN_STATE`. `loadDefinition`/`load_definition` só leem
+`<contract_dir>/charts/*.json`; parse usa `parseStatechartJson`/`parse_chart_json`
+(estrito: JSON inválido → `INVALID_JSON` em `$`, chave repetida → `DUPLICATE_KEY`).
 
 Códigos adicionais do lint do diretório de contrato
 (`scripts/check-contract.mjs`): `MISSING_CONTRACT_FILE`, `INVALID_SCHEMA`,

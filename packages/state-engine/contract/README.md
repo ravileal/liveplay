@@ -10,6 +10,6 @@ vetores compartilhados entre JS e Python.
   `Decision` e `Rejected` (protocolo v1).
 - `charts/client-player.json` — chart de referência `clientPlayer` v1.
 - `charts/server-delivery.json` — chart de referência `serverDelivery` v1.
-- `vectors/` — vetores JSON compartilhados; formato em `vectors/README.md`.
+- `vectors/` — vetores e fixtures JSON compartilhados; formato em `vectors/README.md`.
 - Lint determinístico: `node packages/state-engine/scripts/check-contract.mjs`
-  (sai 0 e imprime `contract: ok charts=2 schemas=2 vectors=0`).
+  (sai 0 e imprime `contract: ok charts=2 schemas=2 vectors=10`).

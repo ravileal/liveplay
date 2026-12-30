@@ -1,0 +1,21 @@
+{
+  "id": "empty-transitions",
+  "chart": {
+    "id": "fixture",
+    "version": 1,
+    "initial": "idle",
+    "events": ["GO"],
+    "channels": {
+      "work": {}
+    },
+    "states": {
+      "idle": {},
+      "done": {}
+    },
+    "transitions": []
+  },
+  "expect": {
+    "code": "INVALID_CHART",
+    "path": "transitions"
+  }
+}

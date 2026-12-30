@@ -10,7 +10,7 @@ qualquer integração com o runtime do liveplay.
 
 ## Estrutura
 
-- `contract/` — schemas, charts de referência e vetores compartilhados (Onda 0.2+).
+- `contract/` — schemas, charts de referência, vetores e fixtures compartilhados (`vectors/fixtures/*.json`).
 - `js/` — pacote `@ravileal/state-engine` (ESM, sem dependências runtime).
 - `python/` — pacote `state-engine` / `state_engine` (stdlib apenas).
 - `test-harness/` — relógio virtual, deferred, observer/transporte falsos e futuros cenários.

@@ -1,0 +1,28 @@
+{
+  "id": "unknown-guard",
+  "chart": {
+    "id": "fixture",
+    "version": 1,
+    "initial": "idle",
+    "events": ["GO"],
+    "channels": {
+      "work": {}
+    },
+    "states": {
+      "idle": {},
+      "done": {}
+    },
+    "transitions": [
+      {
+        "from": "idle",
+        "event": "GO",
+        "guard": "nope",
+        "target": "done"
+      }
+    ]
+  },
+  "expect": {
+    "code": "UNKNOWN_GUARD",
+    "path": "transitions[0].guard"
+  }
+}
