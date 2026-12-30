@@ -32,7 +32,6 @@
         {
           "op": "cancel",
           "channel": "check",
-          "key": "segment",
           "args": {}
         }
       ]
@@ -43,7 +42,6 @@
         {
           "op": "cancel",
           "channel": "produce",
-          "key": "segment",
           "args": {}
         }
       ],
@@ -57,7 +55,6 @@
         {
           "op": "cancel",
           "channel": "serve",
-          "key": "segment",
           "args": {}
         }
       ]
@@ -75,7 +72,6 @@
         {
           "op": "check-segment",
           "channel": "check",
-          "key": "segment",
           "args": {}
         }
       ]
@@ -89,7 +85,6 @@
         {
           "op": "check-segment",
           "channel": "check",
-          "key": "segment",
           "args": {}
         }
       ]
@@ -103,7 +98,6 @@
         {
           "op": "check-segment",
           "channel": "check",
-          "key": "segment",
           "args": {}
         }
       ]
@@ -117,7 +111,6 @@
         {
           "op": "check-segment",
           "channel": "check",
-          "key": "segment",
           "args": {}
         }
       ]
@@ -131,7 +124,6 @@
         {
           "op": "check-segment",
           "channel": "check",
-          "key": "segment",
           "args": {}
         }
       ]
@@ -145,7 +137,6 @@
         {
           "op": "check-segment",
           "channel": "check",
-          "key": "segment",
           "args": {}
         }
       ]
@@ -158,7 +149,6 @@
         {
           "op": "serve-segment",
           "channel": "serve",
-          "key": "segment",
           "args": {}
         }
       ]
@@ -171,7 +161,6 @@
         {
           "op": "produce-segment",
           "channel": "produce",
-          "key": "segment",
           "args": {}
         }
       ]
@@ -184,7 +173,6 @@
         {
           "op": "pause-worker",
           "channel": "produce",
-          "key": "segment",
           "args": {}
         }
       ]
@@ -197,7 +185,6 @@
         {
           "op": "resume-worker",
           "channel": "produce",
-          "key": "segment",
           "args": {}
         }
       ]
@@ -210,7 +197,6 @@
         {
           "op": "serve-segment",
           "channel": "serve",
-          "key": "segment",
           "args": {}
         }
       ]
@@ -223,7 +209,6 @@
         {
           "op": "cancel-worker",
           "channel": "produce",
-          "key": "segment",
           "args": {}
         }
       ]
@@ -236,7 +221,6 @@
         {
           "op": "cancel-worker",
           "channel": "produce",
-          "key": "segment",
           "args": {}
         }
       ]
@@ -249,7 +233,6 @@
         {
           "op": "cancel-worker",
           "channel": "produce",
-          "key": "segment",
           "args": {}
         }
       ]

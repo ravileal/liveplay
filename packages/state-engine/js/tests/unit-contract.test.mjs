@@ -6,7 +6,12 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { StatechartError, lintStatechart, validateStatechart } from "../src/definition.js";
+import {
+  StatechartError,
+  lintStatechart,
+  resolveEffectKey,
+  validateStatechart,
+} from "../src/definition.js";
 
 const TESTS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const MODULE_ROOT = path.resolve(TESTS_DIR, "../..");
@@ -109,6 +114,38 @@ const INVALID_CASES = [
       chart.guards = { bad: { op: "eval", path: "payload.value" } };
     },
   },
+  {
+    name: "chart version other than 1",
+    code: "INVALID_CHART",
+    path: "version",
+    mutate(chart) {
+      chart.version = 2;
+    },
+  },
+  {
+    name: "duplicate transition",
+    code: "DUPLICATE_TRANSITION",
+    path: "transitions[1]",
+    mutate(chart) {
+      chart.transitions.push(clone(chart.transitions[0]));
+    },
+  },
+  {
+    name: "effect without key and channel without keyFrom",
+    code: "MISSING_EFFECT_KEY",
+    path: "transitions[0].effects[0].key",
+    mutate(chart) {
+      delete chart.transitions[0].effects[0].key;
+    },
+  },
+  {
+    name: "channel keyFrom is not a payload path",
+    code: "INVALID_CHART",
+    path: "channels.work.keyFrom",
+    mutate(chart) {
+      chart.channels.work.keyFrom = "segment";
+    },
+  },
 ];
 
 test("valid chart is accepted and lint does not mutate input", () => {
@@ -117,6 +154,93 @@ test("valid chart is accepted and lint does not mutate input", () => {
   assert.deepEqual(lintStatechart(chart), []);
   assert.doesNotThrow(() => validateStatechart(chart));
   assert.deepEqual(chart, before);
+});
+
+test("duplicate transitions are rejected while guarded alternatives stay valid", () => {
+  const chart = validChart();
+  chart.guards = {
+    first: { op: "eq", path: "payload.mode", value: "a" },
+    second: { op: "eq", path: "payload.mode", value: "b" },
+  };
+  chart.transitions = [
+    { from: "idle", event: "GO", guard: "first", target: "done" },
+    { from: "idle", event: "GO", guard: "second", target: "done" },
+  ];
+  assert.deepEqual(lintStatechart(chart), []);
+
+  chart.transitions.push({ from: "idle", event: "GO", guard: "first", target: "idle" });
+  assert.deepEqual(lintStatechart(chart), [
+    { code: "DUPLICATE_TRANSITION", path: "transitions[2]" },
+  ]);
+});
+
+test("keyFrom derives distinct effect keys from event payloads", () => {
+  const serverChart = readJson(path.join(CHARTS_DIR, "server-delivery.json"));
+  const requestEffect = serverChart.transitions.find(
+    (item) => item.from === "idle" && item.event === "REQUEST",
+  ).effects[0];
+  assert.equal("key" in requestEffect, false);
+  const segmentA = resolveEffectKey(
+    requestEffect,
+    serverChart.channels,
+    { type: "REQUEST", payload: { segment: "seg001" } },
+  );
+  const segmentB = resolveEffectKey(
+    requestEffect,
+    serverChart.channels,
+    { type: "REQUEST", payload: { segment: "seg002" } },
+  );
+  assert.equal(segmentA, "seg001");
+  assert.equal(segmentB, "seg002");
+  assert.notEqual(segmentA, segmentB);
+
+  const clientChart = readJson(path.join(CHARTS_DIR, "client-player.json"));
+  const seekEffect = clientChart.transitions.find(
+    (item) => item.from === "ready" && item.event === "SEEK",
+  ).effects.find((effect) => effect.op === "send-seek-demand");
+  assert.equal("key" in seekEffect, false);
+  const positionA = resolveEffectKey(
+    seekEffect,
+    clientChart.channels,
+    { type: "SEEK", payload: { position: "12.5" } },
+  );
+  const positionB = resolveEffectKey(
+    seekEffect,
+    clientChart.channels,
+    { type: "SEEK", payload: { position: "240" } },
+  );
+  assert.equal(positionA, "12.5");
+  assert.equal(positionB, "240");
+  assert.notEqual(positionA, positionB);
+
+  assert.throws(
+    () =>
+      resolveEffectKey(
+        { op: "do-work", channel: "work" },
+        { work: {} },
+        { type: "GO", payload: {} },
+      ),
+    (error) => error instanceof StatechartError && error.code === "MISSING_EFFECT_KEY",
+  );
+});
+
+test("reference charts omit constant keys on channels with keyFrom", () => {
+  for (const file of ["client-player.json", "server-delivery.json"]) {
+    const chart = readJson(path.join(CHARTS_DIR, file));
+    const effects = [];
+    const collect = (state) => {
+      for (const list of [state.entry || [], state.exit || []]) effects.push(...list);
+      for (const substate of Object.values(state.substates || {})) collect(substate);
+    };
+    for (const state of Object.values(chart.states)) collect(state);
+    for (const transition of chart.transitions) effects.push(...(transition.effects || []));
+    for (const effect of effects) {
+      const channel = chart.channels[effect.channel];
+      if (channel && channel.keyFrom) {
+        assert.equal("key" in effect, false, `${file} ${effect.op} hardcodes key`);
+      }
+    }
+  }
 });
 
 test("v1 accepts declarative guards eq/ne/exists/in", () => {

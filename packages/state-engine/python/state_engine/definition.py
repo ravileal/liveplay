@@ -37,6 +37,51 @@ def _is_non_empty_string(value: object) -> bool:
     return isinstance(value, str) and len(value) > 0
 
 
+def _is_payload_path(value: object) -> bool:
+    if not _is_non_empty_string(value):
+        return False
+    parts = value.split(".")
+    return len(parts) >= 2 and parts[0] == "payload" and all(parts[1:])
+
+
+def _read_path(root: object, path: str) -> object:
+    current = root
+    for part in path.split("."):
+        if not _is_object(current) or part not in current:
+            return None
+        current = current[part]
+    return current
+
+
+def resolve_effect_key(effect: object, channels: object, event: object) -> str:
+    if _is_object(effect) and _is_non_empty_string(effect.get("key")):
+        return effect["key"]
+    channel = None
+    if (
+        _is_object(effect)
+        and _is_non_empty_string(effect.get("channel"))
+        and _is_object(channels)
+        and effect["channel"] in channels
+    ):
+        channel = channels[effect["channel"]]
+    if not _is_object(channel) or not _is_non_empty_string(channel.get("keyFrom")):
+        raise StatechartError(
+            "MISSING_EFFECT_KEY",
+            "key",
+            "Effect has no key and its channel has no keyFrom",
+        )
+    value = _read_path(event if _is_object(event) else {}, channel["keyFrom"])
+    if isinstance(value, str) and len(value) > 0:
+        return value
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return str(value)
+    raise StatechartError(
+        "MISSING_EFFECT_KEY",
+        "key",
+        f"Effect key could not be derived from {channel['keyFrom']}",
+    )
+
+
 def lint_statechart(chart: object) -> list[dict]:
     issues: list[dict] = []
 
@@ -50,7 +95,7 @@ def lint_statechart(chart: object) -> list[dict]:
     if not _is_non_empty_string(chart.get("id")):
         add("INVALID_CHART", "id")
     version = chart.get("version")
-    if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+    if isinstance(version, bool) or not isinstance(version, int) or version != 1:
         add("INVALID_CHART", "version")
 
     for key in chart:
@@ -83,7 +128,7 @@ def lint_statechart(chart: object) -> list[dict]:
             for key in definition:
                 if key != "keyFrom":
                     add("INVALID_CHART", f"{path}.{key}")
-            if "keyFrom" in definition and not _is_non_empty_string(definition["keyFrom"]):
+            if "keyFrom" in definition and not _is_payload_path(definition["keyFrom"]):
                 add("INVALID_CHART", f"{path}.keyFrom")
             channels[name] = definition
 
@@ -205,6 +250,7 @@ def lint_statechart(chart: object) -> list[dict]:
     if not isinstance(raw_transitions, list):
         add("INVALID_CHART", "transitions")
     else:
+        seen_transitions: set[tuple[str, str, str]] = set()
         for index, transition in enumerate(raw_transitions):
             path = f"transitions[{index}]"
             if not _is_object(transition):
@@ -232,6 +278,13 @@ def lint_statechart(chart: object) -> list[dict]:
                 guard_name = transition.get("guard")
                 if not _is_non_empty_string(guard_name) or guard_name not in guard_names:
                     add("UNKNOWN_GUARD", f"{path}.guard")
+            if _is_non_empty_string(source) and _is_non_empty_string(event_name):
+                guard_key = str(transition["guard"]) if "guard" in transition else ""
+                transition_key = (source, event_name, guard_key)
+                if transition_key in seen_transitions:
+                    add("DUPLICATE_TRANSITION", path)
+                else:
+                    seen_transitions.add(transition_key)
             if "startsEpoch" in transition and not isinstance(
                 transition.get("startsEpoch"), bool
             ):

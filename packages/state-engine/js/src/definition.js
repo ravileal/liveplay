@@ -41,6 +41,49 @@ function isNonEmptyString(value) {
   return typeof value === "string" && value.length > 0;
 }
 
+function isPayloadPath(value) {
+  if (!isNonEmptyString(value)) return false;
+  const parts = value.split(".");
+  return (
+    parts.length >= 2 &&
+    parts[0] === "payload" &&
+    parts.slice(1).every((part) => part.length > 0)
+  );
+}
+
+function readPath(root, path) {
+  let current = root;
+  for (const part of path.split(".")) {
+    if (!isObject(current) || !Object.hasOwn(current, part)) return undefined;
+    current = current[part];
+  }
+  return current;
+}
+
+export function resolveEffectKey(effect, channels, event) {
+  if (isObject(effect) && isNonEmptyString(effect.key)) return effect.key;
+  const channel =
+    isObject(effect) && isNonEmptyString(effect.channel) && isObject(channels) &&
+    Object.hasOwn(channels, effect.channel)
+      ? channels[effect.channel]
+      : null;
+  if (!isObject(channel) || !isNonEmptyString(channel.keyFrom)) {
+    throw new StatechartError(
+      "MISSING_EFFECT_KEY",
+      "key",
+      "Effect has no key and its channel has no keyFrom",
+    );
+  }
+  const value = readPath(isObject(event) ? event : {}, channel.keyFrom);
+  if (typeof value === "string" && value.length > 0) return value;
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  throw new StatechartError(
+    "MISSING_EFFECT_KEY",
+    "key",
+    `Effect key could not be derived from ${channel.keyFrom}`,
+  );
+}
+
 export function lintStatechart(chart) {
   const issues = [];
   const add = (code, path) => issues.push({ code, path });
@@ -51,7 +94,7 @@ export function lintStatechart(chart) {
   }
 
   if (!isNonEmptyString(chart.id)) add("INVALID_CHART", "id");
-  if (!Number.isInteger(chart.version) || chart.version < 1) add("INVALID_CHART", "version");
+  if (chart.version !== 1) add("INVALID_CHART", "version");
 
   for (const key of Object.keys(chart)) {
     if (!CHART_KEYS.has(key)) add("INVALID_CHART", key);
@@ -86,10 +129,7 @@ export function lintStatechart(chart) {
       for (const key of Object.keys(definition)) {
         if (key !== "keyFrom") add("INVALID_CHART", `${path}.${key}`);
       }
-      if (
-        "keyFrom" in definition &&
-        !isNonEmptyString(definition.keyFrom)
-      ) {
+      if ("keyFrom" in definition && !isPayloadPath(definition.keyFrom)) {
         add("INVALID_CHART", `${path}.keyFrom`);
       }
       channels[name] = definition;
@@ -227,6 +267,7 @@ export function lintStatechart(chart) {
   if (!Array.isArray(chart.transitions)) {
     add("INVALID_CHART", "transitions");
   } else {
+    const seenTransitions = new Set();
     for (let index = 0; index < chart.transitions.length; index += 1) {
       const transition = chart.transitions[index];
       const path = `transitions[${index}]`;
@@ -255,6 +296,18 @@ export function lintStatechart(chart) {
       if ("guard" in transition) {
         if (!isNonEmptyString(transition.guard) || !guardNames.has(transition.guard)) {
           add("UNKNOWN_GUARD", `${path}.guard`);
+        }
+      }
+      if (
+        isNonEmptyString(transition.from) &&
+        isNonEmptyString(transition.event)
+      ) {
+        const guardKey = "guard" in transition ? String(transition.guard) : "";
+        const transitionKey = `${transition.from}\u0000${transition.event}\u0000${guardKey}`;
+        if (seenTransitions.has(transitionKey)) {
+          add("DUPLICATE_TRANSITION", path);
+        } else {
+          seenTransitions.add(transitionKey);
         }
       }
       if ("startsEpoch" in transition && typeof transition.startsEpoch !== "boolean") {

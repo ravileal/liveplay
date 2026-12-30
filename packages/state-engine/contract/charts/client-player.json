@@ -89,7 +89,6 @@
         {
           "op": "cancel",
           "channel": "seek",
-          "key": "seek",
           "args": {}
         }
       ],
@@ -216,13 +215,11 @@
         {
           "op": "cancel",
           "channel": "seek",
-          "key": "seek",
           "args": {}
         },
         {
           "op": "send-seek-demand",
           "channel": "seek",
-          "key": "seek",
           "args": {}
         },
         {
@@ -245,13 +242,11 @@
         {
           "op": "cancel",
           "channel": "seek",
-          "key": "seek",
           "args": {}
         },
         {
           "op": "send-seek-demand",
           "channel": "seek",
-          "key": "seek",
           "args": {}
         },
         {
@@ -274,13 +269,11 @@
         {
           "op": "cancel",
           "channel": "seek",
-          "key": "seek",
           "args": {}
         },
         {
           "op": "send-seek-demand",
           "channel": "seek",
-          "key": "seek",
           "args": {}
         },
         {
@@ -422,19 +415,6 @@
     },
     {
       "from": "idle",
-      "event": "DISPOSE",
-      "target": "idle",
-      "effects": [
-        {
-          "op": "stop-session",
-          "channel": "session",
-          "key": "session",
-          "args": {}
-        }
-      ]
-    },
-    {
-      "from": "loading",
       "event": "DISPOSE",
       "target": "idle",
       "effects": [

@@ -30,8 +30,8 @@ lados pode gerar o próprio vetor em tempo de teste.
 
 ## Códigos estáveis do lint de contrato v1
 
-- `INVALID_CHART` — estrutura/tipo inválido, campo desconhecido ou versão fora
-  de `1`.
+- `INVALID_CHART` — estrutura/tipo inválido, campo desconhecido ou versão
+  diferente de `1` (o schema exige `const: 1`).
 - `MISSING_INITIAL` — chart sem `initial` ou estado com `substates` sem
   `initial`.
 - `UNKNOWN_STATE` — `initial`, `from` ou `initial` de subestado aponta para
@@ -43,8 +43,15 @@ lados pode gerar o próprio vetor em tempo de teste.
 - `INVALID_GUARD` — guarda fora de `eq`/`ne`/`exists`/`in`, com campos
   incompatíveis ou com `eval`.
 - `MISSING_EFFECT_OP` — efeito sem `op` (ou `op` vazio).
-- `MISSING_EFFECT_KEY` — efeito sem `key` e canal sem `keyFrom`.
+- `MISSING_EFFECT_KEY` — efeito sem `key` e canal sem `keyFrom` (ou payload
+  sem o valor apontado por `keyFrom` na resolução da chave).
 - `DUPLICATE_EVENT` — evento repetido em `events`.
+- `DUPLICATE_TRANSITION` — mais de uma transição com mesmo `from` + `event` +
+  `guard` (guarda ausente conta como a mesma chave; guardas distintas para o
+  mesmo par `from`/`event` continuam válidas).
+- Efeitos em canal com `keyFrom` (por exemplo `payload.segment` ou
+  `payload.position`) omitem `key` e derivam a chave do payload do evento
+  (`resolveEffectKey`/`resolve_effect_key`).
 
 O lint completo do diretório `contract/` é rodado por
 `node packages/state-engine/scripts/check-contract.mjs`.
