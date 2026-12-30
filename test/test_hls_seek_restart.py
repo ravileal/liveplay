@@ -149,6 +149,88 @@ class RestartConfigTest(unittest.TestCase):
         self.assertEqual(stream_mod.HLS_SEGMENT_SECONDS, 4.0)
 
 
+class SeekDemandGapRebuildTest(unittest.TestCase):
+    """Seek demand must restart when the target is a missing gap segment."""
+
+    def test_no_inmemory_session_rebuilds_disk_runs_and_restarts_gap_seek(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = _engine(tmp)
+            out_dir = engine._hls_out_dir(HASH, 0)
+            os.makedirs(out_dir, exist_ok=True)
+            # Disk state: run 0 produced 0-28, run 1 produced 279-355, gap 29-278.
+            _touch(out_dir, "init.mp4")
+            for index in range(29):
+                _touch(out_dir, "seg%05d.m4s" % index)
+            _touch(out_dir, "init-1.mp4")
+            for index in range(279, 356):
+                _touch(out_dir, "seg%05d.m4s" % index)
+            _write_playlist(os.path.join(out_dir, "index.m3u8"),
+                            start=0, init="init.mp4", segments=range(29))
+            _write_playlist(os.path.join(out_dir, "run-1.m3u8"),
+                            start=279, init="init-1.mp4", segments=range(279, 356))
+            # Before: no in-memory session, target gap segment is missing.
+            self.assertNotIn(KEY, engine._hls)
+            self.assertFalse(os.path.exists(os.path.join(out_dir, "seg00065.m4s")))
+            calls = []
+            _stub_spawn(engine, calls)
+
+            with self.assertLogs(stream_mod.log, level="INFO") as captured:
+                ok = engine.hls_seek_demand(HASH, 0, 262.0)
+
+            # After: rebuilt session restarted at segment 65 (262s / 4s).
+            self.assertTrue(ok)
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(calls[0]["start_segment"], 65)
+            self.assertEqual(calls[0]["run_index"], 2)
+            entry = engine._hls[KEY]
+            self.assertEqual(entry.run_start, 65)
+            self.assertEqual(entry.requested_segment, 65)
+            self.assertEqual(entry.playlist, os.path.join(out_dir, "run-2.m3u8"))
+            self.assertEqual(len(entry.runs), 3)
+            self.assertEqual(entry.runs[-1]["start"], 65)
+            # Existing segments remain; missing target was not fabricated.
+            self.assertTrue(os.path.exists(os.path.join(out_dir, "seg00000.m4s")))
+            self.assertTrue(os.path.exists(os.path.join(out_dir, "seg00280.m4s")))
+            self.assertFalse(os.path.exists(os.path.join(out_dir, "seg00065.m4s")))
+            self.assertTrue(any("hls seek restart:" in line and "segment 65" in line
+                                for line in captured.output))
+
+    def test_stale_inmemory_session_with_mixed_ready_segments_restarts_gap_seek(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = _engine(tmp)
+            out_dir = engine._hls_out_dir(HASH, 0)
+            os.makedirs(out_dir, exist_ok=True)
+            _touch(out_dir, "init.mp4")
+            for index in range(29):
+                _touch(out_dir, "seg%05d.m4s" % index)
+            _touch(out_dir, "init-1.mp4")
+            for index in range(279, 356):
+                _touch(out_dir, "seg%05d.m4s" % index)
+            _write_playlist(os.path.join(out_dir, "index.m3u8"),
+                            start=0, init="init.mp4", segments=range(29))
+            _write_playlist(os.path.join(out_dir, "run-1.m3u8"),
+                            start=279, init="init-1.mp4", segments=range(279, 356))
+            # Stale in-memory session: original run 0 only, but disk has run-1 too.
+            proc = _FakeProc()
+            entry = stream_mod._HlsProc(proc, out_dir,
+                                        os.path.join(out_dir, "index.m3u8"))
+            engine._hls[KEY] = entry
+            calls = []
+            _stub_spawn(engine, calls)
+
+            with self.assertLogs(stream_mod.log, level="INFO") as captured:
+                ok = engine.hls_seek_demand(HASH, 0, 262.0)
+
+            self.assertTrue(ok)
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(calls[0]["start_segment"], 65)
+            self.assertIn(("terminate",), proc.events)
+            self.assertEqual(entry.run_start, 65)
+            self.assertEqual(entry.requested_segment, 65)
+            self.assertTrue(any("hls seek restart:" in line and "segment 65" in line
+                                for line in captured.output))
+
+
 class SeekRestartTest(unittest.TestCase):
     """R1-R6: when hls_seek_demand restarts the remuxer and how it spawns."""
 

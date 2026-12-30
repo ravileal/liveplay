@@ -1398,19 +1398,23 @@ class StreamEngine:
     def _current_run_produced(self, entry: "_HlsProc") -> int:
         """How many segments the current run has produced so far.
 
-        Reads the current run's playlist when it exists; entries built without
-        run metadata (the legacy direct constructors in tests) fall back to
-        the ready segment files on disk.
+        Reads the current run's playlist when it exists; falls back to counting
+        contiguous ready segments from run_start so mixed-run disk state cannot
+        inflate the current run's progress.
         """
         playlist = getattr(entry, "playlist", "") or ""
         if playlist and os.path.isfile(playlist):
             parsed = _parse_run_playlist(playlist, generation=0)
             if parsed is not None:
                 return len(parsed.get("segments") or {})
-        runs = getattr(entry, "runs", None) or []
-        if not runs or (len(runs) == 1 and entry.run_start == 0):
-            return self._ready_segment_count(entry.out_dir)
-        return 0
+        # Fallback: contiguous ready segments from this run's start only.
+        count = 0
+        sn = int(getattr(entry, "run_start", 0) or 0)
+        out_dir = entry.out_dir
+        while _file_ready(os.path.join(out_dir, "seg%05d.m4s" % sn)):
+            count += 1
+            sn += 1
+        return count
 
     @staticmethod
     def _max_real_segment(out_dir: str) -> int:
@@ -3304,6 +3308,35 @@ class StreamEngine:
         key = (str(hash_str).lower(), int(file_index))
         with self._lock:
             entry = self._hls.get(key)
+        if entry is None:
+            # No in-memory session (e.g. process restarted but HLS files remain on
+            # disk). Rebuild from disk so a seek can restart/remux without wiping
+            # existing segments; only fall back to ensure_hls when there is no disk state.
+            out_dir = self._hls_out_dir(hash_str, file_index)
+            try:
+                disk_runs = self._discover_disk_runs(out_dir)
+            except Exception:
+                disk_runs = []
+            if disk_runs:
+                last = disk_runs[-1]
+                rebuilt = _HlsProc(None, out_dir, str(last.get("playlist") or os.path.join(out_dir, "index.m3u8")),
+                                   restarts=0, started_bytes=0, run_start=int(last.get("start") or 0),
+                                   runs=disk_runs, frontier=self._max_real_segment(out_dir),
+                                   init_name=str(last.get("init") or "init.mp4"))
+                rebuilt.proc = None
+                with self._lock:
+                    entry = self._hls.setdefault(key, rebuilt)
+            else:
+                try:
+                    self.ensure_hls(hash_str, file_index)
+                except Exception as exc:  # noqa: BLE001 - demand must not break playback
+                    log.debug("hls seek demand bootstrap for %s/%s: %s", *key, exc)
+                with self._lock:
+                    entry = self._hls.get(key)
+            if entry is None:
+                return False
+        with self._lock:
+            entry = self._hls.get(key)
             if entry is None:
                 return False
             entry.last_access = time.monotonic()
@@ -3383,6 +3416,7 @@ class StreamEngine:
                 return True
             proc = entry.proc
         return proc is None or proc.poll() is not None
+
 
     def _path_probe(self, path: str, hash_str: str, file_index: int):
         """A probe closure: has ffmpeg written this file yet (non-empty)?"""

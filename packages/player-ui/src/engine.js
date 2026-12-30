@@ -455,6 +455,10 @@ export function createEngine(ctx) {
       const target = guard.target();
       try { video.currentTime = target; } catch (e) { /* seek before metadata */ }
       maybeSeekDemand(target, now);
+      const hls = state.hls;
+      if (hls && typeof hls.startLoad === 'function') {
+        try { hls.startLoad(target); } catch (e) { /* keep seeking */ }
+      }
       refreshLoading();
       // The pills repaint from here: a committed jump keeps its own waiting
       // state on screen until this lands.
