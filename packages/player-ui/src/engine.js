@@ -435,8 +435,12 @@ export function createEngine(ctx) {
     if (!hls || typeof hls.loadSource !== 'function') return;
     state.seekReloadAt = now;
     state.seekReloadGoal = goal;
-    // Avoid repeated reload loops: reload once per seek goal.
-    return;
+    try {
+      hls.loadSource(api.url(streamPath()));
+    } catch (e) {
+      return;
+    }
+    try { video.currentTime = goal; } catch (e) { /* seek before metadata */ }
   }
 
   function tickSeekGuard() {
@@ -663,7 +667,6 @@ export function createEngine(ctx) {
     guard.arm(next, Date.now(), Number(video.currentTime) || 0, { hold });
     state.seekHold = hold;
     state.seekReloadAt = 0;
-    state.seekReloadGoal = null;
     state.seekReloadGoal = null;
     try { video.currentTime = next; } catch (e) { /* seek before metadata */ }
     if (seekNeedsDemand(next)) {
