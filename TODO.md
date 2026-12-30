@@ -5,7 +5,7 @@
 Spec: `spec/56-state-engine.md`. Plano: `docs/plans/2026-12-30-state-engine.md`. Implementação em worktree/branch própria; sem integração no runtime antes da Onda 4 verde; release/deploy só com ok explícito via pipeline do hub.
 
 - [done] SE0.1 (Onda 0, fase 0.1): esqueleto extraível `packages/state-engine/`, runners `test-all.sh`/`verify-isolation.sh`, harness determinístico mínimo. Prova: `test-all.sh` = `STATE-ENGINE: PASS 24 tests (pytest 11, node 13)`; `verify-isolation.sh` = `PASS extracted test-all` + 6 fixtures negativas (`forbidden import`/`forbidden clock/random`); reviewer read-only PASS após fix round 1 (`9f55d98`, `9d7af5a`).
-- [pending] SE0.2 (fase 0.2): contrato v1 (schemas, charts `clientPlayer`/`serverDelivery`, vetores) e lint de contrato. Prova: charts válidos carregam; fixtures inválidos rejeitam com códigos estáveis nos dois lados (`UNKNOWN_TARGET` etc.).
+- [done] SE0.2 (fase 0.2): contrato v1 (schemas, charts `clientPlayer`/`serverDelivery`, vetores) e lint de contrato. Prova: charts válidos carregam; fixtures inválidos rejeitam com códigos estáveis nos dois lados; `STATE-ENGINE: PASS 64 tests (pytest 30, node 34)`; `contract: ok charts=2 schemas=2 vectors=0`; reviewer PASS após fix round 1 (`b4d2421`, `ade4b7a`).
 - [pending] SE0.3 (fase 0.3): docs base `docs/state-engine/{architecture,protocol,testing}.md`, bloco TODO e `AGENTS.md` com referência. Prova: docs sem contradição com schemas; revisão read-only PASS.
 - [pending] SE1.1: loader/validador de definição JS+Python. Prova: unit-definition verde dos dois lados com mesmos `code/path`.
 - [pending] SE1.2: reducer puro + epoch + rejeições explícitas. Prova: matriz estado × evento 100% executada; `STALE_EPOCH`/`INVALID_TRANSITION` sem mudar estado/efeitos; pureza comprovada.
