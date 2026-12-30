@@ -1,0 +1,38 @@
+# State Engine (isolado)
+
+Motor de estados client-server do player, extraível como biblioteca independente.
+Implementa a arquitetura em 5 camadas (definição declarativa, núcleo puro com
+epoch, ponte cliente, ponte servidor com single-flight e strategies) antes de
+qualquer integração com o runtime do liveplay.
+
+- Spec: `spec/56-state-engine.md`
+- Plano: `docs/plans/2026-12-30-state-engine.md`
+
+## Estrutura
+
+- `contract/` — schemas, charts de referência e vetores compartilhados (Onda 0.2+).
+- `js/` — pacote `@ravileal/state-engine` (ESM, sem dependências runtime).
+- `python/` — pacote `state-engine` / `state_engine` (stdlib apenas).
+- `test-harness/` — relógio virtual, deferred, observer/transporte falsos e futuros cenários.
+- `scripts/test-all.sh` — roda pytest e `node --test` do módulo e imprime a linha final com contagens reais.
+- `scripts/verify-isolation.sh` — varre o núcleo por imports/relógio proibidos e roda `test-all.sh` numa cópia temporária do módulo.
+
+## Comandos
+
+```bash
+bash packages/state-engine/scripts/test-all.sh
+bash packages/state-engine/scripts/verify-isolation.sh
+```
+
+`test-all.sh` sai 0 somente com as duas suítes verdes e termina com
+`STATE-ENGINE: PASS <n> tests (pytest <a>, node <b>)`.
+`verify-isolation.sh` falha nomeando `forbidden import` (entre outras
+categorias) quando o núcleo cita `app.`, `packages/player-ui`, `test/`,
+`/home/`, `liveplay`, `time`/`random`/`Math.random` ou timers.
+
+## Fronteiras
+
+O código em `js/src/` e `python/state_engine/` não importa `app.*`,
+`packages/player-ui/*`, `test/*`, DOM, HTTP nem ffmpeg, e não usa relógio ou
+random global. O reducer é puro e síncrono; I/O e timers ficam no runtime/bridge
+e chegam de volta como eventos filtrados por `epochId`.
