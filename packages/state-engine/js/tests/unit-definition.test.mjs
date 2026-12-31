@@ -243,6 +243,23 @@ test("keyFrom segments must match schema [A-Za-z0-9_]+", () => {
   }
 });
 
+test("chart version accepts only numeric 1 and rejects bool, string and other numbers", () => {
+  for (const version of [1, 1.0]) {
+    const chart = validChart();
+    chart.version = version;
+    assert.deepEqual(lintStatechart(chart), []);
+    assert.doesNotThrow(() => validateStatechart(chart));
+  }
+  for (const version of [2, 0, 1.5, true, false, "1", null]) {
+    const chart = validChart();
+    chart.version = version;
+    assert.deepEqual(lintStatechart(chart), [{ code: "INVALID_CHART", path: "version" }]);
+  }
+  const parsed = parseStatechartJson(JSON.stringify(validChart()).replace('"version":1', '"version":1.0'));
+  assert.equal(parsed.version, 1);
+  assert.deepEqual(lintStatechart(parsed), []);
+});
+
 test("resolveEffectKey formats numbers and rejects non-finite values", () => {
   const effect = { op: "do-work", channel: "work" };
   const channels = { work: { keyFrom: "payload.value" } };
@@ -254,6 +271,21 @@ test("resolveEffectKey formats numbers and rejects non-finite values", () => {
   assert.equal(key(1000.0), "1000");
   assert.equal(key(-0.0), "0");
   assert.equal(key(0), "0");
+
+  const boundaries = [
+    [1e-5, "0.00001"],
+    [1e-6, "0.000001"],
+    [1e-7, "1e-7"],
+    [1e20, "100000000000000000000"],
+    [1e21, "1e+21"],
+    [9007199254740992, "9007199254740992"],
+    [9007199254740993, "9007199254740992"],
+    [123456789012345678901, "123456789012345680000"],
+    [-1e-7, "-1e-7"],
+  ];
+  for (const [value, expected] of boundaries) {
+    assert.equal(key(value), expected, `number ${value}`);
+  }
 
   for (const value of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, true, null, {}, []]) {
     assert.throws(

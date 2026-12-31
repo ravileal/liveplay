@@ -22,10 +22,16 @@ qualquer integração com o runtime do liveplay.
 ```bash
 bash packages/state-engine/scripts/test-all.sh
 bash packages/state-engine/scripts/verify-isolation.sh
+node packages/state-engine/scripts/check-contract.mjs
+node packages/state-engine/scripts/check-coverage.mjs
+node packages/state-engine/scripts/generate-vectors.mjs --check
 ```
 
 `test-all.sh` sai 0 somente com as duas suítes verdes e termina com
-`STATE-ENGINE: PASS <n> tests (pytest <a>, node <b>)`.
+`STATE-ENGINE: PASS <n> tests (pytest <a>, node <b>)`. `check-coverage.mjs`
+imprime `coverage: states=21 transitions=95 forbidden=133 covered=228 missing=0`
+e `generate-vectors.mjs --check` confirma que a matriz commitada é reproduzível
+a partir dos charts.
 `verify-isolation.sh` falha nomeando `forbidden import` (entre outras
 categorias) quando o núcleo cita `app.`, `packages/player-ui`, `test/`,
 `/home/`, `liveplay`, `time`/`random`/`Math.random` ou timers.

@@ -109,9 +109,14 @@ read-only → commit.
   `clientPlayer` e `serverDelivery`, com estado inicial/contexto e expectativa
   (`state`, `effects`, `rejected` opcional). Os dois lados executam a mesma
   matriz.
-- **Cobertura:** `scripts/check-coverage.mjs` (ondas 1–3) falha se algum par
-  estado × evento não tiver vetor e imprime linha estável:
-  `coverage: states=<n> transitions=<n> forbidden=<n> covered=<n> missing=0`.
+- **Cobertura:** `scripts/check-coverage.mjs` (ondas 1–3) rederiva a matriz dos
+  charts com `scripts/generate-vectors.mjs` e falha se algum par estado × evento
+  não tiver vetor (ou se um vetor divergir/sobrar/duplicar); imprime linha
+  estável: `coverage: states=<n> transitions=<n> forbidden=<n> covered=<n> missing=0`
+  (`states=21 transitions=95 forbidden=133 covered=228 missing=0` na onda 1).
+  Estado = total de estados declarados (compostos incluídos); `transitions` =
+  pares cobertos com transição válida; `forbidden` = pares cobertos rejeitados;
+  `covered` = `transitions + forbidden`; `missing` = pares esperados sem vetor.
 - **Transições × jornadas:** a partir da task 3.5, cobre transições críticas e
   as jornadas obrigatórias:
   `journeys: scenarios=<n> transitions_required=<m> transitions_covered=<k> missing=0`.
@@ -120,8 +125,15 @@ read-only → commit.
 ## Contrato cruzado JS ↔ Python
 
 - Vetores são a fonte única; nenhum lado gera o próprio vetor em tempo de teste.
-- Comparação da serialização canônica da `Decision` (chaves ordenadas) depois
-  de normalizar os mesmos campos nos dois lados.
+- Comparação da serialização canônica da `Decision` (JSON compacto com chaves
+  ordenadas recursivamente) depois de normalizar os mesmos campos nos dois
+  lados; as suítes JS e Python chamam a implementação da outra linguagem em
+  subprocesso e comparam os 228 JSONs canônicos idênticos.
+- `scripts/generate-vectors.mjs` é a origem reproduzível da matriz
+  (`--check` compara byte a byte com `reducer-matrix.json`); `version` do chart
+  aceita apenas `1` numérico (`1.0` incluído) e rejeita booleano/string/outro
+  número nos dois lados; chaves numéricas de `keyFrom` seguem `String(number)`
+  do ECMAScript nos dois lados (limites `1e-5`, `1e-7`, `1e21`, `>2^53`).
 - Fixtures inválidos de chart comparam `code`/`path` idênticos nos dois lados
   (`UNKNOWN_TARGET`, `UNKNOWN_EVENT`, `MISSING_EFFECT_KEY`, ...).
 - Famílias: `fixtures/*.json` (task 1.1), `reducer-matrix.json` (1.2/1.3),

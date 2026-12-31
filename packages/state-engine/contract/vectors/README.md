@@ -28,7 +28,10 @@ lados pode gerar o próprio vetor em tempo de teste.
   - Payload dos eventos é escolhido por par para exercitar guardas e `keyFrom`
     do chart (ex.: `SEEK` leva `payload.position`; `FAILED` leva
     `payload.transient: true` e, ao sair de `seeking`, `payload.position`;
-    eventos do chart `serverDelivery` levam `payload.segment`).
+    eventos do chart `serverDelivery` levam `payload.segment`). O arquivo é
+    gerado deterministicamente a partir dos charts por
+    `scripts/generate-vectors.mjs` (`--check` falha se divergir; não editar à
+    mão).
   - Estados malformados não entram na matriz: o reducer os rejeita com
     `INVALID_STATE`, devolvendo o state de entrada inalterado (mesmo
     valor/shape) e `effects: []`. `epochId` numérico integral (`2.0`) é aceito
@@ -45,8 +48,14 @@ lados pode gerar o próprio vetor em tempo de teste.
 - Chaves em ordem estável (ordem declarada no arquivo); números de epoch são
   inteiros `>= 0`; `payload`/`context`/`args` são objetos JSON.
 - Campos opcionais são omitidos quando ausentes; `null` não substitui omissão.
-- O teste cruzado compara a serialização canônica da decisão (chaves ordenadas)
-  depois de normalizar os mesmos campos nos dois lados.
+- O teste cruzado compara a serialização canônica da decisão (JSON compacto
+  com chaves ordenadas recursivamente) depois de normalizar os mesmos campos
+  nos dois lados.
+- `scripts/check-coverage.mjs` imprime
+  `coverage: states=<n> transitions=<n> forbidden=<n> covered=<n> missing=0`.
+- `version` do chart aceita apenas `1` numérico (`1.0` é aceito como `1`;
+  booleano/string/não finito rejeitados); números em `keyFrom` são formatados
+  como `String(number)` do ECMAScript nos dois lados.
 
 ## Códigos estáveis do lint de contrato v1
 

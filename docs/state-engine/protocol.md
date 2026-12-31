@@ -24,7 +24,7 @@ Objeto JSON com chaves conhecidas apenas (`additionalProperties: false`):
 | Campo | Tipo | Regra |
 |---|---|---|
 | `id` | string | não vazio, único entre charts |
-| `version` | inteiro | exatamente `1` (`const: 1`) |
+| `version` | numérico integral | exatamente `1` (`const: 1`; `1.0` equivale a `1`, booleano/string/outro número é rejeitado) |
 | `initial` | string | caminho de estado existente |
 | `events` | array de strings | nomes não vazios, únicos, pelo menos 1 |
 | `channels` | objeto | nome do canal → `{}` ou `{ "keyFrom": "payload.<campo>" }` |
@@ -75,7 +75,10 @@ Canal:
 dentro do payload do evento que originou o efeito. Na resolução da chave
 (`resolveEffectKey` em JS, `resolve_effect_key` em Python), o valor do payload
 precisa ser string não vazia ou número finito e vira string; caso contrário o
-erro é `MISSING_EFFECT_KEY` com `path = "key"`.
+erro é `MISSING_EFFECT_KEY` com `path = "key"`. Números finitos usam a
+formatação canônica de `String(number)` do ECMAScript nos dois lados
+(`1.0` → `"1"`, `1e-5` → `"0.00001"`, `1e-7` → `"1e-7"`, `1e21` → `"1e+21"`,
+inteiros acima de `2^53` arredondam como `Number`).
 
 Guarda:
 
@@ -262,7 +265,7 @@ lista de lint):
 
 | Código | Causa |
 |---|---|
-| `INVALID_CHART` | estrutura/tipo inválido, campo desconhecido ou `version` diferente de `1` |
+| `INVALID_CHART` | estrutura/tipo inválido, campo desconhecido ou `version` diferente de `1` numérico (`1.0` é aceito como `1`; booleano/string/não finito rejeitados) |
 | `MISSING_INITIAL` | chart sem `initial` ou estado com `substates` sem `initial` |
 | `UNKNOWN_STATE` | `initial`, `from` ou `initial` de subestado aponta estado inexistente |
 | `UNKNOWN_TARGET` | `target` de transição não existe no chart |
@@ -308,6 +311,42 @@ Códigos adicionais do lint do diretório de contrato
 `INVALID_JSON`, `DUPLICATE_CHART_ID`, `MISSING_CHART_ID` e `INVALID_ARGUMENT`
 (uso incorreto de `--contract-dir`).
 
+## Cobertura e proveniência dos vetores
+
+A matriz `contract/vectors/reducer-matrix.json` é gerada de forma determinística
+a partir dos charts por `scripts/generate-vectors.mjs`:
+
+```bash
+node packages/state-engine/scripts/generate-vectors.mjs          # regenera a matriz
+node packages/state-engine/scripts/generate-vectors.mjs --check  # falha se a matriz commitada divergir
+node packages/state-engine/scripts/check-coverage.mjs            # cobertura + validação da matriz
+```
+
+O gerador percorre cada chart em ordem estável (`id` do chart, estados em
+pré-ordem, eventos na ordem declarada), monta o payload determinístico a partir
+das guardas e canais `keyFrom` do chart (valores de amostra fixos em
+`SAMPLE_PAYLOAD_VALUES`) e calcula `expect` com o reducer JS puro; não usa
+relógio, `random` nem rede. `check-coverage.mjs` recalcula a matriz esperada e
+compara cada vetor commitado, então qualquer vetor ausente, extra, duplicado ou
+divergente do chart falha o comando. A linha estável de saída é:
+
+```text
+coverage: states=<n> transitions=<n> forbidden=<n> covered=<n> missing=0
+```
+
+- `states`: total de estados declarados nos dois charts, incluindo compostos
+  (`21`);
+- `transitions`: pares estado × evento cobertos com transição válida (`95`);
+- `forbidden`: pares cobertos rejeitados explicitamente (`133`);
+- `covered`: total de vetores válidos que casam com a matriz derivada (`228` =
+  `transitions + forbidden`);
+- `missing`: pares estado × evento esperados sem vetor válido (`0` no gate).
+
+Os testes de contrato JS e Python também comparam a serialização canônica da
+`Decision` (JSON compacto com chaves ordenadas recursivamente) entre as duas
+implementações para os 228 vetores, além de validarem cada decisão contra o
+`expect` do vetor.
+
 ## Serialização JSON
 
 Regras compartilhadas mais em `contract/vectors/README.md`:
@@ -318,7 +357,8 @@ Regras compartilhadas mais em `contract/vectors/README.md`:
 - `epochId` é inteiro `>= 0`; `payload`, `context` e `args` são objetos JSON;
 - campos opcionais são omitidos quando ausentes; `null` não substitui omissão;
 - na comparação cruzada JS ↔ Python, a decisão é serializada de forma canônica
-  (chaves ordenadas) depois de normalizar os mesmos campos nos dois lados;
+  (JSON compacto, chaves ordenadas recursivamente) depois de normalizar os
+  mesmos campos nos dois lados;
 - vetores são a fonte única de entradas e saídas esperadas; nenhum lado gera o
   próprio vetor em tempo de teste. Famílias previstas: `fixtures/*.json` (task
   1.1), `reducer-matrix.json` (tasks 1.2/1.3) e `protocol.json` (task 2.4,

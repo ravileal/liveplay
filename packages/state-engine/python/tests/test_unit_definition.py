@@ -214,6 +214,24 @@ def test_key_from_segments_must_match_schema() -> None:
         assert lint_statechart(chart) == []
 
 
+def test_chart_version_accepts_only_numeric_one_and_rejects_bool_string_other_numbers() -> None:
+    for version in (1, 1.0):
+        chart = valid_chart()
+        chart["version"] = version
+        assert lint_statechart(chart) == []
+        validate_statechart(chart)
+
+    for version in (2, 0, 1.5, True, False, "1", None):
+        chart = valid_chart()
+        chart["version"] = version
+        assert lint_statechart(chart) == [{"code": "INVALID_CHART", "path": "version"}]
+
+    raw = json.dumps(valid_chart()).replace('"version": 1', '"version": 1.0')
+    parsed = parse_chart_json(raw)
+    assert parsed["version"] == 1.0
+    assert lint_statechart(parsed) == []
+
+
 def test_resolve_effect_key_formats_numbers_and_rejects_non_finite() -> None:
     effect = {"op": "do-work", "channel": "work"}
     channels = {"work": {"keyFrom": "payload.value"}}
@@ -227,6 +245,20 @@ def test_resolve_effect_key_formats_numbers_and_rejects_non_finite() -> None:
     assert key(1000.0) == "1000"
     assert key(-0.0) == "0"
     assert key(0) == "0"
+
+    boundaries = [
+        (1e-5, "0.00001"),
+        (1e-6, "0.000001"),
+        (1e-7, "1e-7"),
+        (1e20, "100000000000000000000"),
+        (1e21, "1e+21"),
+        (9007199254740992, "9007199254740992"),
+        (9007199254740993, "9007199254740992"),
+        (123456789012345678901, "123456789012345680000"),
+        (-1e-7, "-1e-7"),
+    ]
+    for value, expected in boundaries:
+        assert key(value) == expected, f"number {value!r}"
 
     for value in (math.nan, math.inf, -math.inf, True, None, {}, []):
         with pytest.raises(StatechartError) as excinfo:

@@ -75,6 +75,56 @@ def _read_path(root: object, path: str) -> object:
     return current
 
 
+def _format_number(value: int | float) -> str:
+    """Format a finite number like ECMAScript Number::toString (JS String(value))."""
+    try:
+        number = float(value)
+    except OverflowError:
+        raise ValueError("non-finite number") from None
+    if not math.isfinite(number):
+        raise ValueError("non-finite number")
+    if number == 0:
+        return "0"
+    sign = "-" if number < 0 else ""
+    text = repr(abs(number))
+    if "e" in text:
+        mantissa, exponent_text = text.split("e", 1)
+        exponent = int(exponent_text)
+    elif "E" in text:
+        mantissa, exponent_text = text.split("E", 1)
+        exponent = int(exponent_text)
+    else:
+        mantissa, exponent = text, 0
+    if "." in mantissa:
+        int_part, frac_part = mantissa.split(".", 1)
+        digits = int_part + frac_part
+        point_pos = len(int_part) + exponent
+    else:
+        digits = mantissa
+        point_pos = len(mantissa) + exponent
+    leading_zeros = len(digits) - len(digits.lstrip("0"))
+    if leading_zeros:
+        digits = digits[leading_zeros:]
+        point_pos -= leading_zeros
+    digits = digits.rstrip("0") or "0"
+    k = len(digits)
+    n = point_pos
+    if k <= n <= 21:
+        body = digits + "0" * (n - k)
+    elif 0 < n <= 21:
+        body = digits[:n] + "." + digits[n:]
+    elif -6 < n <= 0:
+        body = "0." + "0" * (-n) + digits
+    else:
+        exponent_value = n - 1
+        exp_sign = "+" if exponent_value >= 0 else "-"
+        if k == 1:
+            body = f"{digits}e{exp_sign}{abs(exponent_value)}"
+        else:
+            body = f"{digits[0]}.{digits[1:]}e{exp_sign}{abs(exponent_value)}"
+    return sign + body
+
+
 def resolve_effect_key(effect: object, channels: object, event: object) -> str:
     if _is_object(effect) and _is_non_empty_string(effect.get("key")):
         return effect["key"]
@@ -97,12 +147,11 @@ def resolve_effect_key(effect: object, channels: object, event: object) -> str:
         return value
     if isinstance(value, bool):
         pass
-    elif isinstance(value, int):
-        return str(value)
-    elif isinstance(value, float) and math.isfinite(value):
-        if value.is_integer() and abs(value) < 1e21:
-            return str(int(value))
-        return str(value)
+    elif isinstance(value, (int, float)):
+        try:
+            return _format_number(value)
+        except ValueError:
+            pass
     raise StatechartError(
         "MISSING_EFFECT_KEY",
         "key",
@@ -179,7 +228,12 @@ def lint_statechart(chart: object) -> list[dict]:
     if not _is_non_empty_string(chart.get("id")):
         add("INVALID_CHART", "id")
     version = chart.get("version")
-    if isinstance(version, bool) or not isinstance(version, int) or version != 1:
+    if (
+        isinstance(version, bool)
+        or not isinstance(version, (int, float))
+        or not math.isfinite(version)
+        or version != 1
+    ):
         add("INVALID_CHART", "version")
 
     for key in chart:
