@@ -8,9 +8,9 @@ Regras gerais de desenvolvimento valem sempre: `~/AGENTS-DEVELOPMENT.md`.
 | Camada | Prova o quê | Fakes / harness | Onde |
 |---|---|---|---|
 | Unitários | Validação de chart, reducer puro, epoch, rejeições, strategy, cancellation registry, observer, single-flight isolado | Dados puros, fixtures JSON | `js/tests/unit-*.test.mjs`, `python/tests/test_unit_*.py` |
-| Integração de componentes | Runtime cliente + transporte/relógio falsos; bridge servidor + worker/barreira falsos; protocolo/serialização; concorrência (single-flight, joiners, cancelamento, resposta atrasada) | `test-harness/js/{fake-clock,fake-transport,deferred,recording-observer}.js`; futuros `scripted-server.js`, `fake_worker.py`, `recording_client.py` | `js/tests/integration-*.test.mjs`, `python/tests/test_integration_*.py` |
+| Integração de componentes | Runtime cliente + transporte/relógio falsos; bridge servidor + worker/barreira falsos; protocolo/serialização; concorrência (single-flight, joiners, cancelamento, resposta atrasada) | `test-harness/js/{fake-clock,fake-transport,deferred,recording-observer,scripted-server}.js`; `test-harness/python/{fake_clock,fake_worker,recording_client}.py` | `js/tests/integration-*.test.mjs`, `python/tests/test_integration_*.py` |
 | Contrato cruzado | Mesmos vetores JSON em JS e Python com saída idêntica (estado, efeitos, rejeições) | `contract/vectors/*.json` | `js/tests/contract-*.test.mjs`, `python/tests/test_contract_*.py` |
-| Jornadas de domínio | Cenários realistas J1–J11 contra o módulo isolado, com loopback JS ↔ Python | `test-harness/scenarios/*.json`, `server_stdio.py` | `js/tests/journey-*.test.mjs`, `python/tests/test_journey_*.py` |
+| Jornadas de domínio | Cenários realistas J1–J11 contra o módulo isolado, com loopback JS ↔ Python | `test-harness/scenarios/*.json` (catálogo e formato em `docs/state-engine/journeys.md`), `journey-harness.js`/`journey_harness.py`, `server_stdio.py` | `js/tests/journey-*.test.mjs`, `python/tests/test_journey_*.py` |
 | Gate | Soma de tudo + `coverage missing=0` + reviewer separado read-only | Scripts do módulo e `scripts/gate.sh` (onda 4) | `scripts/test-all.sh`, `scripts/verify-isolation.sh`, `scripts/check-coverage.mjs` |
 
 Cada fase fecha em `RED` (teste falha pelo motivo esperado e nomeado) → `GREEN`
@@ -150,8 +150,10 @@ read-only → commit.
 
 ## Jornadas de domínio
 
-Catálogo em `test-harness/scenarios/`; cada cenário mede antes/durante/depois,
-positivo/negativo, snapshots repetidos e ausência de vazamento.
+Catálogo em `test-harness/scenarios/` (`catalog.json`); formato de cenário,
+regras de snapshot e expectativas em `docs/state-engine/journeys.md`. Cada
+cenário mede antes/durante/depois, positivo/negativo, snapshots repetidos e
+ausência de vazamento.
 
 | ID | Cenário |
 |---|---|
@@ -180,19 +182,25 @@ positivo/negativo, snapshots repetidos e ausência de vazamento.
 - **JS:** `test-harness/js/fake-clock.js` (tempo virtual, timers ordenados por
   tempo e id), `deferred.js`, `fake-transport.js` (promises controladas),
   `recording-observer.js`, `scripted-server.js` (fake server protocolado com
-  single-flight, latência/out-of-order e cancel por canal/epoch).
-  Futuros: `stdio-transport.js`.
+  single-flight, latência/out-of-order e cancel por canal/epoch),
+  `journey-harness.js` (validação/runner de cenários, snapshots
+  `state/effects/observer/tokens/workers`, checkpoints e expectativas).
+  Futuro: `stdio-transport.js`.
 - **Python:** `test-harness/python/fake_clock.py` (tempo virtual em ms, ordem
-  por tempo e id), futuros `fake_worker.py`, `recording_client.py`,
-  `server_stdio.py`.
+  por tempo e id), `fake_worker.py` (`FakeWorkerTable` com gates/barreiras por
+  chamada e `cancel_only`), `recording_client.py` (`RecordingClient` thread-safe
+  com espera por contagem/evento) e `journey_harness.py` (mesmo contrato de
+  cenário/snapshot/expectativas do lado JS). Futuro: `server_stdio.py`.
 - Nenhum teste usa `sleep` real, relógio do sistema, rede, DOM, ffmpeg ou
   `random`; o tempo avança só por `advance(ms)` e respostas são liberadas por
-  deferred/barreiras.
+  deferred/barreiras (`threading.Event` no lado Python).
 - Testes de isolamento: `verify-isolation.sh` varre imports proibidos
   (`app.`, `packages/player-ui`, `test/`, `/home/`, `liveplay`), relógio/random
   global e timers, e roda `test-all.sh` numa cópia temporária do módulo.
-- Repetições comparam hash/serialização de snapshots de estado, efeitos,
-  observer, tokens, timers, workers e stats; qualquer diferença ou resíduo falha.
+- Repetições comparam snapshot/serialização de estado, efeitos, observer,
+  tokens, timers, workers e stats; `runScenarioRepeated`/`run_scenario_repeated`
+  repetem o mesmo cenário N vezes (default 2) e falham no primeiro caminho
+  divergente; qualquer diferença ou resíduo falha.
 
 ## Comandos e provas
 

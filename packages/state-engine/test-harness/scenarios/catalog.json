@@ -1,0 +1,119 @@
+{
+  "version": 1,
+  "journeys": [
+    {
+      "id": "J1",
+      "title": "Cold start → load → manifest → playing",
+      "sides": [
+        "client",
+        "loopback"
+      ],
+      "scenarios": [],
+      "transitions": []
+    },
+    {
+      "id": "J2",
+      "title": "Seek dentro do buffer pousa direto",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "scenarios": [],
+      "transitions": []
+    },
+    {
+      "id": "J3",
+      "title": "Seek além da fronteira → waiting → ready",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "scenarios": [],
+      "transitions": []
+    },
+    {
+      "id": "J4",
+      "title": "Seek para trás em gap (regressão): pede segmento alvo, não mantém pedido antigo, pousa no alvo",
+      "sides": [
+        "client",
+        "server",
+        "loopback"
+      ],
+      "scenarios": [],
+      "transitions": []
+    },
+    {
+      "id": "J5",
+      "title": "Rajada/arraste de seek (40 movimentos → 1 commit); último alvo vence",
+      "sides": [
+        "client",
+        "server",
+        "loopback"
+      ],
+      "scenarios": [],
+      "transitions": []
+    },
+    {
+      "id": "J6",
+      "title": "Resposta atrasada de epoch antigo não muda estado/UI",
+      "sides": [
+        "client",
+        "server",
+        "loopback"
+      ],
+      "scenarios": [],
+      "transitions": []
+    },
+    {
+      "id": "J7",
+      "title": "Pausa/retoma e throttle (running/throttled) sem estado inconsistente",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "scenarios": [],
+      "transitions": []
+    },
+    {
+      "id": "J8",
+      "title": "Falha transitória → retry → ready; falha terminal → error",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "scenarios": [],
+      "transitions": []
+    },
+    {
+      "id": "J9",
+      "title": "Cancelamento/desconexão libera canal e cancela worker/waiter",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "scenarios": [],
+      "transitions": []
+    },
+    {
+      "id": "J10",
+      "title": "ENDED/DISPOSE/close cancela tudo e zera tokens/timers/observers/stats",
+      "sides": [
+        "client",
+        "server",
+        "loopback"
+      ],
+      "scenarios": [],
+      "transitions": []
+    },
+    {
+      "id": "J11",
+      "title": "Prefetch em canal separado é cancelado/preemptado por seek atual",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "scenarios": [],
+      "transitions": []
+    }
+  ]
+}
