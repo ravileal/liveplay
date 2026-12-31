@@ -9,7 +9,8 @@
         "loopback"
       ],
       "scenarios": [
-        "client-j1-cold-start"
+        "client-j1-cold-start",
+        "loopback-j1-cold-start"
       ],
       "transitions": []
     },
@@ -49,7 +50,8 @@
       ],
       "scenarios": [
         "client-j4-backward-seek-gap",
-        "server-j4-gap-restart-single-flight"
+        "server-j4-gap-restart-single-flight",
+        "loopback-j4-backward-seek-gap"
       ],
       "transitions": []
     },
@@ -63,7 +65,8 @@
       ],
       "scenarios": [
         "client-j5-drag-seek-storm",
-        "server-j5-storm-one-worker-per-key"
+        "server-j5-storm-one-worker-per-key",
+        "loopback-j5-drag-seek-storm"
       ],
       "transitions": []
     },
@@ -77,7 +80,8 @@
       ],
       "scenarios": [
         "client-j6-stale-epoch-response",
-        "server-j6-stale-epoch-not-emitted"
+        "server-j6-stale-epoch-not-emitted",
+        "loopback-j6-stale-epoch-response"
       ],
       "transitions": []
     },
@@ -132,7 +136,8 @@
       ],
       "scenarios": [
         "client-j10-ended-dispose",
-        "server-j10-close-cancels-all"
+        "server-j10-close-cancels-all",
+        "loopback-j10-ended-dispose"
       ],
       "transitions": []
     },

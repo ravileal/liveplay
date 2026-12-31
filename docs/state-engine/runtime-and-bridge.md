@@ -144,6 +144,60 @@ runtime atual não agenda timers.
   protocolo, faz roundtrip `serialize`/`parse` nos dois sentidos quando
   `roundtrip: true` e converte abort do signal em `cancel`.
 
+## Loopback cruzado JS ↔ Python (stdio determinístico)
+
+`test-harness/js/stdio-transport.js` (`StdioTransport`) e
+`test-harness/python/server_stdio.py` fecham o loop cliente JS → servidor
+Python real sem rede nem relógio real:
+
+- **Processo/servidor:** `server_stdio.py` carrega o contrato, cria
+  `ServerBridge` real (`chart_id="serverDelivery"`), `RecordingClient` e
+  `FakeClock`; workers `check-segment`/`produce-segment`/`serve-segment` são
+  gates determinísticos que só vencem no tempo virtual (`check`/`serve` 100 ms;
+  chaves `manifest`/`session` fazem `CHECK_READY`, as demais `CHECK_MISSING`
+  para exercitar `producing`). Não há `sleep` real; `Condition.wait` é apenas
+  timeout de hang.
+- **Comandos JSON-lines:** `submit` (`request` é string JSON canônica gerada
+  por `serializeRequest`/validada com `parse_request`), `cancel` (`cancel`
+  canônico via `serializeCancel`/`parse_cancel`), `advance` (`{ms}`; avança o
+  relógio, libera gates vencidos em ordem temporal, espera os callbacks e
+  responde `{ok, now}`), `close` (fecha o bridge, cancela workers e devolve
+  `stats`; o processo continua respondendo `snapshot`) e `snapshot`. EOF fecha
+  o bridge (idempotente) e encerra com código 0. Nada é escrito em stdout além
+  das linhas JSON; erros de protocolo viram `{ok:false,error:{code,message}}`.
+- **Protocolo canônico:** respostas do bridge saem como linha
+  `kind:"response"` com `channel`/`key`/`epochId`/`requestId` de roteamento e
+  `response` = `serialize_response({event})`; o JS valida com `parseResponse` e
+  rejeita divergência de roteamento/epoch em `protocolErrors`/`unmatched`.
+  Números seguem o mesmo serializer ECMAScript-compatible dos dois lados.
+- **Relógio dos dois lados:** `StdioTransport.syncClock(now)` espera acks
+  pendentes, envia `advance` pela diferença e confere `now` no ack; o snapshot
+  do servidor também carrega `clock.now`, e o teste exige igualdade com o
+  `FakeClock` JS em todas as fases. `whenIdle()`/`snapshot()`/`closeBridge()`
+  fazem barreira dos comandos em voo; `shutdown()` rejeita sends pendentes,
+  fecha stdin e espera o evento `close` do filho.
+- **Adaptação do harness (sem duplicar a ponte no JS):** o runtime JS envia
+  todos os efeitos via `effectToRequest`; o `server_stdio.py` encaminha ao
+  `ServerBridge` apenas `load-source`, `send-seek-demand` e `stop-session`
+  (os demais, como `refresh-loading`/`start-load`, ficam pendentes no
+  transporte como efeitos locais). `REQUEST` usa `key` como `payload.segment`;
+  ao emitir, o adaptador traduz `SEGMENT_READY`→`MANIFEST_READY` no canal
+  `manifest`, acrescenta `payload.position` em `seek` (para o `exit` do estado
+  `seeking.requesting` resolver `keyFrom: payload.position`) e usa o `epochId`
+  do pedido cliente correspondente. `cancel` do cliente vira `CANCEL` no
+  bridge só para o pedido ativo que casa `channel`+`epochId`; cancelados não
+  emitem. Single-flight, epoch, cancelamento e `stats()` continuam no
+  `ServerBridge` real (o harness só troca a instância de `SingleFlight` por uma
+  subclasse observável para acordar a barreira de settle).
+- **Snapshot e auditoria loopback:** `{ client, server, transport }` com
+  `server.protocol.{requests,cancels,responses}` e `server.closed`; o teste
+  `js/tests/journey-loopback.test.mjs` cobre J1/J4/J5/J6/J10 em 5 repetições
+  (cenários `test-harness/scenarios/loopback-*.json`), exige coerência de alvo,
+  resposta velha não emitida/aplicada, worker cancelado (`signal_set=true`) e
+  pós-`dispose`: tokens/observer do cliente e `stats` do servidor zerados,
+  estados `idle`, gates `finished`, filho `exit=0`, sem stderr, stdio destruído
+  e nenhum `ChildProcess` órfão.
+
 Cobertura (task 2.4):
 
 - `js/tests/contract-protocol.test.mjs` e `python/tests/test_contract_protocol.py`:

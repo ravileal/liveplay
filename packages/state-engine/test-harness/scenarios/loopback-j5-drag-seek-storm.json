@@ -1,0 +1,723 @@
+{
+  "id": "loopback-j5-drag-seek-storm",
+  "side": "loopback",
+  "domain": "seek",
+  "journey": "J5",
+  "title": "J5 loopback drag storm commits one target and the server serves only that target",
+  "description": "Forty drag moves only update the local preview; the single commit sends one seek request for 400, the Python ServerBridge checks, produces and serves only 400, and the client lands on the same target.",
+  "tags": [
+    "journey",
+    "J5",
+    "loopback",
+    "drag"
+  ],
+  "steps": [
+    {
+      "action": "dispatch",
+      "at": 0,
+      "args": {
+        "event": {
+          "type": "LOAD"
+        }
+      }
+    },
+    {
+      "action": "checkpoint",
+      "at": 200,
+      "args": {
+        "label": "ready"
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 200,
+      "args": {
+        "position": 10
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 210,
+      "args": {
+        "position": 20
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 220,
+      "args": {
+        "position": 30
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 230,
+      "args": {
+        "position": 40
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 240,
+      "args": {
+        "position": 50
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 250,
+      "args": {
+        "position": 60
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 260,
+      "args": {
+        "position": 70
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 270,
+      "args": {
+        "position": 80
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 280,
+      "args": {
+        "position": 90
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 290,
+      "args": {
+        "position": 100
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 300,
+      "args": {
+        "position": 110
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 310,
+      "args": {
+        "position": 120
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 320,
+      "args": {
+        "position": 130
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 330,
+      "args": {
+        "position": 140
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 340,
+      "args": {
+        "position": 150
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 350,
+      "args": {
+        "position": 160
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 360,
+      "args": {
+        "position": 170
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 370,
+      "args": {
+        "position": 180
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 380,
+      "args": {
+        "position": 190
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 390,
+      "args": {
+        "position": 200
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 400,
+      "args": {
+        "position": 210
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 410,
+      "args": {
+        "position": 220
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 420,
+      "args": {
+        "position": 230
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 430,
+      "args": {
+        "position": 240
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 440,
+      "args": {
+        "position": 250
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 450,
+      "args": {
+        "position": 260
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 460,
+      "args": {
+        "position": 270
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 470,
+      "args": {
+        "position": 280
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 480,
+      "args": {
+        "position": 290
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 490,
+      "args": {
+        "position": 300
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 500,
+      "args": {
+        "position": 310
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 510,
+      "args": {
+        "position": 320
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 520,
+      "args": {
+        "position": 330
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 530,
+      "args": {
+        "position": 340
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 540,
+      "args": {
+        "position": 350
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 550,
+      "args": {
+        "position": 360
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 560,
+      "args": {
+        "position": 370
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 570,
+      "args": {
+        "position": 380
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 580,
+      "args": {
+        "position": 390
+      }
+    },
+    {
+      "action": "dragMove",
+      "at": 590,
+      "args": {
+        "position": 400
+      }
+    },
+    {
+      "action": "checkpoint",
+      "at": 590,
+      "args": {
+        "label": "during"
+      }
+    },
+    {
+      "action": "dragCommit",
+      "at": 600
+    },
+    {
+      "action": "checkpoint",
+      "at": 700,
+      "args": {
+        "label": "producing"
+      }
+    },
+    {
+      "action": "checkpoint",
+      "at": 800,
+      "args": {
+        "label": "serving"
+      }
+    },
+    {
+      "action": "checkpoint",
+      "at": 900,
+      "args": {
+        "label": "landed"
+      }
+    }
+  ],
+  "expect": {
+    "before": {
+      "client": {
+        "state": {
+          "value": "idle",
+          "context": {},
+          "epochId": 0
+        },
+        "tokens": [],
+        "drag": {
+          "moves": 0,
+          "preview": null,
+          "commits": 0
+        },
+        "seek_requests": [],
+        "clock": {
+          "now": 0,
+          "pending": 0
+        }
+      },
+      "server": {
+        "state": {},
+        "tokens": {
+          "active_keys": 0,
+          "active_work": 0,
+          "waiters": 0,
+          "cancelled": 0
+        },
+        "workers": {
+          "calls": [],
+          "counts": {},
+          "gates": []
+        },
+        "observer": [],
+        "clock": {
+          "now": 0,
+          "pending": 0
+        }
+      },
+      "transport": {
+        "requests": [],
+        "cancels": [],
+        "responses": [],
+        "unmatched": [],
+        "protocol_errors": []
+      }
+    },
+    "during": {
+      "client": {
+        "state": {
+          "value": "ready.playing",
+          "context": {},
+          "epochId": 1
+        },
+        "tokens": [
+          "manifest",
+          "playback"
+        ],
+        "drag": {
+          "moves": 40,
+          "preview": 400,
+          "commits": 0
+        },
+        "seek_requests": [],
+        "events": [
+          "LOAD",
+          "MANIFEST_READY"
+        ],
+        "clock": {
+          "now": 590,
+          "pending": 0
+        }
+      },
+      "server": {
+        "state": {
+          "manifest": {
+            "value": "serving",
+            "context": {},
+            "epochId": 1
+          }
+        },
+        "tokens": {
+          "active_keys": 0,
+          "active_work": 0,
+          "waiters": 0,
+          "cancelled": 0
+        },
+        "workers": {
+          "counts": {
+            "check-segment": 1,
+            "serve-segment": 1
+          }
+        },
+        "clock": {
+          "now": 590,
+          "pending": 0
+        }
+      },
+      "transport": {
+        "responses": [
+          {
+            "channel": "manifest",
+            "key": "manifest",
+            "epochId": 1,
+            "event": {
+              "type": "MANIFEST_READY",
+              "epochId": 1
+            }
+          }
+        ],
+        "unmatched": [],
+        "protocol_errors": []
+      }
+    },
+    "after": {
+      "client": {
+        "state": {
+          "value": "ready.playing",
+          "context": {},
+          "epochId": 2
+        },
+        "tokens": [
+          "manifest",
+          "playback"
+        ],
+        "drag": {
+          "moves": 40,
+          "preview": 400,
+          "commits": 1
+        },
+        "events": [
+          "LOAD",
+          "MANIFEST_READY",
+          "SEEK",
+          "SEGMENT_READY"
+        ],
+        "seek_requests": [
+          {
+            "op": "send-seek-demand",
+            "channel": "seek",
+            "key": "400",
+            "epochId": 2,
+            "aborted": false,
+            "settled": true
+          }
+        ],
+        "clock": {
+          "now": 900,
+          "pending": 0
+        }
+      },
+      "server": {
+        "state": {
+          "400": {
+            "value": "serving",
+            "context": {},
+            "epochId": 1
+          },
+          "manifest": {
+            "value": "serving",
+            "context": {},
+            "epochId": 1
+          }
+        },
+        "tokens": {
+          "active_keys": 0,
+          "active_work": 0,
+          "waiters": 0,
+          "cancelled": 0
+        },
+        "workers": {
+          "counts": {
+            "check-segment": 2,
+            "produce-segment": 1,
+            "serve-segment": 2
+          }
+        },
+        "observer": [
+          {
+            "type": "SEGMENT_READY",
+            "epochId": 1,
+            "payload": {
+              "segment": "manifest",
+              "path": "/manifest.ts"
+            }
+          },
+          {
+            "type": "SEGMENT_READY",
+            "epochId": 1,
+            "payload": {
+              "segment": "400",
+              "path": "/400.ts"
+            }
+          }
+        ],
+        "clock": {
+          "now": 900,
+          "pending": 0
+        }
+      },
+      "transport": {
+        "responses": [
+          {
+            "channel": "manifest",
+            "key": "manifest",
+            "epochId": 1,
+            "event": {
+              "type": "MANIFEST_READY",
+              "epochId": 1
+            }
+          },
+          {
+            "channel": "seek",
+            "key": "400",
+            "epochId": 2,
+            "event": {
+              "type": "SEGMENT_READY",
+              "epochId": 2,
+              "payload": {
+                "segment": "400",
+                "path": "/400.ts"
+              }
+            }
+          }
+        ],
+        "unmatched": [],
+        "protocol_errors": []
+      }
+    },
+    "positive": [
+      {
+        "phase": "during",
+        "path": "client.drag.moves",
+        "equals": 40
+      },
+      {
+        "phase": "during",
+        "path": "client.drag.preview",
+        "equals": 400
+      },
+      {
+        "phase": "during",
+        "path": "client.drag.commits",
+        "equals": 0
+      },
+      {
+        "phase": "during",
+        "path": "client.seek_requests",
+        "length": 0
+      },
+      {
+        "phase": "during",
+        "path": "server.state.400",
+        "exists": false
+      },
+      {
+        "phase": "after",
+        "path": "client.drag.commits",
+        "equals": 1
+      },
+      {
+        "phase": "after",
+        "path": "client.seek_requests",
+        "length": 1
+      },
+      {
+        "phase": "after",
+        "path": "client.seek_requests.0.key",
+        "equals": "400"
+      },
+      {
+        "phase": "after",
+        "path": "client.state.value",
+        "equals": "ready.playing"
+      },
+      {
+        "phase": "after",
+        "path": "client.state.epochId",
+        "equals": 2
+      },
+      {
+        "phase": "after",
+        "path": "client.events",
+        "length": 4
+      },
+      {
+        "phase": "after",
+        "path": "server.workers.counts.check-segment",
+        "equals": 2
+      },
+      {
+        "phase": "after",
+        "path": "server.workers.counts.produce-segment",
+        "equals": 1
+      },
+      {
+        "phase": "after",
+        "path": "server.workers.counts.serve-segment",
+        "equals": 2
+      },
+      {
+        "phase": "after",
+        "path": "server.observer.1.payload.segment",
+        "equals": "400"
+      },
+      {
+        "phase": "after",
+        "path": "transport.responses.1.event.epochId",
+        "equals": 2
+      },
+      {
+        "phase": "after",
+        "path": "transport.responses.1.event.payload.segment",
+        "equals": "400"
+      },
+      {
+        "phase": "after",
+        "path": "server.tokens.active_work",
+        "equals": 0
+      }
+    ],
+    "negative": [
+      {
+        "phase": "before",
+        "path": "client.drag.moves",
+        "equals": 1
+      },
+      {
+        "phase": "during",
+        "path": "client.seek_requests",
+        "length": 1
+      },
+      {
+        "phase": "during",
+        "path": "client.events",
+        "contains": "SEEK"
+      },
+      {
+        "phase": "during",
+        "path": "server.workers.counts.check-segment",
+        "equals": 2
+      },
+      {
+        "phase": "after",
+        "path": "client.seek_requests",
+        "length": 2
+      },
+      {
+        "phase": "after",
+        "path": "client.seek_requests.0.key",
+        "equals": "390"
+      },
+      {
+        "phase": "after",
+        "path": "client.seek_requests.0.key",
+        "equals": "10"
+      },
+      {
+        "phase": "after",
+        "path": "server.workers.counts.check-segment",
+        "equals": 3
+      },
+      {
+        "phase": "after",
+        "path": "server.workers.counts.serve-segment",
+        "equals": 3
+      },
+      {
+        "phase": "after",
+        "path": "client.events",
+        "length": 5
+      },
+      {
+        "phase": "after",
+        "path": "client.tokens",
+        "contains": "seek"
+      }
+    ]
+  }
+}

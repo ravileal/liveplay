@@ -183,8 +183,16 @@ ausência de vazamento.
   cancelados/epoch antigo. J11 usa o chart mínimo de teste `serverPrefetch` via
   `ServerBridge(..., chart_id="serverPrefetch")` porque `serverDelivery` v1 não
   declara prefetch.
-- **Loopback cruzado:** J1/J4/J5/J6/J10 via `server_stdio.py` (task 3.4), com
-  snapshots coerentes dos dois lados e processo filho encerrado.
+- **Loopback cruzado (task 3.4):** 5 cenários `loopback-*.json` em
+  `js/tests/journey-loopback.test.mjs` cobrindo J1/J4/J5/J6/J10 com runtime
+  cliente JS sobre `StdioTransport` + `server_stdio.py` (Python real
+  `ServerBridge`/`FakeClock` + workers determinísticos por gate virtual),
+  repetição N=5, snapshots `{ client, server, transport }` coerentes (mesmo
+  alvo, epoch canônico, clocks iguais, resposta velha não emitida/aplicada,
+  worker cancelado com `signal_set=true`), auditoria pós-`dispose` (`tokens` do
+  cliente zerados, `stats` do servidor zerado, estados `idle`, gates
+  `finished`, filho `exit=0`, sem stderr, stdio destruído e nenhum
+  `ChildProcess` órfão).
 - Cada jornada é repetida N=5 vezes no mesmo processo com snapshots idênticos;
   stress da onda 4 repete J4/J5 20× e rajadas de 500–1000 seeks.
 
@@ -215,6 +223,15 @@ ausência de vazamento.
   tokens, timers, workers e stats; `runScenarioRepeated`/`run_scenario_repeated`
   repetem o mesmo cenário N vezes (default 2) e falham no primeiro caminho
   divergente; qualquer diferença ou resíduo falha.
+- **Loopback determinístico:** o cenário loopback avança o relógio JS e o
+  `StdioTransport` envia `advance` ao Python, que libera os gates devidos em
+  ordem `(due, sequência)` e só responde ao ack depois de os workers
+  terminarem/escreverem as respostas; nenhum `sleep` real, `Date.now`,
+  `performance.now` ou timer é usado no caminho determinístico (o timeout de
+  barreira Python é apenas guarda de hang). Os testes diretos falham se uma
+  expectativa de cenário divergir (`JourneyExpectationError`) ou se o alvo da
+  resposta não casar com o worker do servidor; o teste final confere ausência de
+  `ChildProcess`/stdio em `process._getActiveHandles()`.
 
 ## Comandos e provas
 

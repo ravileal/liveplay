@@ -2,8 +2,8 @@
 
 Documento da Onda 3. O harness e o catálogo vivem em
 `packages/state-engine/test-harness/`; os cenários J1–J11 são preenchidos nas
-tasks 3.2 (cliente, concluída), 3.3 (servidor, concluída), 3.4 (loopback) e 3.5
-(cobertura).
+tasks 3.2 (cliente, concluída), 3.3 (servidor, concluída), 3.4 (loopback, concluída)
+e 3.5 (cobertura).
 
 ## Catálogo J1–J11
 
@@ -11,23 +11,22 @@ Fonte única: `packages/state-engine/test-harness/scenarios/catalog.json`
 (`version: 1`). Cada jornada tem `id`, `title`, `sides` (superfícies onde
 precisa ser coberta), `scenarios` (ids de cenários que a cobrem) e
 `transitions` (transições cobertas). `scenarios` lista os cenários cliente
-(`client-*.json`) e servidor (`server-*.json`); `transitions` permanece vazio
-até a task 3.5 (que calcula a matriz de cobertura) e os cenários de loopback
-entram na task 3.4.
+(`client-*.json`), servidor (`server-*.json`) e loopback (`loopback-*.json`);
+`transitions` permanece vazio até a task 3.5 (que calcula a matriz de cobertura).
 
-| ID | Cenário | Lados obrigatórios | Cliente (3.2) | Servidor (3.3) |
-|---|---|---|---|---|
-| J1 | Cold start → load → manifest → playing | cliente, loopback | `client-j1-cold-start.json` | — |
-| J2 | Seek dentro do buffer pousa direto | cliente, servidor | `client-j2-seek-in-buffer.json` | `server-j2-cached-check-ready.json` |
-| J3 | Seek além da fronteira → waiting → ready | cliente, servidor | `client-j3-seek-beyond-frontier.json` | `server-j3-missing-produce-serve.json` |
-| J4 | Seek para trás em gap (regressão): pede segmento alvo, não mantém pedido antigo, pousa no alvo | cliente, servidor, loopback | `client-j4-backward-seek-gap.json` | `server-j4-gap-restart-single-flight.json` |
-| J5 | Rajada/arraste de seek (40 movimentos → 1 commit); último alvo vence | cliente, servidor, loopback | `client-j5-drag-seek-storm.json` | `server-j5-storm-one-worker-per-key.json` |
-| J6 | Resposta atrasada de epoch antigo não muda estado/UI | cliente, servidor, loopback | `client-j6-stale-epoch-response.json` | `server-j6-stale-epoch-not-emitted.json` |
-| J7 | Pausa/retoma e throttle (`running`/`throttled`) sem estado inconsistente | cliente, servidor | `client-j7-pause-resume.json`, `client-j7-buffer-stall.json` | `server-j7-throttle-pause-resume.json` |
-| J8 | Falha transitória → retry → ready; falha terminal → error | cliente, servidor | `client-j8-transient-retry.json`, `client-j8-terminal-error.json` | `server-j8-worker-failure-retry.json` |
-| J9 | Cancelamento/desconexão libera canal e cancela worker/waiter | cliente, servidor | `client-j9-cancel-disconnect.json` | `server-j9-last-waiter-cancel.json` |
-| J10 | `ENDED`/`DISPOSE`/`close` cancela tudo e zera tokens/timers/observers/stats | cliente, servidor, loopback | `client-j10-ended-dispose.json` | `server-j10-close-cancels-all.json` |
-| J11 | Prefetch em canal separado é cancelado/preemptado por seek atual | cliente, servidor | `client-j11-prefetch-preempted.json` | `server-j11-prefetch-preempted.json` |
+| ID | Cenário | Lados obrigatórios | Cliente (3.2) | Servidor (3.3) | Loopback (3.4) |
+|---|---|---|---|---|---|
+| J1 | Cold start → load → manifest → playing | cliente, loopback | `client-j1-cold-start.json` | — | `loopback-j1-cold-start.json` |
+| J2 | Seek dentro do buffer pousa direto | cliente, servidor | `client-j2-seek-in-buffer.json` | `server-j2-cached-check-ready.json` | — |
+| J3 | Seek além da fronteira → waiting → ready | cliente, servidor | `client-j3-seek-beyond-frontier.json` | `server-j3-missing-produce-serve.json` | — |
+| J4 | Seek para trás em gap (regressão): pede segmento alvo, não mantém pedido antigo, pousa no alvo | cliente, servidor, loopback | `client-j4-backward-seek-gap.json` | `server-j4-gap-restart-single-flight.json` | `loopback-j4-backward-seek-gap.json` |
+| J5 | Rajada/arraste de seek (40 movimentos → 1 commit); último alvo vence | cliente, servidor, loopback | `client-j5-drag-seek-storm.json` | `server-j5-storm-one-worker-per-key.json` | `loopback-j5-drag-seek-storm.json` |
+| J6 | Resposta atrasada de epoch antigo não muda estado/UI | cliente, servidor, loopback | `client-j6-stale-epoch-response.json` | `server-j6-stale-epoch-not-emitted.json` | `loopback-j6-stale-epoch-response.json` |
+| J7 | Pausa/retoma e throttle (`running`/`throttled`) sem estado inconsistente | cliente, servidor | `client-j7-pause-resume.json`, `client-j7-buffer-stall.json` | `server-j7-throttle-pause-resume.json` | — |
+| J8 | Falha transitória → retry → ready; falha terminal → error | cliente, servidor | `client-j8-transient-retry.json`, `client-j8-terminal-error.json` | `server-j8-worker-failure-retry.json` | — |
+| J9 | Cancelamento/desconexão libera canal e cancela worker/waiter | cliente, servidor | `client-j9-cancel-disconnect.json` | `server-j9-last-waiter-cancel.json` | — |
+| J10 | `ENDED`/`DISPOSE`/`close` cancela tudo e zera tokens/timers/observers/stats | cliente, servidor, loopback | `client-j10-ended-dispose.json` | `server-j10-close-cancels-all.json` | `loopback-j10-ended-dispose.json` |
+| J11 | Prefetch em canal separado é cancelado/preemptado por seek atual | cliente, servidor | `client-j11-prefetch-preempted.json` | `server-j11-prefetch-preempted.json` | — |
 
 Transições no catálogo usam o objeto `{ "chart", "from", "event", "target" }`
 (mesmos nomes do statechart). A task 3.5 calcula a cobertura
@@ -379,6 +378,78 @@ Cobertura servidor:
   prefetch é suprimida e só o alvo atual emite `SEGMENT_READY` epoch 1.
   Follow-up registrado: decidir se `serverDelivery` v1 ganha prefetch/canal
   próprio antes da integração (task 5.x).
+
+## Jornadas loopback J1/J4/J5/J6/J10 (task 3.4)
+
+`js/tests/journey-loopback.test.mjs` carrega somente `loopback-*.json`
+(`loadScenarios(..., { prefix: "loopback-" })`), exige os 5 cenários cobrindo
+J1/J4/J5/J6/J10, valida snapshots `before`/`during`/`after` + regras
+positivas/negativas e roda cada cenário 5× com `runScenarioRepeated`. O
+adaptador roda o runtime cliente JS (`clientPlayer`) sobre `StdioTransport`,
+que fala JSON-lines com `test-harness/python/server_stdio.py`: um processo
+Python filho com `ServerBridge` real, `FakeClock` virtual e workers
+determinísticos (gates liberados apenas quando o relógio compartilhado chega
+ao `due` de `check`/`produce`/`serve`, sem sleep real).
+
+Comandos do servidor stdio: `submit` (envelope `request` canônico em string
+gerada por `serializeRequest` e lida com `parse_request`), `cancel`
+(`serializeCancel`/`parse_cancel`), `advance` (avança o `FakeClock`, libera
+gates vencidos em ordem de tempo e responde com ack `now`), `close` (fecha o
+bridge e cancela workers; o processo segue vivo para `snapshot`), `snapshot`.
+Respostas saem como linhas `kind: "response"` com envelope canônico
+`serialize_response`/`parseResponse`; `advance` só responde depois de os
+workers devidos terminarem e as respostas serem escritas. O transporte só
+considera resposta do par `(channel, key, epochId, requestId)` correto; alvo ou
+epoch divergente vira `protocol_errors`/`unmatched` e falha a coerência.
+
+Mapeamento de loopback (adaptador do harness Python, sem duplicar a ponte no
+JS): apenas efeitos de demanda `load-source`, `send-seek-demand` e
+`stop-session` viram `REQUEST` no `ServerBridge` (`key` = chave do efeito);
+`refresh-loading`/`start-load` permanecem efeitos locais pendentes no
+transporte, como nos cenários cliente. O emissor do bridge traduz
+`SEGMENT_READY` para `MANIFEST_READY` no canal `manifest` e inclui
+`payload.position` no alvo de `seek` (necessário para o `exit` do estado
+`seeking.requesting` cancelar o canal `seek` pela chave). Cancelamento do
+cliente vira evento `CANCEL` no bridge apenas para o pedido ativo que casa
+`channel`+`epochId`; o servidor não emite resposta para alvo cancelado.
+
+Cada snapshot loopback tem `{ client, server, transport }`:
+`client` do `createClientSnapshot` + `events`/`view`/`drag`/`seek_requests`/
+`pending_effects`/`disposed`; `server` do `create_server_snapshot` + `protocol`
+(`requests`/`cancels`/`responses`) + `closed`; `transport` com os transcripts
+de envelopes e `server_now`/`bridge_closed`. O teste valida os dois relógios
+iguais em cada fase, resposta canônica registrada nos dois lados, ausência de
+erros/unmatched, coerência de alvo cliente/servidor e auditoria pós-`dispose`:
+`tokens`/`observer`/`events` do cliente zerados, `stop-session` como único
+pedido pendente admissível, `serverAfterClose.tokens` zerado, estados do
+servidor `idle`/epoch 0, todos os gates `finished`, filho com `exit=0`, sem
+stderr, stdio destruído e nenhum `ChildProcess` ativo em
+`process._getActiveHandles()`.
+
+Cobertura loopback:
+
+- **J1** — LOAD inicia `check-segment` (canal `manifest`); durante fica
+  `checking` com gate sem sinal; em +100 ms vira `serving` com
+  `serve-segment`; em +200 ms emite `MANIFEST_READY` traduzido e o cliente
+  pousa em `ready.playing` (epoch 1), mesmo alvo `manifest` nos dois lados.
+- **J4** — seek 120 (epoch 2) chega ao bridge e entra em `producing.running`;
+  seek 30 (epoch 3) envia `cancel {channel: "seek", epochId: 2}`, que cancela o
+  worker `produce-segment` de 120 (gate `signal_set=true`, estado `cancelled`)
+  e não emite nada para 120; 30 percorre check→produce→serve e pousa em
+  `ready.playing` epoch 3 com `SEGMENT_READY` payload `segment=30`.
+- **J5** — 40 `dragMove` não geram pedido nem chave no servidor; um commit
+  gera um único `send-seek-demand` para 400; o servidor executa um worker por
+  etapa só para 400 e o cliente pousa em 400; contagens de check/produce/serve
+  = 2/1/2 (manifest + 400).
+- **J6** — seek 10 (epoch 2) fica em `producing.running` e é cancelado pelo
+  seek 20 (epoch 3) com `produce-segment` de 10 `signal_set=true`; nenhuma
+  resposta de 10 é emitida nem aplicada; só `SEGMENT_READY` epoch 3 para 20
+  pousa nos dois lados.
+- **J10** — seek 25 com worker de check pendente; `ENDED` cancela o worker
+  (`signal_set=true`, estado `cancelled`, tokens/observer do cliente zerados);
+  `DISPOSE` envia `stop-session` e inicia worker `session`; `close` fecha o
+  bridge, cancela o worker de `session`, limpa estados para `idle`/epoch 0 e
+  zera `stats()`; o filho encerra com código 0 no fim.
 
 A cobertura completa (transições × jornadas) fica na task 3.5; este documento
 é a referência de formato para todos os arquivos `client-*.json`,

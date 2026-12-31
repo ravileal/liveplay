@@ -616,16 +616,20 @@ def test_scenario_catalog_maps_j1_to_j11_and_loader_validates_files(tmp_path: Pa
     }
     client_scenarios = load_scenarios(SCENARIOS_DIR, prefix="client-")
     server_scenarios = load_scenarios(SCENARIOS_DIR, prefix="server-")
+    loopback_scenarios = load_scenarios(SCENARIOS_DIR, prefix="loopback-")
     assert len(client_scenarios) >= 11
     assert len(server_scenarios) >= 10
+    assert len(loopback_scenarios) >= 5
     for scenario in server_scenarios:
         assert scenario["side"] == "server"
+    for scenario in loopback_scenarios:
+        assert scenario["side"] == "loopback"
     for journey in catalog["journeys"]:
         assert isinstance(journey["title"], str) and journey["title"]
         assert journey["sides"] == expected_sides[journey["id"]]
         assert sorted(journey["scenarios"]) == sorted(
             scenario["id"]
-            for scenario in client_scenarios + server_scenarios
+            for scenario in client_scenarios + server_scenarios + loopback_scenarios
             if scenario.get("journey") == journey["id"]
         )
         assert len(journey["scenarios"]) > 0
@@ -633,7 +637,7 @@ def test_scenario_catalog_maps_j1_to_j11_and_loader_validates_files(tmp_path: Pa
 
     assert len(load_scenarios(SCENARIOS_DIR)) == len(client_scenarios) + len(
         server_scenarios
-    )
+    ) + len(loopback_scenarios)
 
     minimal = {
         "id": "valid-scenario",

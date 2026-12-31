@@ -1,0 +1,515 @@
+{
+  "id": "loopback-j4-backward-seek-gap",
+  "side": "loopback",
+  "domain": "seek",
+  "journey": "J4",
+  "title": "J4 loopback backward seek into gap cancels the old worker and lands on the new target",
+  "description": "After seeking to 120, the JS client seeks back to 30 over stdio. The cancel envelope reaches the real Python ServerBridge, cancels the produce worker for 120, and only the target 30 crosses check/produce/serve and lands in both sides.",
+  "tags": [
+    "journey",
+    "J4",
+    "loopback",
+    "regression"
+  ],
+  "steps": [
+    {
+      "action": "dispatch",
+      "at": 0,
+      "args": {
+        "event": {
+          "type": "LOAD"
+        }
+      }
+    },
+    {
+      "action": "checkpoint",
+      "at": 200,
+      "args": {
+        "label": "ready"
+      }
+    },
+    {
+      "action": "dispatch",
+      "at": 1000,
+      "args": {
+        "event": {
+          "type": "SEEK",
+          "payload": {
+            "position": 120
+          }
+        }
+      }
+    },
+    {
+      "action": "dispatch",
+      "at": 1100,
+      "args": {
+        "event": {
+          "type": "SEEK",
+          "payload": {
+            "position": 30
+          }
+        }
+      }
+    },
+    {
+      "action": "checkpoint",
+      "at": 1100,
+      "args": {
+        "label": "during"
+      }
+    },
+    {
+      "action": "checkpoint",
+      "at": 1200,
+      "args": {
+        "label": "producing"
+      }
+    },
+    {
+      "action": "checkpoint",
+      "at": 1300,
+      "args": {
+        "label": "serving"
+      }
+    },
+    {
+      "action": "checkpoint",
+      "at": 1400,
+      "args": {
+        "label": "landed"
+      }
+    }
+  ],
+  "expect": {
+    "before": {
+      "client": {
+        "state": {
+          "value": "idle",
+          "context": {},
+          "epochId": 0
+        },
+        "tokens": [],
+        "seek_requests": [],
+        "clock": {
+          "now": 0,
+          "pending": 0
+        }
+      },
+      "server": {
+        "state": {},
+        "tokens": {
+          "active_keys": 0,
+          "active_work": 0,
+          "waiters": 0,
+          "cancelled": 0
+        },
+        "workers": {
+          "calls": [],
+          "counts": {},
+          "gates": []
+        },
+        "observer": [],
+        "clock": {
+          "now": 0,
+          "pending": 0
+        }
+      },
+      "transport": {
+        "requests": [],
+        "cancels": [],
+        "responses": [],
+        "unmatched": [],
+        "protocol_errors": []
+      }
+    },
+    "during": {
+      "client": {
+        "state": {
+          "value": "seeking.requesting",
+          "context": {},
+          "epochId": 3
+        },
+        "tokens": [
+          "manifest",
+          "playback",
+          "seek"
+        ],
+        "events": [
+          "LOAD",
+          "MANIFEST_READY",
+          "SEEK",
+          "SEEK"
+        ],
+        "seek_requests": [
+          {
+            "op": "send-seek-demand",
+            "channel": "seek",
+            "key": "120",
+            "epochId": 2,
+            "aborted": true,
+            "settled": true
+          },
+          {
+            "op": "send-seek-demand",
+            "channel": "seek",
+            "key": "30",
+            "epochId": 3,
+            "aborted": false,
+            "settled": false
+          }
+        ],
+        "view": {
+          "status": "seeking",
+          "spinner": true
+        },
+        "clock": {
+          "now": 1100,
+          "pending": 0
+        }
+      },
+      "server": {
+        "state": {
+          "120": {
+            "value": "cancelled",
+            "context": {},
+            "epochId": 1
+          },
+          "30": {
+            "value": "checking",
+            "context": {},
+            "epochId": 1
+          }
+        },
+        "tokens": {
+          "active_keys": 1,
+          "active_work": 1,
+          "waiters": 1,
+          "cancelled": 0
+        },
+        "workers": {
+          "calls": [
+            {
+              "op": "check-segment",
+              "key": "manifest",
+              "epochId": 1
+            },
+            {
+              "op": "serve-segment",
+              "key": "manifest",
+              "epochId": 1
+            },
+            {
+              "op": "check-segment",
+              "key": "120",
+              "epochId": 1
+            },
+            {
+              "op": "produce-segment",
+              "key": "120",
+              "epochId": 1
+            },
+            {
+              "op": "check-segment",
+              "key": "30",
+              "epochId": 1
+            }
+          ]
+        },
+        "observer": [
+          {
+            "type": "SEGMENT_READY",
+            "epochId": 1,
+            "payload": {
+              "segment": "manifest",
+              "path": "/manifest.ts"
+            }
+          }
+        ],
+        "clock": {
+          "now": 1100,
+          "pending": 0
+        }
+      },
+      "transport": {
+        "responses": [
+          {
+            "channel": "manifest",
+            "key": "manifest",
+            "epochId": 1,
+            "event": {
+              "type": "MANIFEST_READY",
+              "epochId": 1,
+              "payload": {
+                "segment": "manifest",
+                "path": "/manifest.ts"
+              }
+            }
+          }
+        ],
+        "unmatched": [],
+        "protocol_errors": []
+      }
+    },
+    "after": {
+      "client": {
+        "state": {
+          "value": "ready.playing",
+          "context": {},
+          "epochId": 3
+        },
+        "tokens": [
+          "manifest",
+          "playback"
+        ],
+        "events": [
+          "LOAD",
+          "MANIFEST_READY",
+          "SEEK",
+          "SEEK",
+          "SEGMENT_READY"
+        ],
+        "seek_requests": [
+          {
+            "op": "send-seek-demand",
+            "channel": "seek",
+            "key": "120",
+            "epochId": 2,
+            "aborted": true,
+            "settled": true
+          },
+          {
+            "op": "send-seek-demand",
+            "channel": "seek",
+            "key": "30",
+            "epochId": 3,
+            "aborted": false,
+            "settled": true
+          }
+        ],
+        "view": {
+          "status": "playing",
+          "spinner": false,
+          "controls": true
+        },
+        "clock": {
+          "now": 1400,
+          "pending": 0
+        }
+      },
+      "server": {
+        "state": {
+          "120": {
+            "value": "cancelled",
+            "context": {},
+            "epochId": 1
+          },
+          "30": {
+            "value": "serving",
+            "context": {},
+            "epochId": 1
+          }
+        },
+        "tokens": {
+          "active_keys": 0,
+          "active_work": 0,
+          "waiters": 0,
+          "cancelled": 0
+        },
+        "observer": [
+          {
+            "type": "SEGMENT_READY",
+            "epochId": 1,
+            "payload": {
+              "segment": "manifest",
+              "path": "/manifest.ts"
+            }
+          },
+          {
+            "type": "SEGMENT_READY",
+            "epochId": 1,
+            "payload": {
+              "segment": "30",
+              "path": "/30.ts"
+            }
+          }
+        ],
+        "clock": {
+          "now": 1400,
+          "pending": 0
+        }
+      },
+      "transport": {
+        "responses": [
+          {
+            "channel": "manifest",
+            "key": "manifest",
+            "epochId": 1,
+            "event": {
+              "type": "MANIFEST_READY",
+              "epochId": 1,
+              "payload": {
+                "segment": "manifest",
+                "path": "/manifest.ts"
+              }
+            }
+          },
+          {
+            "channel": "seek",
+            "key": "30",
+            "epochId": 3,
+            "event": {
+              "type": "SEGMENT_READY",
+              "epochId": 3,
+              "payload": {
+                "segment": "30",
+                "path": "/30.ts"
+              }
+            }
+          }
+        ],
+        "unmatched": [],
+        "protocol_errors": []
+      }
+    },
+    "positive": [
+      {
+        "phase": "during",
+        "path": "client.state.epochId",
+        "equals": 3
+      },
+      {
+        "phase": "during",
+        "path": "client.seek_requests.0.aborted",
+        "equals": true
+      },
+      {
+        "phase": "during",
+        "path": "client.seek_requests.1.key",
+        "equals": "30"
+      },
+      {
+        "phase": "during",
+        "path": "transport.responses",
+        "length": 1
+      },
+      {
+        "phase": "during",
+        "path": "server.state.120.value",
+        "equals": "cancelled"
+      },
+      {
+        "phase": "during",
+        "path": "server.state.30.value",
+        "equals": "checking"
+      },
+      {
+        "phase": "after",
+        "path": "client.state.value",
+        "equals": "ready.playing"
+      },
+      {
+        "phase": "after",
+        "path": "client.state.epochId",
+        "equals": 3
+      },
+      {
+        "phase": "after",
+        "path": "client.events",
+        "length": 5
+      },
+      {
+        "phase": "after",
+        "path": "client.observer.4.event.payload.segment",
+        "equals": "30"
+      },
+      {
+        "phase": "after",
+        "path": "server.observer.1.payload.segment",
+        "equals": "30"
+      },
+      {
+        "phase": "after",
+        "path": "transport.responses.1.event.epochId",
+        "equals": 3
+      },
+      {
+        "phase": "after",
+        "path": "transport.responses.1.event.payload.segment",
+        "equals": "30"
+      },
+      {
+        "phase": "after",
+        "path": "server.tokens.active_work",
+        "equals": 0
+      }
+    ],
+    "negative": [
+      {
+        "phase": "before",
+        "path": "client.tokens",
+        "contains": "seek"
+      },
+      {
+        "phase": "during",
+        "path": "client.state.value",
+        "equals": "ready.playing"
+      },
+      {
+        "phase": "during",
+        "path": "server.state.30.value",
+        "equals": "serving"
+      },
+      {
+        "phase": "during",
+        "path": "transport.responses",
+        "length": 2
+      },
+      {
+        "phase": "during",
+        "path": "client.seek_requests.0.settled",
+        "equals": false
+      },
+      {
+        "phase": "after",
+        "path": "client.state.epochId",
+        "equals": 2
+      },
+      {
+        "phase": "after",
+        "path": "client.seek_requests",
+        "length": 1
+      },
+      {
+        "phase": "after",
+        "path": "client.seek_requests.1.settled",
+        "equals": false
+      },
+      {
+        "phase": "after",
+        "path": "client.tokens",
+        "contains": "seek"
+      },
+      {
+        "phase": "after",
+        "path": "server.observer",
+        "length": 3
+      },
+      {
+        "phase": "after",
+        "path": "transport.responses",
+        "length": 3
+      },
+      {
+        "phase": "after",
+        "path": "transport.responses.0.event.payload.segment",
+        "equals": "120"
+      },
+      {
+        "phase": "after",
+        "path": "client.clock.now",
+        "equals": 1300
+      }
+    ]
+  }
+}

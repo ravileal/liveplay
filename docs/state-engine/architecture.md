@@ -17,8 +17,9 @@ contrato JSON v1 vive em `packages/state-engine/contract/`.
   de flag com default desligado; até o fim da onda 4 o módulo é autocontido.
 - Estado atual da implementação: ondas 0 e 1 concluídas e camadas 3 (runtime
   cliente, fase 2.1), 4 (ponte servidor, fase 2.2), 5 (strategies, fase 2.3),
-  protocolo/serialização + integração fake cliente↔servidor (fase 2.4) e
-  jornadas cliente J1–J11 (fase 3.2) implementados.
+  protocolo/serialização + integração fake cliente↔servidor (fase 2.4),
+  jornadas cliente J1–J11 (fase 3.2), servidor J2–J11 (fase 3.3) e loopback
+  cruzado JS↔Python J1/J4/J5/J6/J10 (fase 3.4) implementados.
 
 ## Camadas
 

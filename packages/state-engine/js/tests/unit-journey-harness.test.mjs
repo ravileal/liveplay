@@ -594,10 +594,15 @@ test("scenario catalog maps J1-J11 and the loader validates scenario files", () 
   };
   const clientScenarios = loadScenarios(SCENARIOS_DIR, { prefix: "client-" });
   const serverScenarios = loadScenarios(SCENARIOS_DIR, { prefix: "server-" });
+  const loopbackScenarios = loadScenarios(SCENARIOS_DIR, { prefix: "loopback-" });
   assert.ok(clientScenarios.length >= 11);
   assert.ok(serverScenarios.length >= 10);
+  assert.ok(loopbackScenarios.length >= 5);
   for (const scenario of serverScenarios) {
     assert.equal(scenario.side, "server");
+  }
+  for (const scenario of loopbackScenarios) {
+    assert.equal(scenario.side, "loopback");
   }
   for (const journey of catalog.journeys) {
     assert.equal(typeof journey.title, "string");
@@ -605,7 +610,7 @@ test("scenario catalog maps J1-J11 and the loader validates scenario files", () 
     assert.deepEqual(journey.sides, expectedSides[journey.id]);
     assert.deepEqual(
       [...journey.scenarios].sort(),
-      [...clientScenarios, ...serverScenarios]
+      [...clientScenarios, ...serverScenarios, ...loopbackScenarios]
         .filter((scenario) => scenario.journey === journey.id)
         .map((scenario) => scenario.id)
         .sort(),
@@ -616,7 +621,7 @@ test("scenario catalog maps J1-J11 and the loader validates scenario files", () 
 
   assert.equal(
     loadScenarios(SCENARIOS_DIR).length,
-    clientScenarios.length + serverScenarios.length,
+    clientScenarios.length + serverScenarios.length + loopbackScenarios.length,
   );
 
   const minimal = {
