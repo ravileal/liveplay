@@ -225,8 +225,13 @@ ponte servidor:
   envelope/JSON inválido.
 - `parse` usa JSON estrito (rejeita JSON malformado, conteúdo extra e chave
   duplicada); `serialize` valida e emite JSON compacto canônico (chaves
-  ordenadas recursivamente) para paridade JS↔Python. `parse(serialize(x))`
-  preserva todos os campos normalizados.
+  ordenadas recursivamente, UTF-8) para paridade JS↔Python byte a byte.
+  Números em `payload` seguem `Number::toString`/`JSON.stringify` do
+  ECMAScript nos dois lados: `0.000001` → `0.000001`, `1e20` →
+  `100000000000000000000`, `1e-7` → `1e-7`, `1e21` → `1e+21`, `-0` → `0`,
+  inteiros grandes arredondam como `double`; o Python reutiliza `_format_number`
+  de `definition.py`. `parse(serialize(x))` preserva todos os campos
+  normalizados (com `-0` normalizado a `0` no JSON).
 - Vetores: `contract/vectors/protocol.json` (válidos e inválidos para os três
   envelopes, incluindo JSON cru inválido/duplicado), executados pelos testes
   `contract-protocol.test.mjs` e `test_contract_protocol.py` com comparação
@@ -395,8 +400,8 @@ Regras compartilhadas mais em `contract/vectors/README.md`:
 - `epochId` é inteiro `>= 0`; `payload`, `context` e `args` são objetos JSON;
 - campos opcionais são omitidos quando ausentes; `null` não substitui omissão;
 - na comparação cruzada JS ↔ Python, a decisão é serializada de forma canônica
-  (JSON compacto, chaves ordenadas recursivamente) depois de normalizar os
-  mesmos campos nos dois lados;
+  (JSON compacto, chaves ordenadas recursivamente, números no formato
+  ECMAScript) depois de normalizar os mesmos campos nos dois lados;
 - vetores são a fonte única de entradas e saídas esperadas; nenhum lado gera o
   próprio vetor em tempo de teste. Famílias: `fixtures/*.json` (task 1.1),
   `reducer-matrix.json` (tasks 1.2/1.3) e `protocol.json` (task 2.4, envelopes

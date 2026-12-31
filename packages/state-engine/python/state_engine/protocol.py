@@ -10,7 +10,7 @@ from __future__ import annotations
 import copy
 import json
 
-from .definition import StatechartError, parse_chart_json
+from .definition import StatechartError, _format_number, parse_chart_json
 from .epoch import normalize_epoch_id
 
 INVALID_ENVELOPE = "INVALID_ENVELOPE"
@@ -141,22 +141,33 @@ def _parse_protocol_json(text: object) -> object:
         raise
 
 
-def _canonicalize(value: object) -> object:
+def _encode_json(value: object) -> str:
+    if value is None:
+        return "null"
+    if value is True:
+        return "true"
+    if value is False:
+        return "false"
+    if isinstance(value, (int, float)):
+        return _format_number(value)
+    if isinstance(value, str):
+        return json.dumps(value, ensure_ascii=False)
     if isinstance(value, list):
-        return [_canonicalize(item) for item in value]
+        return "[" + ",".join(_encode_json(item) for item in value) + "]"
     if isinstance(value, dict):
-        return {key: _canonicalize(value[key]) for key in sorted(value)}
-    return value
+        parts: list[str] = []
+        for key in sorted(value):
+            if not isinstance(key, str):
+                raise TypeError("JSON object keys must be strings")
+            parts.append(
+                f"{json.dumps(key, ensure_ascii=False)}:{_encode_json(value[key])}"
+            )
+        return "{" + ",".join(parts) + "}"
+    raise TypeError(f"Unsupported JSON value type: {type(value).__name__}")
 
 
 def _canonical_json(value: object) -> str:
-    return json.dumps(
-        _canonicalize(value),
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
-    )
+    return _encode_json(value)
 
 
 def parse_request(text: object) -> dict:

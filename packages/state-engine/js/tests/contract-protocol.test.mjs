@@ -42,7 +42,7 @@ const OPERATIONS = {
 };
 
 function clone(value) {
-  return JSON.parse(JSON.stringify(value));
+  return structuredClone(value);
 }
 
 function canonicalize(value) {
@@ -93,6 +93,13 @@ function runVector(vector) {
     assert.notEqual(value, vector.envelope, `${vector.id}: fresh object`);
     assert.deepEqual(vector.envelope, before, `${vector.id}: input not mutated`);
     const serialized = operations.serialize(vector.envelope);
+    if (Object.hasOwn(vector, "serialized")) {
+      assert.equal(serialized, vector.serialized, `${vector.id}: serialized`);
+      const parsed = operations.parse(serialized);
+      assert.deepEqual(parsed, JSON.parse(vector.serialized), `${vector.id}: parsed`);
+      assert.equal(operations.serialize(parsed), vector.serialized, `${vector.id}: stable`);
+      return;
+    }
     assert.equal(serialized, canonicalJson(vector.expect.value), `${vector.id}: serialized`);
     const parsed = operations.parse(serialized);
     assert.deepEqual(parsed, vector.expect.value, `${vector.id}: parsed`);
@@ -249,4 +256,78 @@ sys.stdout.write(json.dumps(result, separators=(",", ":"), ensure_ascii=False))
   });
   assert.equal(pythonResults.length, vectors.length);
   assert.deepEqual(pythonResults, jsResults);
+});
+
+test("serializer numbers are byte-identical to Python for fractional, large and negative-zero cases", () => {
+  const pythonScript = `
+import json
+import sys
+
+from state_engine.protocol import serialize_request, serialize_response
+
+payload = {
+    "m6": 0.000001,
+    "e20": 1e20,
+    "m7": 1e-7,
+    "e21": 1e21,
+    "negZero": -0.0,
+    "largeInt": 9007199254740993,
+    "safeInt": 9007199254740991,
+    "fraction": 1 / 3,
+    "negativeSmall": -0.000001,
+    "negativeBig": -1e21,
+    "nested": [0.000001, 1e20, 1e-7, 1e21, -0.0, 9007199254740993],
+    "zero": 0,
+    "whole": 1.5,
+}
+response = serialize_response({"event": {"type": "NUM", "payload": payload}})
+request = serialize_request({
+    "channel": "seek",
+    "key": "42",
+    "epochId": 1,
+    "event": {"type": "send-seek-demand", "payload": payload},
+})
+sys.stdout.write(json.dumps([response, request], separators=(",", ":"), ensure_ascii=False))
+`;
+  const child = spawnSync("python3", ["-c", pythonScript], {
+    cwd: MODULE_ROOT,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      PYTHONPATH: path.join(MODULE_ROOT, "python"),
+      PYTHONDONTWRITEBYTECODE: "1",
+    },
+  });
+  assert.equal(child.status, 0, child.stderr || child.stdout);
+  const payload = {
+    m6: 0.000001,
+    e20: 1e20,
+    m7: 1e-7,
+    e21: 1e21,
+    negZero: -0,
+    largeInt: 9007199254740993,
+    safeInt: 9007199254740991,
+    fraction: 1 / 3,
+    negativeSmall: -0.000001,
+    negativeBig: -1e21,
+    nested: [0.000001, 1e20, 1e-7, 1e21, -0, 9007199254740993],
+    zero: 0,
+    whole: 1.5,
+  };
+  const jsSerialized = [
+    serializeResponse({ event: { type: "NUM", payload } }),
+    serializeRequest({
+      channel: "seek",
+      key: "42",
+      epochId: 1,
+      event: { type: "send-seek-demand", payload },
+    }),
+  ];
+  assert.deepEqual(JSON.parse(child.stdout), jsSerialized);
+  assert.match(jsSerialized[0], /"m6":0\.000001/);
+  assert.match(jsSerialized[0], /"e20":100000000000000000000/);
+  assert.match(jsSerialized[0], /"m7":1e-7/);
+  assert.match(jsSerialized[0], /"e21":1e\+21/);
+  assert.match(jsSerialized[0], /"negZero":0/);
+  assert.match(jsSerialized[0], /"largeInt":9007199254740992/);
 });

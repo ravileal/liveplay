@@ -46,7 +46,11 @@ lados pode gerar o próprio vetor em tempo de teste.
   `INVALID_ENVELOPE`, `MISSING_FIELD`, `UNKNOWN_FIELD`, `INVALID_FIELD`,
   `INVALID_JSON` ou `DUPLICATE_KEY`. Vetores com `raw` exercitam parse JSON
   estrito (malformado, chave duplicada, conteúdo extra). A serialização
-  canônica é JSON compacto com chaves ordenadas recursivamente.
+  canônica é JSON compacto com chaves ordenadas recursivamente e números no
+  formato ECMAScript (`Number::toString`/`JSON.stringify`, ex.: `0.000001`,
+  `1e20`, `1e-7`, `1e+21`, `-0` → `0`, inteiros grandes). Vetores numéricos
+  podem trazer `serialized` com a string canônica esperada (usada no lugar do
+  cálculo genérico para fixar a paridade byte a byte JS↔Python).
 - `scenarios` de jornada ficam em `test-harness/scenarios/`, não aqui.
 
 ## Regras de serialização

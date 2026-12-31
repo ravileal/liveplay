@@ -33,8 +33,11 @@ APIs espelhadas:
 
 Validação e parse nunca mutam a entrada e devolvem uma cópia normalizada. A
 serialização é JSON compacto canônico (chaves ordenadas recursivamente, UTF-8
-sem escape ASCII), então `parse(serialize(x))` preserva todos os campos
-normalizados nos dois idiomas.
+sem escape ASCII) com números formatados como `Number::toString` do ECMAScript
+nos dois idiomas (`0.000001`, `1e20` → dígitos inteiros, `1e-7`, `1e+21`,
+`-0` → `0`, inteiros grandes arredondados como `double`; Python reutiliza
+`_format_number`), então `parse(serialize(x))` preserva todos os campos
+normalizados e a string é idêntica byte a byte entre JS e Python.
 
 ### Códigos estáveis
 

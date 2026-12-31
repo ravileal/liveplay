@@ -87,6 +87,12 @@ def test_protocol_vector_matches_validator_parser_and_serializer(vector: dict) -
         assert value is not envelope, vector["id"]
         assert envelope == before, vector["id"]
         serialized = serialize(envelope)
+        if "serialized" in vector:
+            assert serialized == vector["serialized"], vector["id"]
+            parsed = parse(serialized)
+            assert parsed == json.loads(vector["serialized"]), vector["id"]
+            assert serialize(parsed) == vector["serialized"], vector["id"]
+            return
         assert serialized == canonical_json(expect["value"]), vector["id"]
         parsed = parse(serialized)
         assert parsed == expect["value"], vector["id"]
@@ -147,13 +153,13 @@ for (const vector of vectors) {
       continue;
     }
     if (vector.expect.valid) {
-      const clone = () => JSON.parse(JSON.stringify(vector.envelope));
+      const clone = () => structuredClone(vector.envelope);
       const value = validate(clone());
       const serialized = serialize(clone());
       const parsed = parse(serialized);
       result.push([vector.id, "valid", value, serialized, parsed]);
     } else {
-      validate(JSON.parse(JSON.stringify(vector.envelope)));
+      validate(structuredClone(vector.envelope));
       result.push([vector.id, "unexpected-valid"]);
     }
   } catch (error) {
@@ -194,3 +200,77 @@ process.stdout.write(JSON.stringify(result));
 
     assert len(python_results) == len(VECTORS)
     assert python_results == js_results
+
+
+def test_serializer_numbers_are_byte_identical_to_js_for_fractional_large_and_negative_zero() -> None:
+    payload = {
+        "m6": 0.000001,
+        "e20": 1e20,
+        "m7": 1e-7,
+        "e21": 1e21,
+        "negZero": -0.0,
+        "largeInt": 9007199254740993,
+        "safeInt": 9007199254740991,
+        "fraction": 1 / 3,
+        "negativeSmall": -0.000001,
+        "negativeBig": -1e21,
+        "nested": [0.000001, 1e20, 1e-7, 1e21, -0.0, 9007199254740993],
+        "zero": 0,
+        "whole": 1.5,
+    }
+    python_serialized = [
+        serialize_response({"event": {"type": "NUM", "payload": payload}}),
+        serialize_request(
+            {
+                "channel": "seek",
+                "key": "42",
+                "epochId": 1,
+                "event": {"type": "send-seek-demand", "payload": payload},
+            }
+        ),
+    ]
+    js_script = """
+import { pathToFileURL } from "node:url";
+import path from "node:path";
+
+const root = process.argv[1];
+const protocol = await import(pathToFileURL(path.join(root, "js/src/protocol.js")).href);
+const payload = {
+  m6: 0.000001,
+  e20: 1e20,
+  m7: 1e-7,
+  e21: 1e21,
+  negZero: -0.0,
+  largeInt: 9007199254740993,
+  safeInt: 9007199254740991,
+  fraction: 1 / 3,
+  negativeSmall: -0.000001,
+  negativeBig: -1e21,
+  nested: [0.000001, 1e20, 1e-7, 1e21, -0.0, 9007199254740993],
+  zero: 0,
+  whole: 1.5,
+};
+const response = protocol.serializeResponse({ event: { type: "NUM", payload } });
+const request = protocol.serializeRequest({
+  channel: "seek",
+  key: "42",
+  epochId: 1,
+  event: { type: "send-seek-demand", payload },
+});
+process.stdout.write(JSON.stringify([response, request]));
+"""
+    child = subprocess.run(
+        ["node", "--input-type=module", "-e", js_script, str(MODULE_ROOT)],
+        cwd=MODULE_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert child.returncode == 0, child.stderr or child.stdout
+    assert json.loads(child.stdout) == python_serialized
+    assert '"m6":0.000001' in python_serialized[0]
+    assert '"e20":100000000000000000000' in python_serialized[0]
+    assert '"m7":1e-7' in python_serialized[0]
+    assert '"e21":1e+21' in python_serialized[0]
+    assert '"negZero":0' in python_serialized[0]
+    assert '"largeInt":9007199254740992' in python_serialized[0]

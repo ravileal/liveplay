@@ -766,6 +766,84 @@
     }
   },
   {
+    "id": "request-numeric-payload-ecmascript",
+    "kind": "request",
+    "envelope": {
+      "channel": "seek",
+      "key": "42",
+      "epochId": 1,
+      "event": {
+        "type": "send-seek-demand",
+        "payload": {
+          "position": 0.000001,
+          "offsets": [1e20, 1e-7, -0.0]
+        }
+      }
+    },
+    "expect": {
+      "valid": true,
+      "value": {
+        "channel": "seek",
+        "key": "42",
+        "epochId": 1,
+        "event": {
+          "type": "send-seek-demand",
+          "payload": {
+            "position": 0.000001,
+            "offsets": [1e20, 1e-7, -0.0]
+          }
+        }
+      }
+    },
+    "serialized": "{\"channel\":\"seek\",\"epochId\":1,\"event\":{\"payload\":{\"offsets\":[100000000000000000000,1e-7,0],\"position\":0.000001},\"type\":\"send-seek-demand\"},\"key\":\"42\"}"
+  },
+  {
+    "id": "response-numeric-payload-ecmascript",
+    "kind": "response",
+    "envelope": {
+      "event": {
+        "type": "SEGMENT_READY",
+        "payload": {
+          "bigInt": 100000000000000000000,
+          "e20": 1e20,
+          "e21": 1e21,
+          "frac": 0.1,
+          "largeInteger": 9007199254740991,
+          "m6": 0.000001,
+          "m7": 1e-7,
+          "negative": -0.000001,
+          "negativeBig": -1e21,
+          "negZero": -0.0,
+          "smallInt": 42,
+          "wholeFloat": 1.0
+        }
+      }
+    },
+    "expect": {
+      "valid": true,
+      "value": {
+        "event": {
+          "type": "SEGMENT_READY",
+          "payload": {
+            "bigInt": 100000000000000000000,
+            "e20": 1e20,
+            "e21": 1e21,
+            "frac": 0.1,
+            "largeInteger": 9007199254740991,
+            "m6": 0.000001,
+            "m7": 1e-7,
+            "negative": -0.000001,
+            "negativeBig": -1e21,
+            "negZero": -0.0,
+            "smallInt": 42,
+            "wholeFloat": 1.0
+          }
+        }
+      }
+    },
+    "serialized": "{\"event\":{\"payload\":{\"bigInt\":100000000000000000000,\"e20\":100000000000000000000,\"e21\":1e+21,\"frac\":0.1,\"largeInteger\":9007199254740991,\"m6\":0.000001,\"m7\":1e-7,\"negZero\":0,\"negative\":-0.000001,\"negativeBig\":-1e+21,\"smallInt\":42,\"wholeFloat\":1},\"type\":\"SEGMENT_READY\"}}"
+  },
+  {
     "id": "response-invalid-string",
     "kind": "response",
     "envelope": "DONE",
