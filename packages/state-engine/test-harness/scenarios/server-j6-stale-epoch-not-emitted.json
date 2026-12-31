@@ -1,0 +1,307 @@
+{
+  "id": "server-j6-stale-epoch-not-emitted",
+  "side": "server",
+  "domain": "seek",
+  "journey": "J6",
+  "title": "J6 stale epoch response is not emitted",
+  "description": "Epoch 1 reaches serving and starts its serve worker; a new REQUEST advances to epoch 2 and cancels the old serve waiter. Releasing the old serve worker late produces no emit and no state change; only epoch 2 emits.",
+  "tags": [
+    "journey",
+    "J6",
+    "server"
+  ],
+  "steps": [
+    {
+      "action": "submit",
+      "at": 0,
+      "args": {
+        "event": {
+          "type": "REQUEST",
+          "payload": {
+            "segment": "seg6"
+          }
+        }
+      }
+    },
+    {
+      "action": "wait_worker",
+      "at": 0,
+      "args": {
+        "op": "check-segment",
+        "key": "seg6",
+        "index": 0
+      }
+    },
+    {
+      "action": "release_worker",
+      "at": 100,
+      "args": {
+        "op": "check-segment",
+        "key": "seg6",
+        "index": 0
+      }
+    },
+    {
+      "action": "wait_worker",
+      "at": 100,
+      "args": {
+        "op": "serve-segment",
+        "key": "seg6",
+        "index": 0
+      }
+    },
+    {
+      "action": "checkpoint",
+      "at": 100,
+      "args": {
+        "label": "old_serve_started"
+      }
+    },
+    {
+      "action": "submit",
+      "at": 200,
+      "args": {
+        "event": {
+          "type": "REQUEST",
+          "payload": {
+            "segment": "seg6"
+          }
+        }
+      }
+    },
+    {
+      "action": "wait_worker",
+      "at": 200,
+      "args": {
+        "op": "check-segment",
+        "key": "seg6",
+        "index": 1
+      }
+    },
+    {
+      "action": "release_worker",
+      "at": 300,
+      "args": {
+        "op": "serve-segment",
+        "key": "seg6",
+        "index": 0
+      }
+    },
+    {
+      "action": "wait_stats",
+      "at": 300,
+      "args": {
+        "expected": {
+          "active_keys": 1,
+          "active_work": 1,
+          "waiters": 1,
+          "cancelled": 0
+        }
+      }
+    },
+    {
+      "action": "checkpoint",
+      "at": 300,
+      "args": {
+        "label": "during"
+      }
+    },
+    {
+      "action": "release_worker",
+      "at": 400,
+      "args": {
+        "op": "check-segment",
+        "key": "seg6",
+        "index": 1
+      }
+    },
+    {
+      "action": "wait_worker",
+      "at": 400,
+      "args": {
+        "op": "serve-segment",
+        "key": "seg6",
+        "index": 1
+      }
+    },
+    {
+      "action": "release_worker",
+      "at": 500,
+      "args": {
+        "op": "serve-segment",
+        "key": "seg6",
+        "index": 1
+      }
+    },
+    {
+      "action": "wait_emitted",
+      "at": 500,
+      "args": {
+        "count": 1
+      }
+    }
+  ],
+  "expect": {
+    "before": {
+      "state": {
+        "seg6": {
+          "value": "idle",
+          "context": {},
+          "epochId": 0
+        }
+      },
+      "effects": [],
+      "observer": [],
+      "tokens": {
+        "active_keys": 0,
+        "active_work": 0,
+        "waiters": 0,
+        "cancelled": 0
+      },
+      "workers": {
+        "calls": [],
+        "counts": {},
+        "gates": []
+      },
+      "clock": {
+        "now": 0,
+        "pending": 0
+      }
+    },
+    "during": {
+      "state": {
+        "seg6": {
+          "value": "checking",
+          "context": {},
+          "epochId": 2
+        }
+      },
+      "observer": [],
+      "tokens": {
+        "active_keys": 1,
+        "active_work": 1,
+        "waiters": 1,
+        "cancelled": 0
+      },
+      "workers": {
+        "counts": {
+          "check-segment": 2,
+          "serve-segment": 1
+        }
+      },
+      "clock": {
+        "now": 300,
+        "pending": 0
+      }
+    },
+    "after": {
+      "state": {
+        "seg6": {
+          "value": "serving",
+          "context": {},
+          "epochId": 2
+        }
+      },
+      "observer": [
+        {
+          "type": "SEGMENT_READY",
+          "epochId": 2,
+          "payload": {
+            "segment": "seg6",
+            "path": "/seg6.ts"
+          }
+        }
+      ],
+      "tokens": {
+        "active_keys": 0,
+        "active_work": 0,
+        "waiters": 0,
+        "cancelled": 0
+      },
+      "workers": {
+        "counts": {
+          "check-segment": 2,
+          "serve-segment": 2
+        }
+      },
+      "clock": {
+        "now": 500,
+        "pending": 0
+      }
+    },
+    "positive": [
+      {
+        "phase": "before",
+        "path": "state.seg6.value",
+        "equals": "idle"
+      },
+      {
+        "phase": "during",
+        "path": "state.seg6.epochId",
+        "equals": 2
+      },
+      {
+        "phase": "during",
+        "path": "observer",
+        "length": 0
+      },
+      {
+        "phase": "during",
+        "path": "workers.counts.serve-segment",
+        "equals": 1
+      },
+      {
+        "phase": "after",
+        "path": "state.seg6.epochId",
+        "equals": 2
+      },
+      {
+        "phase": "after",
+        "path": "observer",
+        "length": 1
+      },
+      {
+        "phase": "after",
+        "path": "observer.0.epochId",
+        "equals": 2
+      },
+      {
+        "phase": "after",
+        "path": "tokens",
+        "equals": {
+          "active_keys": 0,
+          "active_work": 0,
+          "waiters": 0,
+          "cancelled": 0
+        }
+      }
+    ],
+    "negative": [
+      {
+        "phase": "before",
+        "path": "state.seg6.value",
+        "equals": "serving"
+      },
+      {
+        "phase": "during",
+        "path": "observer.0.type",
+        "equals": "SEGMENT_READY"
+      },
+      {
+        "phase": "during",
+        "path": "state.seg6.value",
+        "equals": "serving"
+      },
+      {
+        "phase": "after",
+        "path": "observer.0.epochId",
+        "equals": 1
+      },
+      {
+        "phase": "after",
+        "path": "observer",
+        "length": 2
+      }
+    ]
+  }
+}

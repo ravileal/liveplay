@@ -39,6 +39,7 @@ class ServerBridge:
         workers: dict[str, Callable[[dict, threading.Event], Any]],
         emit: Callable[[dict], None],
         clock: Any = None,
+        chart_id: str = CHART_ID,
     ) -> None:
         if not isinstance(workers, dict):
             raise TypeError("Bridge workers must be a mapping of op to callable")
@@ -53,13 +54,16 @@ class ServerBridge:
             clock, (bool, int, float, str, bytes, list, tuple, set)
         ):
             raise TypeError("Bridge clock must be an object when provided")
+        if not isinstance(chart_id, str) or len(chart_id) == 0:
+            raise ValueError("Bridge chart_id must be a non-empty string")
 
         self._definition = definition
-        self._reducer = create_reducer(definition, CHART_ID)
+        self._chart_id = chart_id
+        self._reducer = create_reducer(definition, chart_id)
         self._workers = dict(workers)
         self._emit = emit
         self._clock = clock
-        self._channels = self._resolve_channels(definition)
+        self._channels = self._resolve_channels(definition, chart_id)
         self._key_channel = self._pick_key_channel(self._channels)
         self._lock = threading.RLock()
         self._single_flight = SingleFlight()
@@ -68,15 +72,15 @@ class ServerBridge:
         self._closed = False
 
     @staticmethod
-    def _resolve_channels(definition: Any) -> dict:
+    def _resolve_channels(definition: Any, chart_id: str) -> dict:
         charts = None
         if hasattr(definition, "charts"):
             charts = definition.charts
         elif isinstance(definition, dict):
             charts = definition.get("charts")
-        if not isinstance(charts, dict) or CHART_ID not in charts:
+        if not isinstance(charts, dict) or chart_id not in charts:
             return {}
-        chart = charts[CHART_ID]
+        chart = charts[chart_id]
         channels = chart.get("channels") if isinstance(chart, dict) else None
         return channels if isinstance(channels, dict) else {}
 
@@ -93,7 +97,7 @@ class ServerBridge:
         return None
 
     def _initial_state(self) -> dict:
-        return initial_state(self._definition, CHART_ID)
+        return initial_state(self._definition, self._chart_id)
 
     def _event_key(self, event: object) -> str | None:
         if self._key_channel is None or not isinstance(event, dict):
@@ -400,5 +404,6 @@ def create_server_bridge(
     workers: dict[str, Callable[[dict, threading.Event], Any]],
     emit: Callable[[dict], None],
     clock: Any = None,
+    chart_id: str = CHART_ID,
 ) -> ServerBridge:
-    return ServerBridge(definition, workers, emit, clock)
+    return ServerBridge(definition, workers, emit, clock, chart_id)

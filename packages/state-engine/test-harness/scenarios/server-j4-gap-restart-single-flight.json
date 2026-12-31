@@ -1,0 +1,358 @@
+{
+  "id": "server-j4-gap-restart-single-flight",
+  "side": "server",
+  "domain": "seek",
+  "journey": "J4",
+  "title": "J4 gap request restarts producing and serves only the target epoch",
+  "description": "Two REQUESTs for the same segment share one in-flight check worker (single-flight) and cancel the old waiter. A third REQUEST during producing cancels the old produce worker and restarts checking; the old produce result is suppressed and the latest epoch is produced, served and emitted.",
+  "tags": [
+    "journey",
+    "J4",
+    "server",
+    "regression"
+  ],
+  "steps": [
+    {
+      "action": "submit",
+      "at": 0,
+      "args": {
+        "event": {
+          "type": "REQUEST",
+          "payload": {
+            "segment": "seg4"
+          }
+        }
+      }
+    },
+    {
+      "action": "wait_worker",
+      "at": 0,
+      "args": {
+        "op": "check-segment",
+        "key": "seg4",
+        "index": 0
+      }
+    },
+    {
+      "action": "submit",
+      "at": 100,
+      "args": {
+        "event": {
+          "type": "REQUEST",
+          "payload": {
+            "segment": "seg4"
+          }
+        }
+      }
+    },
+    {
+      "action": "checkpoint",
+      "at": 100,
+      "args": {
+        "label": "during"
+      }
+    },
+    {
+      "action": "release_worker",
+      "at": 200,
+      "args": {
+        "op": "check-segment",
+        "key": "seg4",
+        "index": 0
+      }
+    },
+    {
+      "action": "wait_worker",
+      "at": 200,
+      "args": {
+        "op": "produce-segment",
+        "key": "seg4",
+        "index": 0
+      }
+    },
+    {
+      "action": "submit",
+      "at": 300,
+      "args": {
+        "event": {
+          "type": "REQUEST",
+          "payload": {
+            "segment": "seg4"
+          }
+        }
+      }
+    },
+    {
+      "action": "wait_worker",
+      "at": 300,
+      "args": {
+        "op": "check-segment",
+        "key": "seg4",
+        "index": 1
+      }
+    },
+    {
+      "action": "release_worker",
+      "at": 400,
+      "args": {
+        "op": "produce-segment",
+        "key": "seg4",
+        "index": 0
+      }
+    },
+    {
+      "action": "wait_stats",
+      "at": 400,
+      "args": {
+        "expected": {
+          "active_keys": 1,
+          "active_work": 1,
+          "waiters": 1,
+          "cancelled": 0
+        }
+      }
+    },
+    {
+      "action": "checkpoint",
+      "at": 400,
+      "args": {
+        "label": "restarted"
+      }
+    },
+    {
+      "action": "release_worker",
+      "at": 500,
+      "args": {
+        "op": "check-segment",
+        "key": "seg4",
+        "index": 1
+      }
+    },
+    {
+      "action": "wait_worker",
+      "at": 500,
+      "args": {
+        "op": "produce-segment",
+        "key": "seg4",
+        "index": 1
+      }
+    },
+    {
+      "action": "release_worker",
+      "at": 600,
+      "args": {
+        "op": "produce-segment",
+        "key": "seg4",
+        "index": 1
+      }
+    },
+    {
+      "action": "wait_worker",
+      "at": 600,
+      "args": {
+        "op": "serve-segment",
+        "key": "seg4",
+        "index": 0
+      }
+    },
+    {
+      "action": "release_worker",
+      "at": 700,
+      "args": {
+        "op": "serve-segment",
+        "key": "seg4",
+        "index": 0
+      }
+    },
+    {
+      "action": "wait_emitted",
+      "at": 700,
+      "args": {
+        "count": 1
+      }
+    }
+  ],
+  "expect": {
+    "before": {
+      "state": {
+        "seg4": {
+          "value": "idle",
+          "context": {},
+          "epochId": 0
+        }
+      },
+      "effects": [],
+      "observer": [],
+      "tokens": {
+        "active_keys": 0,
+        "active_work": 0,
+        "waiters": 0,
+        "cancelled": 0
+      },
+      "workers": {
+        "calls": [],
+        "counts": {},
+        "gates": []
+      },
+      "clock": {
+        "now": 0,
+        "pending": 0
+      }
+    },
+    "during": {
+      "state": {
+        "seg4": {
+          "value": "checking",
+          "context": {},
+          "epochId": 2
+        }
+      },
+      "observer": [],
+      "tokens": {
+        "active_keys": 1,
+        "active_work": 1,
+        "waiters": 1,
+        "cancelled": 1
+      },
+      "workers": {
+        "counts": {
+          "check-segment": 1
+        }
+      },
+      "clock": {
+        "now": 100,
+        "pending": 0
+      }
+    },
+    "after": {
+      "state": {
+        "seg4": {
+          "value": "serving",
+          "context": {},
+          "epochId": 3
+        }
+      },
+      "observer": [
+        {
+          "type": "SEGMENT_READY",
+          "epochId": 3,
+          "payload": {
+            "segment": "seg4",
+            "path": "/seg4.ts"
+          }
+        }
+      ],
+      "tokens": {
+        "active_keys": 0,
+        "active_work": 0,
+        "waiters": 0,
+        "cancelled": 0
+      },
+      "workers": {
+        "counts": {
+          "check-segment": 2,
+          "produce-segment": 2,
+          "serve-segment": 1
+        }
+      },
+      "clock": {
+        "now": 700,
+        "pending": 0
+      }
+    },
+    "positive": [
+      {
+        "phase": "before",
+        "path": "state.seg4.value",
+        "equals": "idle"
+      },
+      {
+        "phase": "during",
+        "path": "state.seg4.epochId",
+        "equals": 2
+      },
+      {
+        "phase": "during",
+        "path": "tokens.cancelled",
+        "equals": 1
+      },
+      {
+        "phase": "during",
+        "path": "workers.counts.check-segment",
+        "equals": 1
+      },
+      {
+        "phase": "after",
+        "path": "state.seg4.value",
+        "equals": "serving"
+      },
+      {
+        "phase": "after",
+        "path": "state.seg4.epochId",
+        "equals": 3
+      },
+      {
+        "phase": "after",
+        "path": "observer.0.epochId",
+        "equals": 3
+      },
+      {
+        "phase": "after",
+        "path": "workers.counts.check-segment",
+        "equals": 2
+      },
+      {
+        "phase": "after",
+        "path": "workers.counts.produce-segment",
+        "equals": 2
+      },
+      {
+        "phase": "after",
+        "path": "workers.counts.serve-segment",
+        "equals": 1
+      },
+      {
+        "phase": "after",
+        "path": "tokens",
+        "equals": {
+          "active_keys": 0,
+          "active_work": 0,
+          "waiters": 0,
+          "cancelled": 0
+        }
+      }
+    ],
+    "negative": [
+      {
+        "phase": "before",
+        "path": "state.seg4.value",
+        "equals": "checking"
+      },
+      {
+        "phase": "during",
+        "path": "observer.0.type",
+        "equals": "SEGMENT_READY"
+      },
+      {
+        "phase": "during",
+        "path": "workers.counts.produce-segment",
+        "equals": 1
+      },
+      {
+        "phase": "after",
+        "path": "observer",
+        "length": 2
+      },
+      {
+        "phase": "after",
+        "path": "observer.0.epochId",
+        "equals": 2
+      },
+      {
+        "phase": "after",
+        "path": "tokens.active_work",
+        "equals": 1
+      }
+    ]
+  }
+}

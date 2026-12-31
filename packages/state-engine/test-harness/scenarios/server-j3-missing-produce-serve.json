@@ -1,0 +1,277 @@
+{
+  "id": "server-j3-missing-produce-serve",
+  "side": "server",
+  "domain": "seek",
+  "journey": "J3",
+  "title": "J3 missing segment is produced then served",
+  "description": "A REQUEST beyond the frontier checks MISSING, produces the segment, serves it and only then emits SEGMENT_READY. The produce worker stays active until its own gate; no emit happens while checking or producing.",
+  "tags": [
+    "journey",
+    "J3",
+    "server"
+  ],
+  "steps": [
+    {
+      "action": "submit",
+      "at": 0,
+      "args": {
+        "event": {
+          "type": "REQUEST",
+          "payload": {
+            "segment": "seg3"
+          }
+        }
+      }
+    },
+    {
+      "action": "wait_worker",
+      "at": 0,
+      "args": {
+        "op": "check-segment",
+        "key": "seg3"
+      }
+    },
+    {
+      "action": "checkpoint",
+      "at": 0,
+      "args": {
+        "label": "checking"
+      }
+    },
+    {
+      "action": "release_worker",
+      "at": 100,
+      "args": {
+        "op": "check-segment",
+        "key": "seg3"
+      }
+    },
+    {
+      "action": "wait_worker",
+      "at": 100,
+      "args": {
+        "op": "produce-segment",
+        "key": "seg3"
+      }
+    },
+    {
+      "action": "checkpoint",
+      "at": 100,
+      "args": {
+        "label": "during"
+      }
+    },
+    {
+      "action": "release_worker",
+      "at": 200,
+      "args": {
+        "op": "produce-segment",
+        "key": "seg3"
+      }
+    },
+    {
+      "action": "wait_worker",
+      "at": 200,
+      "args": {
+        "op": "serve-segment",
+        "key": "seg3"
+      }
+    },
+    {
+      "action": "checkpoint",
+      "at": 200,
+      "args": {
+        "label": "serving_started"
+      }
+    },
+    {
+      "action": "release_worker",
+      "at": 300,
+      "args": {
+        "op": "serve-segment",
+        "key": "seg3"
+      }
+    },
+    {
+      "action": "wait_emitted",
+      "at": 300,
+      "args": {
+        "count": 1
+      }
+    }
+  ],
+  "expect": {
+    "before": {
+      "state": {
+        "seg3": {
+          "value": "idle",
+          "context": {},
+          "epochId": 0
+        }
+      },
+      "effects": [],
+      "observer": [],
+      "tokens": {
+        "active_keys": 0,
+        "active_work": 0,
+        "waiters": 0,
+        "cancelled": 0
+      },
+      "workers": {
+        "calls": [],
+        "counts": {},
+        "gates": []
+      },
+      "clock": {
+        "now": 0,
+        "pending": 0
+      }
+    },
+    "during": {
+      "state": {
+        "seg3": {
+          "value": "producing.running",
+          "context": {},
+          "epochId": 1
+        }
+      },
+      "observer": [],
+      "tokens": {
+        "active_keys": 1,
+        "active_work": 1,
+        "waiters": 1,
+        "cancelled": 0
+      },
+      "workers": {
+        "counts": {
+          "check-segment": 1,
+          "produce-segment": 1
+        }
+      },
+      "clock": {
+        "now": 100,
+        "pending": 0
+      }
+    },
+    "after": {
+      "state": {
+        "seg3": {
+          "value": "serving",
+          "context": {},
+          "epochId": 1
+        }
+      },
+      "observer": [
+        {
+          "type": "SEGMENT_READY",
+          "epochId": 1,
+          "payload": {
+            "segment": "seg3",
+            "path": "/seg3.ts"
+          }
+        }
+      ],
+      "tokens": {
+        "active_keys": 0,
+        "active_work": 0,
+        "waiters": 0,
+        "cancelled": 0
+      },
+      "workers": {
+        "counts": {
+          "check-segment": 1,
+          "produce-segment": 1,
+          "serve-segment": 1
+        }
+      },
+      "clock": {
+        "now": 300,
+        "pending": 0
+      }
+    },
+    "positive": [
+      {
+        "phase": "before",
+        "path": "state.seg3.value",
+        "equals": "idle"
+      },
+      {
+        "phase": "during",
+        "path": "state.seg3.value",
+        "equals": "producing.running"
+      },
+      {
+        "phase": "during",
+        "path": "workers.counts.produce-segment",
+        "equals": 1
+      },
+      {
+        "phase": "during",
+        "path": "tokens.waiters",
+        "equals": 1
+      },
+      {
+        "phase": "after",
+        "path": "state.seg3.value",
+        "equals": "serving"
+      },
+      {
+        "phase": "after",
+        "path": "observer.0.epochId",
+        "equals": 1
+      },
+      {
+        "phase": "after",
+        "path": "workers.counts.serve-segment",
+        "equals": 1
+      },
+      {
+        "phase": "after",
+        "path": "effects",
+        "length": 3
+      },
+      {
+        "phase": "after",
+        "path": "tokens",
+        "equals": {
+          "active_keys": 0,
+          "active_work": 0,
+          "waiters": 0,
+          "cancelled": 0
+        }
+      }
+    ],
+    "negative": [
+      {
+        "phase": "before",
+        "path": "state.seg3.value",
+        "equals": "producing.running"
+      },
+      {
+        "phase": "during",
+        "path": "observer.0.type",
+        "equals": "SEGMENT_READY"
+      },
+      {
+        "phase": "during",
+        "path": "workers.counts.serve-segment",
+        "equals": 1
+      },
+      {
+        "phase": "during",
+        "path": "state.seg3.value",
+        "equals": "serving"
+      },
+      {
+        "phase": "after",
+        "path": "observer",
+        "length": 2
+      },
+      {
+        "phase": "after",
+        "path": "tokens.waiters",
+        "equals": 1
+      }
+    ]
+  }
+}

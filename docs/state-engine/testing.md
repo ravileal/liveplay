@@ -175,8 +175,14 @@ ausência de vazamento.
   (J5 arraste 40 movimentos → 1 commit; J7 pausa/retoma + stall; J8 transitório
   + terminal; J10 `ENDED`/`DISPOSE` zerando tokens/timers/observers; J11
   prefetch preemptado por seek).
-- **Servidor:** J2/J3/J4/J5/J6/J7/J8/J9/J10/J11 no módulo isolado (task 3.3),
-  com worker fake bloqueado/atrasado e verificação negativa de `emit`.
+- **Servidor (task 3.3):** 10 cenários `server-*.json` em
+  `python/tests/test_journey_server.py` cobrindo J2/J3/J4/J5/J6/J7/J8/J9/J10/J11
+  contra `ServerBridge` com `FakeWorkerTable`/`RecordingClient`/`FakeClock`,
+  repetição N=5, `wait_stats` como barreira sem sleep, auditoria de `dispose`
+  (stats/gates/estado zerados) e verificação negativa de `emit` para pedidos
+  cancelados/epoch antigo. J11 usa o chart mínimo de teste `serverPrefetch` via
+  `ServerBridge(..., chart_id="serverPrefetch")` porque `serverDelivery` v1 não
+  declara prefetch.
 - **Loopback cruzado:** J1/J4/J5/J6/J10 via `server_stdio.py` (task 3.4), com
   snapshots coerentes dos dois lados e processo filho encerrado.
 - Cada jornada é repetida N=5 vezes no mesmo processo com snapshots idênticos;

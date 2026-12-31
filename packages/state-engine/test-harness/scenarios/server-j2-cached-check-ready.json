@@ -1,0 +1,267 @@
+{
+  "id": "server-j2-cached-check-ready",
+  "side": "server",
+  "domain": "seek",
+  "journey": "J2",
+  "title": "J2 cached segment checks ready and serves directly",
+  "description": "A REQUEST for a cached segment runs one shared check worker; CHECK_READY moves checking to serving, the serve worker runs once and emits SEGMENT_READY for the current epoch. Nothing is emitted before serve completes.",
+  "tags": [
+    "journey",
+    "J2",
+    "server"
+  ],
+  "steps": [
+    {
+      "action": "submit",
+      "at": 0,
+      "args": {
+        "event": {
+          "type": "REQUEST",
+          "payload": {
+            "segment": "seg2"
+          }
+        }
+      }
+    },
+    {
+      "action": "wait_worker",
+      "at": 0,
+      "args": {
+        "op": "check-segment",
+        "key": "seg2"
+      }
+    },
+    {
+      "action": "checkpoint",
+      "at": 0,
+      "args": {
+        "label": "during"
+      }
+    },
+    {
+      "action": "release_worker",
+      "at": 100,
+      "args": {
+        "op": "check-segment",
+        "key": "seg2"
+      }
+    },
+    {
+      "action": "wait_worker",
+      "at": 100,
+      "args": {
+        "op": "serve-segment",
+        "key": "seg2"
+      }
+    },
+    {
+      "action": "checkpoint",
+      "at": 100,
+      "args": {
+        "label": "serving_started"
+      }
+    },
+    {
+      "action": "release_worker",
+      "at": 200,
+      "args": {
+        "op": "serve-segment",
+        "key": "seg2"
+      }
+    },
+    {
+      "action": "wait_emitted",
+      "at": 200,
+      "args": {
+        "count": 1
+      }
+    }
+  ],
+  "expect": {
+    "before": {
+      "state": {
+        "seg2": {
+          "value": "idle",
+          "context": {},
+          "epochId": 0
+        }
+      },
+      "effects": [],
+      "observer": [],
+      "tokens": {
+        "active_keys": 0,
+        "active_work": 0,
+        "waiters": 0,
+        "cancelled": 0
+      },
+      "workers": {
+        "calls": [],
+        "counts": {},
+        "gates": []
+      },
+      "clock": {
+        "now": 0,
+        "pending": 0
+      }
+    },
+    "during": {
+      "state": {
+        "seg2": {
+          "value": "checking",
+          "context": {},
+          "epochId": 1
+        }
+      },
+      "observer": [],
+      "tokens": {
+        "active_keys": 1,
+        "active_work": 1,
+        "waiters": 1,
+        "cancelled": 0
+      },
+      "workers": {
+        "counts": {
+          "check-segment": 1
+        }
+      },
+      "clock": {
+        "now": 0,
+        "pending": 0
+      }
+    },
+    "after": {
+      "state": {
+        "seg2": {
+          "value": "serving",
+          "context": {},
+          "epochId": 1
+        }
+      },
+      "observer": [
+        {
+          "type": "SEGMENT_READY",
+          "epochId": 1,
+          "payload": {
+            "segment": "seg2",
+            "path": "/seg2.ts"
+          }
+        }
+      ],
+      "tokens": {
+        "active_keys": 0,
+        "active_work": 0,
+        "waiters": 0,
+        "cancelled": 0
+      },
+      "workers": {
+        "counts": {
+          "check-segment": 1,
+          "serve-segment": 1
+        }
+      },
+      "clock": {
+        "now": 200,
+        "pending": 0
+      }
+    },
+    "positive": [
+      {
+        "phase": "before",
+        "path": "state.seg2.value",
+        "equals": "idle"
+      },
+      {
+        "phase": "before",
+        "path": "tokens.active_work",
+        "equals": 0
+      },
+      {
+        "phase": "during",
+        "path": "state.seg2.value",
+        "equals": "checking"
+      },
+      {
+        "phase": "during",
+        "path": "workers.counts.check-segment",
+        "equals": 1
+      },
+      {
+        "phase": "during",
+        "path": "workers.gates.0.started",
+        "equals": true
+      },
+      {
+        "phase": "during",
+        "path": "workers.gates.0.signal_set",
+        "equals": false
+      },
+      {
+        "phase": "during",
+        "path": "tokens.waiters",
+        "equals": 1
+      },
+      {
+        "phase": "after",
+        "path": "state.seg2.value",
+        "equals": "serving"
+      },
+      {
+        "phase": "after",
+        "path": "observer.0.type",
+        "equals": "SEGMENT_READY"
+      },
+      {
+        "phase": "after",
+        "path": "observer.0.epochId",
+        "equals": 1
+      },
+      {
+        "phase": "after",
+        "path": "workers.counts.serve-segment",
+        "equals": 1
+      },
+      {
+        "phase": "after",
+        "path": "effects",
+        "length": 2
+      },
+      {
+        "phase": "after",
+        "path": "tokens.active_work",
+        "equals": 0
+      }
+    ],
+    "negative": [
+      {
+        "phase": "before",
+        "path": "state.seg2.value",
+        "equals": "serving"
+      },
+      {
+        "phase": "during",
+        "path": "observer.0.type",
+        "equals": "SEGMENT_READY"
+      },
+      {
+        "phase": "during",
+        "path": "workers.counts.serve-segment",
+        "equals": 1
+      },
+      {
+        "phase": "after",
+        "path": "state.seg2.value",
+        "equals": "checking"
+      },
+      {
+        "phase": "after",
+        "path": "observer",
+        "length": 2
+      },
+      {
+        "phase": "after",
+        "path": "tokens.active_work",
+        "equals": 1
+      }
+    ]
+  }
+}

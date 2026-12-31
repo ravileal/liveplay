@@ -1,0 +1,479 @@
+{
+  "id": "server-j7-throttle-pause-resume",
+  "side": "server",
+  "domain": "playback",
+  "journey": "J7",
+  "title": "J7 throttle pauses and resumes producing without replacing the worker",
+  "description": "During producing.running, THROTTLE_PAUSE moves to producing.throttled and THROTTLE_RESUME returns to producing.running; repeated cycles run side-effect workers without canceling or restarting the single produce worker. The segment is served and emitted only after the produce worker completes.",
+  "tags": [
+    "journey",
+    "J7",
+    "server",
+    "throttle"
+  ],
+  "steps": [
+    {
+      "action": "submit",
+      "at": 0,
+      "args": {
+        "event": {
+          "type": "REQUEST",
+          "payload": {
+            "segment": "seg7"
+          }
+        }
+      }
+    },
+    {
+      "action": "wait_worker",
+      "at": 0,
+      "args": {
+        "op": "check-segment",
+        "key": "seg7",
+        "index": 0
+      }
+    },
+    {
+      "action": "release_worker",
+      "at": 100,
+      "args": {
+        "op": "check-segment",
+        "key": "seg7",
+        "index": 0
+      }
+    },
+    {
+      "action": "wait_worker",
+      "at": 100,
+      "args": {
+        "op": "produce-segment",
+        "key": "seg7",
+        "index": 0
+      }
+    },
+    {
+      "action": "checkpoint",
+      "at": 100,
+      "args": {
+        "label": "running"
+      }
+    },
+    {
+      "action": "submit",
+      "at": 200,
+      "args": {
+        "event": {
+          "type": "THROTTLE_PAUSE",
+          "payload": {
+            "segment": "seg7"
+          }
+        }
+      }
+    },
+    {
+      "action": "wait_worker",
+      "at": 200,
+      "args": {
+        "op": "pause-worker",
+        "key": "seg7",
+        "index": 0
+      }
+    },
+    {
+      "action": "release_worker",
+      "at": 200,
+      "args": {
+        "op": "pause-worker",
+        "key": "seg7",
+        "index": 0
+      }
+    },
+    {
+      "action": "wait_stats",
+      "at": 200,
+      "args": {
+        "expected": {
+          "active_keys": 1,
+          "active_work": 1,
+          "waiters": 1,
+          "cancelled": 0
+        }
+      }
+    },
+    {
+      "action": "checkpoint",
+      "at": 200,
+      "args": {
+        "label": "during"
+      }
+    },
+    {
+      "action": "submit",
+      "at": 300,
+      "args": {
+        "event": {
+          "type": "THROTTLE_RESUME",
+          "payload": {
+            "segment": "seg7"
+          }
+        }
+      }
+    },
+    {
+      "action": "wait_worker",
+      "at": 300,
+      "args": {
+        "op": "resume-worker",
+        "key": "seg7",
+        "index": 0
+      }
+    },
+    {
+      "action": "release_worker",
+      "at": 300,
+      "args": {
+        "op": "resume-worker",
+        "key": "seg7",
+        "index": 0
+      }
+    },
+    {
+      "action": "wait_stats",
+      "at": 300,
+      "args": {
+        "expected": {
+          "active_keys": 1,
+          "active_work": 1,
+          "waiters": 1,
+          "cancelled": 0
+        }
+      }
+    },
+    {
+      "action": "checkpoint",
+      "at": 300,
+      "args": {
+        "label": "resumed"
+      }
+    },
+    {
+      "action": "submit",
+      "at": 400,
+      "args": {
+        "event": {
+          "type": "THROTTLE_PAUSE",
+          "payload": {
+            "segment": "seg7"
+          }
+        }
+      }
+    },
+    {
+      "action": "wait_worker",
+      "at": 400,
+      "args": {
+        "op": "pause-worker",
+        "key": "seg7",
+        "index": 1
+      }
+    },
+    {
+      "action": "release_worker",
+      "at": 400,
+      "args": {
+        "op": "pause-worker",
+        "key": "seg7",
+        "index": 1
+      }
+    },
+    {
+      "action": "wait_stats",
+      "at": 400,
+      "args": {
+        "expected": {
+          "active_keys": 1,
+          "active_work": 1,
+          "waiters": 1,
+          "cancelled": 0
+        }
+      }
+    },
+    {
+      "action": "checkpoint",
+      "at": 400,
+      "args": {
+        "label": "paused_again"
+      }
+    },
+    {
+      "action": "submit",
+      "at": 500,
+      "args": {
+        "event": {
+          "type": "THROTTLE_RESUME",
+          "payload": {
+            "segment": "seg7"
+          }
+        }
+      }
+    },
+    {
+      "action": "wait_worker",
+      "at": 500,
+      "args": {
+        "op": "resume-worker",
+        "key": "seg7",
+        "index": 1
+      }
+    },
+    {
+      "action": "release_worker",
+      "at": 500,
+      "args": {
+        "op": "resume-worker",
+        "key": "seg7",
+        "index": 1
+      }
+    },
+    {
+      "action": "wait_stats",
+      "at": 500,
+      "args": {
+        "expected": {
+          "active_keys": 1,
+          "active_work": 1,
+          "waiters": 1,
+          "cancelled": 0
+        }
+      }
+    },
+    {
+      "action": "checkpoint",
+      "at": 500,
+      "args": {
+        "label": "resumed_again"
+      }
+    },
+    {
+      "action": "release_worker",
+      "at": 600,
+      "args": {
+        "op": "produce-segment",
+        "key": "seg7",
+        "index": 0
+      }
+    },
+    {
+      "action": "wait_worker",
+      "at": 600,
+      "args": {
+        "op": "serve-segment",
+        "key": "seg7",
+        "index": 0
+      }
+    },
+    {
+      "action": "release_worker",
+      "at": 700,
+      "args": {
+        "op": "serve-segment",
+        "key": "seg7",
+        "index": 0
+      }
+    },
+    {
+      "action": "wait_emitted",
+      "at": 700,
+      "args": {
+        "count": 1
+      }
+    }
+  ],
+  "expect": {
+    "before": {
+      "state": {
+        "seg7": {
+          "value": "idle",
+          "context": {},
+          "epochId": 0
+        }
+      },
+      "effects": [],
+      "observer": [],
+      "tokens": {
+        "active_keys": 0,
+        "active_work": 0,
+        "waiters": 0,
+        "cancelled": 0
+      },
+      "workers": {
+        "calls": [],
+        "counts": {},
+        "gates": []
+      },
+      "clock": {
+        "now": 0,
+        "pending": 0
+      }
+    },
+    "during": {
+      "state": {
+        "seg7": {
+          "value": "producing.throttled",
+          "context": {},
+          "epochId": 1
+        }
+      },
+      "observer": [],
+      "tokens": {
+        "active_keys": 1,
+        "active_work": 1,
+        "waiters": 1,
+        "cancelled": 0
+      },
+      "workers": {
+        "counts": {
+          "check-segment": 1,
+          "produce-segment": 1,
+          "pause-worker": 1
+        }
+      },
+      "clock": {
+        "now": 200,
+        "pending": 0
+      }
+    },
+    "after": {
+      "state": {
+        "seg7": {
+          "value": "serving",
+          "context": {},
+          "epochId": 1
+        }
+      },
+      "observer": [
+        {
+          "type": "SEGMENT_READY",
+          "epochId": 1,
+          "payload": {
+            "segment": "seg7",
+            "path": "/seg7.ts"
+          }
+        }
+      ],
+      "tokens": {
+        "active_keys": 0,
+        "active_work": 0,
+        "waiters": 0,
+        "cancelled": 0
+      },
+      "workers": {
+        "counts": {
+          "check-segment": 1,
+          "produce-segment": 1,
+          "serve-segment": 1,
+          "pause-worker": 2,
+          "resume-worker": 2
+        }
+      },
+      "clock": {
+        "now": 700,
+        "pending": 0
+      }
+    },
+    "positive": [
+      {
+        "phase": "before",
+        "path": "state.seg7.value",
+        "equals": "idle"
+      },
+      {
+        "phase": "during",
+        "path": "state.seg7.value",
+        "equals": "producing.throttled"
+      },
+      {
+        "phase": "during",
+        "path": "workers.counts.produce-segment",
+        "equals": 1
+      },
+      {
+        "phase": "during",
+        "path": "workers.counts.pause-worker",
+        "equals": 1
+      },
+      {
+        "phase": "during",
+        "path": "observer",
+        "length": 0
+      },
+      {
+        "phase": "after",
+        "path": "state.seg7.value",
+        "equals": "serving"
+      },
+      {
+        "phase": "after",
+        "path": "workers.counts.produce-segment",
+        "equals": 1
+      },
+      {
+        "phase": "after",
+        "path": "workers.counts.pause-worker",
+        "equals": 2
+      },
+      {
+        "phase": "after",
+        "path": "workers.counts.resume-worker",
+        "equals": 2
+      },
+      {
+        "phase": "after",
+        "path": "observer",
+        "length": 1
+      },
+      {
+        "phase": "after",
+        "path": "tokens",
+        "equals": {
+          "active_keys": 0,
+          "active_work": 0,
+          "waiters": 0,
+          "cancelled": 0
+        }
+      }
+    ],
+    "negative": [
+      {
+        "phase": "before",
+        "path": "state.seg7.value",
+        "equals": "producing.running"
+      },
+      {
+        "phase": "during",
+        "path": "observer.0.type",
+        "equals": "SEGMENT_READY"
+      },
+      {
+        "phase": "during",
+        "path": "workers.counts.produce-segment",
+        "equals": 2
+      },
+      {
+        "phase": "during",
+        "path": "workers.counts.resume-worker",
+        "equals": 1
+      },
+      {
+        "phase": "after",
+        "path": "state.seg7.value",
+        "equals": "producing.throttled"
+      },
+      {
+        "phase": "after",
+        "path": "observer",
+        "length": 2
+      }
+    ]
+  }
+}

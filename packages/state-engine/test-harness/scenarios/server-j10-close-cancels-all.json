@@ -1,0 +1,259 @@
+{
+  "id": "server-j10-close-cancels-all",
+  "side": "server",
+  "domain": "lifecycle",
+  "journey": "J10",
+  "title": "J10 close cancels all keys and zeroes stats",
+  "description": "Two keys with blocked workers are active; close cancels both workers, clears per-key states, zeroes stats and rejects any further submit with BRIDGE_CLOSED without creating a worker or emit.",
+  "tags": [
+    "journey",
+    "J10",
+    "server",
+    "close"
+  ],
+  "steps": [
+    {
+      "action": "submit",
+      "at": 0,
+      "args": {
+        "event": {
+          "type": "REQUEST",
+          "payload": {
+            "segment": "seg10a"
+          }
+        }
+      }
+    },
+    {
+      "action": "wait_worker",
+      "at": 0,
+      "args": {
+        "op": "check-segment",
+        "key": "seg10a",
+        "index": 0
+      }
+    },
+    {
+      "action": "submit",
+      "at": 100,
+      "args": {
+        "event": {
+          "type": "REQUEST",
+          "payload": {
+            "segment": "seg10b"
+          }
+        }
+      }
+    },
+    {
+      "action": "wait_worker",
+      "at": 100,
+      "args": {
+        "op": "check-segment",
+        "key": "seg10b",
+        "index": 0
+      }
+    },
+    {
+      "action": "checkpoint",
+      "at": 100,
+      "args": {
+        "label": "during"
+      }
+    },
+    {
+      "action": "close",
+      "at": 200,
+      "args": {}
+    },
+    {
+      "action": "submit",
+      "at": 300,
+      "args": {
+        "event": {
+          "type": "REQUEST",
+          "payload": {
+            "segment": "seg10c"
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "before": {
+      "state": {
+        "seg10a": {
+          "value": "idle",
+          "context": {},
+          "epochId": 0
+        },
+        "seg10b": {
+          "value": "idle",
+          "context": {},
+          "epochId": 0
+        }
+      },
+      "effects": [],
+      "observer": [],
+      "tokens": {
+        "active_keys": 0,
+        "active_work": 0,
+        "waiters": 0,
+        "cancelled": 0
+      },
+      "workers": {
+        "calls": [],
+        "counts": {},
+        "gates": []
+      },
+      "clock": {
+        "now": 0,
+        "pending": 0
+      }
+    },
+    "during": {
+      "state": {
+        "seg10a": {
+          "value": "checking",
+          "context": {},
+          "epochId": 1
+        },
+        "seg10b": {
+          "value": "checking",
+          "context": {},
+          "epochId": 1
+        }
+      },
+      "observer": [],
+      "tokens": {
+        "active_keys": 2,
+        "active_work": 2,
+        "waiters": 2,
+        "cancelled": 0
+      },
+      "workers": {
+        "counts": {
+          "check-segment": 2
+        }
+      },
+      "clock": {
+        "now": 100,
+        "pending": 0
+      }
+    },
+    "after": {
+      "state": {
+        "seg10a": {
+          "value": "idle",
+          "context": {},
+          "epochId": 0
+        },
+        "seg10b": {
+          "value": "idle",
+          "context": {},
+          "epochId": 0
+        }
+      },
+      "observer": [],
+      "tokens": {
+        "active_keys": 0,
+        "active_work": 0,
+        "waiters": 0,
+        "cancelled": 0
+      },
+      "workers": {
+        "counts": {
+          "check-segment": 2
+        }
+      },
+      "clock": {
+        "now": 300,
+        "pending": 0
+      }
+    },
+    "positive": [
+      {
+        "phase": "before",
+        "path": "tokens.active_keys",
+        "equals": 0
+      },
+      {
+        "phase": "during",
+        "path": "tokens.active_keys",
+        "equals": 2
+      },
+      {
+        "phase": "during",
+        "path": "tokens.active_work",
+        "equals": 2
+      },
+      {
+        "phase": "during",
+        "path": "state.seg10a.value",
+        "equals": "checking"
+      },
+      {
+        "phase": "during",
+        "path": "state.seg10b.value",
+        "equals": "checking"
+      },
+      {
+        "phase": "after",
+        "path": "tokens",
+        "equals": {
+          "active_keys": 0,
+          "active_work": 0,
+          "waiters": 0,
+          "cancelled": 0
+        }
+      },
+      {
+        "phase": "after",
+        "path": "state.seg10a.value",
+        "equals": "idle"
+      },
+      {
+        "phase": "after",
+        "path": "state.seg10b.value",
+        "equals": "idle"
+      },
+      {
+        "phase": "after",
+        "path": "observer",
+        "length": 0
+      }
+    ],
+    "negative": [
+      {
+        "phase": "before",
+        "path": "workers.counts.check-segment",
+        "equals": 1
+      },
+      {
+        "phase": "during",
+        "path": "observer.0.type",
+        "equals": "SEGMENT_READY"
+      },
+      {
+        "phase": "during",
+        "path": "observer.0.type",
+        "equals": "SEGMENT_FAILED"
+      },
+      {
+        "phase": "after",
+        "path": "workers.counts.check-segment",
+        "equals": 3
+      },
+      {
+        "phase": "after",
+        "path": "state.seg10a.value",
+        "equals": "checking"
+      },
+      {
+        "phase": "after",
+        "path": "tokens.active_work",
+        "equals": 2
+      }
+    ]
+  }
+}

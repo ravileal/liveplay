@@ -21,7 +21,8 @@
         "server"
       ],
       "scenarios": [
-        "client-j2-seek-in-buffer"
+        "client-j2-seek-in-buffer",
+        "server-j2-cached-check-ready"
       ],
       "transitions": []
     },
@@ -33,7 +34,8 @@
         "server"
       ],
       "scenarios": [
-        "client-j3-seek-beyond-frontier"
+        "client-j3-seek-beyond-frontier",
+        "server-j3-missing-produce-serve"
       ],
       "transitions": []
     },
@@ -46,7 +48,8 @@
         "loopback"
       ],
       "scenarios": [
-        "client-j4-backward-seek-gap"
+        "client-j4-backward-seek-gap",
+        "server-j4-gap-restart-single-flight"
       ],
       "transitions": []
     },
@@ -59,7 +62,8 @@
         "loopback"
       ],
       "scenarios": [
-        "client-j5-drag-seek-storm"
+        "client-j5-drag-seek-storm",
+        "server-j5-storm-one-worker-per-key"
       ],
       "transitions": []
     },
@@ -72,7 +76,8 @@
         "loopback"
       ],
       "scenarios": [
-        "client-j6-stale-epoch-response"
+        "client-j6-stale-epoch-response",
+        "server-j6-stale-epoch-not-emitted"
       ],
       "transitions": []
     },
@@ -85,7 +90,8 @@
       ],
       "scenarios": [
         "client-j7-pause-resume",
-        "client-j7-buffer-stall"
+        "client-j7-buffer-stall",
+        "server-j7-throttle-pause-resume"
       ],
       "transitions": []
     },
@@ -98,7 +104,8 @@
       ],
       "scenarios": [
         "client-j8-transient-retry",
-        "client-j8-terminal-error"
+        "client-j8-terminal-error",
+        "server-j8-worker-failure-retry"
       ],
       "transitions": []
     },
@@ -110,7 +117,8 @@
         "server"
       ],
       "scenarios": [
-        "client-j9-cancel-disconnect"
+        "client-j9-cancel-disconnect",
+        "server-j9-last-waiter-cancel"
       ],
       "transitions": []
     },
@@ -123,7 +131,8 @@
         "loopback"
       ],
       "scenarios": [
-        "client-j10-ended-dispose"
+        "client-j10-ended-dispose",
+        "server-j10-close-cancels-all"
       ],
       "transitions": []
     },
@@ -135,7 +144,8 @@
         "server"
       ],
       "scenarios": [
-        "client-j11-prefetch-preempted"
+        "client-j11-prefetch-preempted",
+        "server-j11-prefetch-preempted"
       ],
       "transitions": []
     }

@@ -94,8 +94,9 @@ runtime atual não agenda timers.
 ## Fluxo servidor (bridge) e single-flight
 
 - `ServerBridge` usa o chart `serverDelivery` por `key` (derivada do payload do
-  evento, ex.: `segment`). `submit(event)` reduz, executa efeitos e guarda um
-  estado por `key`.
+  evento, ex.: `segment`) por padrão; `chart_id` opcional seleciona outro chart
+  do mesmo definition (o teste de J11 usa o chart mínimo `serverPrefetch`).
+  `submit(event)` reduz, executa efeitos e guarda um estado por `key`.
 - Efeitos chaveados passam pelo `SingleFlight` com chave
   `(channel, op, key)`: pedidos simultâneos da mesma chave compartilham um único
   worker; cada pedido é um waiter com seu ticket.

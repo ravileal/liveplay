@@ -593,23 +593,31 @@ test("scenario catalog maps J1-J11 and the loader validates scenario files", () 
     J11: ["client", "server"],
   };
   const clientScenarios = loadScenarios(SCENARIOS_DIR, { prefix: "client-" });
+  const serverScenarios = loadScenarios(SCENARIOS_DIR, { prefix: "server-" });
   assert.ok(clientScenarios.length >= 11);
+  assert.ok(serverScenarios.length >= 10);
+  for (const scenario of serverScenarios) {
+    assert.equal(scenario.side, "server");
+  }
   for (const journey of catalog.journeys) {
     assert.equal(typeof journey.title, "string");
     assert.ok(journey.title.length > 0);
     assert.deepEqual(journey.sides, expectedSides[journey.id]);
     assert.deepEqual(
       [...journey.scenarios].sort(),
-      clientScenarios
+      [...clientScenarios, ...serverScenarios]
         .filter((scenario) => scenario.journey === journey.id)
         .map((scenario) => scenario.id)
         .sort(),
     );
-    assert.ok(journey.scenarios.length > 0, `${journey.id} maps client scenarios`);
+    assert.ok(journey.scenarios.length > 0, `${journey.id} maps scenarios`);
     assert.deepEqual(journey.transitions, []);
   }
 
-  assert.equal(loadScenarios(SCENARIOS_DIR).length, clientScenarios.length);
+  assert.equal(
+    loadScenarios(SCENARIOS_DIR).length,
+    clientScenarios.length + serverScenarios.length,
+  );
 
   const minimal = {
     id: "valid-scenario",

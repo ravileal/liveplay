@@ -1,0 +1,300 @@
+{
+  "id": "server-j11-prefetch-preempted",
+  "side": "server",
+  "domain": "seek",
+  "journey": "J11",
+  "title": "J11 prefetch worker is cancelled/preempted by the current seek",
+  "description": "The serverDelivery chart has no prefetch event/effect, so this journey uses the minimal serverPrefetch test chart (like client J11). PREFETCH starts a blocked prefetch worker on its own channel; SEEK advances the epoch, cancels the prefetch worker via its signal and serves the current target. The cancelled prefetch worker emits nothing.",
+  "tags": [
+    "journey",
+    "J11",
+    "server",
+    "prefetch",
+    "prefetch-chart"
+  ],
+  "steps": [
+    {
+      "action": "submit",
+      "at": 0,
+      "args": {
+        "event": {
+          "type": "PREFETCH",
+          "payload": {
+            "segment": "seg002"
+          }
+        }
+      }
+    },
+    {
+      "action": "wait_worker",
+      "at": 0,
+      "args": {
+        "op": "prefetch-segment",
+        "key": "seg002",
+        "index": 0
+      }
+    },
+    {
+      "action": "checkpoint",
+      "at": 0,
+      "args": {
+        "label": "during"
+      }
+    },
+    {
+      "action": "submit",
+      "at": 100,
+      "args": {
+        "event": {
+          "type": "SEEK",
+          "payload": {
+            "segment": "seg002",
+            "position": 30
+          }
+        }
+      }
+    },
+    {
+      "action": "wait_worker",
+      "at": 100,
+      "args": {
+        "op": "serve-segment",
+        "key": "seg002",
+        "index": 0
+      }
+    },
+    {
+      "action": "wait_finished",
+      "at": 100,
+      "args": {
+        "op": "prefetch-segment",
+        "key": "seg002",
+        "index": 0
+      }
+    },
+    {
+      "action": "wait_stats",
+      "at": 100,
+      "args": {
+        "expected": {
+          "active_keys": 1,
+          "active_work": 1,
+          "waiters": 1,
+          "cancelled": 0
+        }
+      }
+    },
+    {
+      "action": "checkpoint",
+      "at": 100,
+      "args": {
+        "label": "preempted"
+      }
+    },
+    {
+      "action": "release_worker",
+      "at": 200,
+      "args": {
+        "op": "serve-segment",
+        "key": "seg002",
+        "index": 0
+      }
+    },
+    {
+      "action": "wait_emitted",
+      "at": 200,
+      "args": {
+        "count": 1
+      }
+    },
+    {
+      "action": "wait_stats",
+      "at": 200,
+      "args": {
+        "expected": {
+          "active_keys": 0,
+          "active_work": 0,
+          "waiters": 0,
+          "cancelled": 0
+        }
+      }
+    }
+  ],
+  "expect": {
+    "before": {
+      "state": {
+        "seg002": {
+          "value": "idle",
+          "context": {},
+          "epochId": 0
+        }
+      },
+      "effects": [],
+      "observer": [],
+      "tokens": {
+        "active_keys": 0,
+        "active_work": 0,
+        "waiters": 0,
+        "cancelled": 0
+      },
+      "workers": {
+        "calls": [],
+        "counts": {},
+        "gates": []
+      },
+      "clock": {
+        "now": 0,
+        "pending": 0
+      }
+    },
+    "during": {
+      "state": {
+        "seg002": {
+          "value": "idle",
+          "context": {},
+          "epochId": 0
+        }
+      },
+      "observer": [],
+      "tokens": {
+        "active_keys": 1,
+        "active_work": 1,
+        "waiters": 1,
+        "cancelled": 0
+      },
+      "workers": {
+        "counts": {
+          "prefetch-segment": 1
+        }
+      },
+      "clock": {
+        "now": 0,
+        "pending": 0
+      }
+    },
+    "after": {
+      "state": {
+        "seg002": {
+          "value": "serving",
+          "context": {},
+          "epochId": 1
+        }
+      },
+      "observer": [
+        {
+          "type": "SEGMENT_READY",
+          "epochId": 1,
+          "payload": {
+            "segment": "seg002",
+            "path": "/seg002.ts"
+          }
+        }
+      ],
+      "tokens": {
+        "active_keys": 0,
+        "active_work": 0,
+        "waiters": 0,
+        "cancelled": 0
+      },
+      "workers": {
+        "counts": {
+          "prefetch-segment": 1,
+          "serve-segment": 1
+        }
+      },
+      "clock": {
+        "now": 200,
+        "pending": 0
+      }
+    },
+    "positive": [
+      {
+        "phase": "before",
+        "path": "state.seg002.value",
+        "equals": "idle"
+      },
+      {
+        "phase": "during",
+        "path": "workers.counts.prefetch-segment",
+        "equals": 1
+      },
+      {
+        "phase": "during",
+        "path": "tokens.active_work",
+        "equals": 1
+      },
+      {
+        "phase": "after",
+        "path": "state.seg002.value",
+        "equals": "serving"
+      },
+      {
+        "phase": "after",
+        "path": "state.seg002.epochId",
+        "equals": 1
+      },
+      {
+        "phase": "after",
+        "path": "observer",
+        "length": 1
+      },
+      {
+        "phase": "after",
+        "path": "observer.0.type",
+        "equals": "SEGMENT_READY"
+      },
+      {
+        "phase": "after",
+        "path": "workers.counts.serve-segment",
+        "equals": 1
+      },
+      {
+        "phase": "after",
+        "path": "effects",
+        "length": 2
+      },
+      {
+        "phase": "after",
+        "path": "tokens",
+        "equals": {
+          "active_keys": 0,
+          "active_work": 0,
+          "waiters": 0,
+          "cancelled": 0
+        }
+      }
+    ],
+    "negative": [
+      {
+        "phase": "before",
+        "path": "workers.counts.prefetch-segment",
+        "equals": 1
+      },
+      {
+        "phase": "during",
+        "path": "observer.0.type",
+        "equals": "SEGMENT_READY"
+      },
+      {
+        "phase": "after",
+        "path": "observer",
+        "length": 2
+      },
+      {
+        "phase": "after",
+        "path": "observer.0.type",
+        "equals": "PREFETCH_READY"
+      },
+      {
+        "phase": "after",
+        "path": "workers.counts.prefetch-segment",
+        "equals": 2
+      },
+      {
+        "phase": "after",
+        "path": "workers.counts.serve-segment",
+        "equals": 2
+      }
+    ]
+  }
+}
