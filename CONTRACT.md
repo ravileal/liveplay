@@ -77,6 +77,7 @@ torrent-play-poc/
     main.py            # HTTP server + routing + static files
     transmission.py    # Transmission RPC client
     stream.py          # StreamEngine: piece-aware blocking reader + HLS remux manager
+    state_engine_adapter.py  # StateEngineAdapter: StreamEngine -> chart serverDelivery (flag LIVEPLAY_STATE_ENGINE)
     translate.py       # real-time pt-BR translation of WebVTT cues (http service, or local CTranslate2)
   packages/player-ui/  # @ravileal/liveplay-player — a UI do player como pacote
     package.json       # name/version/exports (dist/player-ui.js + dist/player-ui.css)
@@ -288,6 +289,30 @@ Rules:
   Env: `HLS_VIDEO_TRANSCODE` (`auto`|`off`|`force`, default `auto`), `HLS_PROBE_TIMEOUT` (seconds,
   default `8`), `HLS_TRANSCODE_PRESET` (default `veryfast`), `HLS_TRANSCODE_CRF` (default `21`),
   `HLS_RESTART_AHEAD` (segments, default `4` — ver “Restart runs” acima).
+
+### State engine (flag `LIVEPLAY_STATE_ENGINE`)
+
+Integração opcional e aditiva do motor de estados isolado (`packages/state-engine/`) no servidor. A flag é lida no boot do `StreamEngine` (`state_engine_enabled()` em `app/stream.py`), default **desligada** (`0`/unset/`false`/`no`/`off`/vazio); só um valor truthy (`1`/`true`/`yes`/`on`) instancia o `StateEngineAdapter` (`app/state_engine_adapter.py`). Desligada, o módulo não é importado e o `StreamEngine` segue o caminho legado. Ligada, rotas, assinaturas públicas, payloads, `/api/health`, `VERSION` e `CONTRACT` não mudam (por isso a flag não sobe `CONTRACT`).
+
+A imagem (`app/Dockerfile`) já copia `packages/state-engine/python/state_engine/` e `packages/state-engine/contract/` para `/app/packages/state-engine/{python/state_engine,contract}`; a flag só escolhe o caminho. O `docker-compose.yml` ainda não repassa `LIVEPLAY_STATE_ENGINE`, então o stack sobe com o caminho legado por padrão.
+
+Pontos de delegação em `app/stream.py` (só com a flag ligada): `ensure_hls`, `hls_seek_demand`, `hls_ready_file`, `_coalesce`, `_restart_at_locked` e `stop_session` passam pelo adapter. O throttle continua decidido em `_update_throttle_locked_impl`; `_sync_state_engine_throttle` só observa o resultado (após `hls_path`/`hls_seek_demand` e no tick do reaper) e publica `THROTTLE_PAUSE`/`THROTTLE_RESUME`. O adapter traduz cada operação para o chart `serverDelivery` via `ServerBridge` (single-flight por `key`/canal, epoch e cancelamento) e os workers executam a implementação real `StreamEngine._*_impl` sob bypass de delegação; argv do ffmpeg, playlist composta, restart runs e histerese de throttle permanecem no `StreamEngine`.
+
+Mapeamento resumido estado/evento ↔ remux/HLS:
+
+| Estado do chart | Significado |
+|---|---|
+| `idle` | sem operação em voo para a chave; nenhum worker/ffmpeg iniciado por ela |
+| `checking` | operação recebida; o check worker roda a implementação legada real e devolve `CHECK_READY` (pronto → `serving`) ou `CHECK_MISSING` (precisa produzir → `producing.running`) |
+| `producing.running` | remuxer/segmento em produção; na chave de throttle, ffmpeg vivo e não pausado |
+| `producing.throttled` | remuxer pausado por `SIGSTOP` (processo em estado `T`); decisão e sinal continuam em `_update_throttle_locked_impl` |
+| `serving` | operação pronta; `SEGMENT_READY` devolve o resultado da implementação legada ao chamador |
+| `cancelled` | `stop_session`/`CANCEL` cancelou a chave; `hls_ready_file` levanta `FileNotFoundError` (503/404), `_coalesce` retorna `False` e nenhum `SEGMENT_READY` tardio é emitido |
+| `failed` | worker falhou (`FAIL` → `SEGMENT_FAILED`); o erro original é relançado ao chamador |
+
+Limites atuais: **sem fila de prioridade nem worker pool** (só single-flight por `key`/canal no `ServerBridge` e serialização por segmento no adapter; a spec 56 deixa esses mecanismos para depois). A integração coberta é apenas a do servidor (o player é a Onda 6). Fechar uma conexão TCP crua no meio de uma espera **não** é sinal de cancelamento — comportamento pré-existente do handler HTTP, igual com a flag desligada; o cancelamento do contrato é o stop explícito (`DELETE /api/local/hls?ref=…` ou `DELETE /api/torrents/{hash}/{index}/hls` → `stop_session`). Detalhes de chaves, paridade e E2E em `docs/state-engine/integration-liveplay.md`.
+
+Rollback: desligar a flag (`LIVEPLAY_STATE_ENGINE=0` ou remover a variável) e reiniciar o processo/container; volta ao caminho legado sem migração e sem tocar em rotas, dados ou `HLS_DIR`. Como a flag é lida no boot do `StreamEngine`, a troca exige restart.
 
 ## HTTP API — `app/main.py` (ThreadingHTTPServer, stdlib only)
 | Method | Path | Behaviour |
@@ -699,6 +724,7 @@ cannot run says so at boot and answers 409 `local_translator_unavailable`).
 | `ALLOWED_ORIGINS` | *(empty)* | Comma-separated CORS allow-list. Empty keeps `*`; when set, `Access-Control-Allow-Origin` echoes only a listed `Origin` (plus `Vary: Origin`). |
 | `PLAYER_VERSION` | `0.1` | Value reported by `/api/session` and in `Server:`. |
 | `LIBRARY_ROOT` | `/animes` | Root of the read-only library the `?local=<ref>` routes may serve. A decoded path outside it (after `realpath`) is refused with 403 — the library mount is the only tree the player can be talked into reading. |
+| `LIVEPLAY_STATE_ENGINE` | `0` | `1`/`true`/`yes`/`on` liga o `StateEngineAdapter` no servidor (ver “State engine” em StreamEngine); qualquer outro valor mantém o caminho legado. O `docker-compose.yml` ainda não repassa esta variável. |
 
 **Translator contract** (agreed with the translator service, use it verbatim):
 

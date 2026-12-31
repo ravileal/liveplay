@@ -40,6 +40,25 @@ O liveplay entrega vídeo via HLS (playlist `.m3u8` + segmentos `.m4s`/init). O 
 - Depois de corrigir o liveplay, foi necessário bump do vendor no AniDeck e release do AniDeck.
 - Implicação: correção no cliente do player só chega ao AniDeck após atualizar o vendor e publicar release do AniDeck.
 
+## Motor de estados (flag `LIVEPLAY_STATE_ENGINE`)
+
+O fluxo HLS/remux/seek descrito aqui é o mesmo com a flag `LIVEPLAY_STATE_ENGINE` ligada: o
+`StateEngineAdapter` (`app/state_engine_adapter.py`), atrás da flag (default off), envolve `ensure_hls`,
+`hls_seek_demand`, `hls_ready_file`, `_coalesce`, `_restart_at_locked` e `stop_session` no chart
+`serverDelivery` (single-flight/epoch/cancelamento) e delega os workers às implementações reais de
+`app/stream.py` — argv do ffmpeg, playlist composta, restart runs e histerese de throttle continuam no
+`StreamEngine`.
+
+- Default off (`0`/unset/`false`/`no`/`off`/vazio): caminho legado, sem importar o módulo.
+- Rollback: `LIVEPLAY_STATE_ENGINE=0` (ou remover a variável) + restart; sem migração nem alteração de
+  rotas/dados.
+- Mapeamento estado ↔ remux/HLS, limites, rollback e evidências: `docs/state-engine/integration-liveplay.md`;
+  arquitetura/protocolo/testes: `docs/state-engine/{architecture,protocol,testing}.md`; contrato do servidor:
+  `CONTRACT.md` (seção “State engine”).
+- Validação com a flag: `python3 -m pytest test/test_state_engine_server_e2e.py test/test_state_engine_server_parity.py -q`
+  (o E2E sobe `app/main.py` real com `LIVEPLAY_STATE_ENGINE=1` e ffmpeg real; detalhes em
+  `docs/state-engine/integration-liveplay.md`).
+
 ## Regra de validação
 
 Bugs de seek HLS devem ser validados com repro real no player/stack. Cliente e servidor são partes separadas; um sintoma de seek pode exigir correção nos dois.

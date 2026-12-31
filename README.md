@@ -87,6 +87,42 @@ ETAs e a lista de arquivos. Clique no arquivo de vídeo para abrir o player (HLS
 4. **Modo direto**: o `<video>` consome `/stream` com range requests, útil quando o remux não é possível
    (mas o navegador ainda precisa decodificar o codec original).
 
+### Motor de estados no servidor (flag `LIVEPLAY_STATE_ENGINE`)
+
+O servidor traz o motor de estados isolado (`packages/state-engine/`) atrás de uma flag **desligada por padrão**:
+
+- `LIVEPLAY_STATE_ENGINE=0` (padrão: vazio, `0`, `false`, `no` ou `off`) usa o caminho legado; o módulo nem é importado.
+- `LIVEPLAY_STATE_ENGINE=1` (`true`/`yes`/`on` também valem) instancia o `StateEngineAdapter`
+  (`app/state_engine_adapter.py`), que traduz `ensure_hls`, `hls_seek_demand`, `hls_ready_file`, `_coalesce`,
+  `_restart_at_locked` e `stop_session` para o chart `serverDelivery` (eventos/estados/efeitos do contrato) com o
+  `ServerBridge`: single-flight por chave, epoch e cancelamento. O throttle só é observado
+  (`producing.running` ↔ `producing.throttled`); a decisão de `SIGSTOP`/`SIGCONT`, o argv do ffmpeg, a playlist
+  composta e o restart continuam no `StreamEngine`.
+- As rotas, payloads, `/api/health`, `VERSION` e `CONTRACT` não mudam com a flag. A imagem já leva
+  `packages/state-engine/{python/state_engine,contract}`; o `docker-compose.yml` ainda não repassa a variável, então
+  o stack sobe legado por padrão.
+- **Rollback**: desligue a flag (`LIVEPLAY_STATE_ENGINE=0` ou remova a variável) e reinicie o processo/container;
+  volta ao caminho legado sem migração e sem mexer em `HLS_DIR`, dados ou rotas. A flag é lida no boot do
+  `StreamEngine`, então a troca exige restart.
+- **Limites atuais**: sem fila de prioridade nem worker pool (só single-flight por chave/canal no `ServerBridge` e
+  serialização por segmento no adapter); a integração do player ainda não existe (Onda 6); fechar uma conexão TCP
+  crua no meio de uma espera não é sinal de cancelamento nem no legado nem com a flag — o cancelamento do contrato
+  é o stop explícito (`DELETE /api/local/hls?ref=…` ou `DELETE /api/torrents/{hash}/{index}/hls`).
+- **Como rodar os testes do servidor com a flag**:
+
+  ```bash
+  python3 -m pytest test/test_state_engine_adapter.py test/test_state_engine_server_parity.py test/test_state_engine_server_e2e.py -q
+  bash packages/state-engine/scripts/test-all.sh
+  # gate completo (esbuild no PATH ou ESBUILD_BIN apontando para o binário)
+  LIVEPLAY_GATE_NO_SCOPE=1 bash scripts/gate.sh
+  ```
+
+  O E2E (`test_state_engine_server_e2e.py`) precisa de `ffmpeg`/`ffprobe` externos (é pulado sem eles) e sobe
+  `app/main.py` real como subprocesso com `LIVEPLAY_STATE_ENGINE=1`: play inicial, seek dentro/além da fronteira,
+  gap para trás, throttle real (estado `T`) e cancelamento/limpeza. O mapeamento completo estado ↔ remux/HLS,
+  rollback, limites e evidências medidas estão em `docs/state-engine/integration-liveplay.md`; o contrato do
+  servidor está em `CONTRACT.md` (“State engine”).
+
 ### Legendas
 
 O app extrai **uma** faixa de legenda de texto embutida com um ffmpeg dedicado, só de legenda: converte em
