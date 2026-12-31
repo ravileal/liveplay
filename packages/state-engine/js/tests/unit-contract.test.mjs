@@ -372,7 +372,7 @@ test("check-contract lint passes deterministically on the module contract", () =
     encoding: "utf8",
   });
   assert.equal(first.status, 0, `${first.stdout}${first.stderr}`);
-  assert.match(first.stdout, /^contract: ok charts=2 schemas=2 vectors=10$/m);
+  assert.match(first.stdout, /^contract: ok charts=2 schemas=2 vectors=11$/m);
 
   const second = spawnSync(process.execPath, [LINT_SCRIPT], {
     cwd: MODULE_ROOT,

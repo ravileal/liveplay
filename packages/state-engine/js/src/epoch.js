@@ -1,0 +1,60 @@
+// Epoch guard and increment helpers for the pure state-engine reducer.
+// Pure and synchronous: no clock, random source, timers or I/O.
+
+function isObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+export function cloneJsonValue(value, seen = new WeakMap()) {
+  if (Array.isArray(value)) {
+    if (seen.has(value)) return seen.get(value);
+    const copy = [];
+    seen.set(value, copy);
+    for (const item of value) copy.push(cloneJsonValue(item, seen));
+    return copy;
+  }
+  if (isObject(value)) {
+    if (seen.has(value)) return seen.get(value);
+    const copy = {};
+    seen.set(value, copy);
+    for (const [key, item] of Object.entries(value)) {
+      Object.defineProperty(copy, key, {
+        value: cloneJsonValue(item, seen),
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+    }
+    return copy;
+  }
+  return value;
+}
+
+function epochsEqual(left, right) {
+  return typeof left === "number" && typeof right === "number" && left === right;
+}
+
+export function isCurrentEpoch(state, event) {
+  if (!isObject(event)) return true;
+  if (!Object.hasOwn(event, "epochId")) return true;
+  const stateEpoch = isObject(state) ? state.epochId : undefined;
+  return epochsEqual(event.epochId, stateEpoch);
+}
+
+export function bumpEpoch(state) {
+  if (!isObject(state)) {
+    throw new TypeError("State must be an object");
+  }
+  if (
+    typeof state.epochId !== "number" ||
+    !Number.isInteger(state.epochId) ||
+    state.epochId < 0
+  ) {
+    throw new TypeError("State epochId must be a non-negative integer");
+  }
+  return {
+    value: state.value,
+    context: isObject(state.context) ? cloneJsonValue(state.context) : {},
+    epochId: state.epochId + 1,
+  };
+}

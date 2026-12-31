@@ -13,7 +13,7 @@ Lint determinístico do contrato:
 
 ```bash
 node packages/state-engine/scripts/check-contract.mjs
-# contrato válido: contract: ok charts=2 schemas=2 vectors=10
+# contrato válido: contract: ok charts=2 schemas=2 vectors=11
 # inválido:        contract: FAIL <CODE> <path> (<file>)
 ```
 
@@ -213,6 +213,38 @@ Códigos de rejeição da decisão do reducer:
 - Evento malformado/transição proibida nunca derruba o motor: devolve
   `Decision` com `rejected` estável, sem mudança silenciosa de estado.
 
+### Semântica do reducer v1
+
+- Estado sempre `{ value, context, epochId }` com `value` em caminho pontuado;
+  `createInitialState`/`initial_state` resolvem o `initial` do chart até a
+  folha (ex.: `loading` → `loading.manifest`) com `context: {}` e `epochId: 0`.
+- Ordem das guardas de entrada: `STALE_EPOCH` é verificado antes de qualquer
+  resolução de transição, guarda ou efeito. `epochId` presente no evento precisa
+  ser igual ao do estado; ausente é evento de intenção e segue normalmente.
+- Resolução de transição: parte do caminho exato do estado e sobe para os
+  ancestrais (path exato tem precedência sobre o pai); no primeiro nível com
+  transições para o evento, vence a primeira na ordem declarada cuja guarda
+  passa. Evento desconhecido/malformado, guarda falsa ou ausência de transição
+  rejeita `INVALID_TRANSITION`.
+- `target` composto resolve pelo `initial` até a folha. Efeitos saem na ordem:
+  `exit` do estado mais interno ao mais externo até o ancestral comum
+  (exclusivo), depois `entry` do mais externo ao mais interno abaixo do
+  ancestral comum, depois `effects` da transição; cada lista preserva a ordem
+  declarada. Transição para o mesmo estado não sai nem reentra nele.
+- `startsEpoch: true` incrementa `epochId` (`bumpEpoch`/`bump_epoch`) antes de
+  montar efeitos; todos os efeitos da decisão carregam o `epochId` novo. Todo
+  efeito tem `op`, `channel`, `key` (explícita ou derivada por `keyFrom` do
+  payload do evento), `args` e `epochId`.
+- Guardas `eq`/`ne`/`exists`/`in` resolvem `path` contra
+  `{ type, epochId?, payload, context }` (`payload.*` e `context.*`); `exists`
+  exige caminho presente e valor não nulo; `eq` com caminho ausente é falso e
+  `ne` com caminho ausente é verdadeiro. Igualdade é estrutural em JSON e não
+  confunde booleano com número.
+- Evento malformado, payload sem o campo exigido por `keyFrom` ou alvo inválido
+  não lançam exceção: a transição é rejeitada atomicamente com
+  `INVALID_TRANSITION`, estado copiado inalterado e `effects: []`.
+  `Decision.state` é sempre cópia profunda e a entrada nunca é mutada.
+
 Códigos estáveis da validação de chart v1 (`lintStatechart`/`lint_statechart`,
 reportados como `StatechartError { code, path, message }` e `{ code, path }` na
 lista de lint):
@@ -249,6 +281,16 @@ JS; dataclass frozen em Python). `statePath(def, chartId, path)` e
 `UNKNOWN_CHART`/`UNKNOWN_STATE`. `loadDefinition`/`load_definition` só leem
 `<contract_dir>/charts/*.json`; parse usa `parseStatechartJson`/`parse_chart_json`
 (estrito: JSON inválido → `INVALID_JSON` em `$`, chave repetida → `DUPLICATE_KEY`).
+
+Núcleo puro (Task 1.2): `createReducer(definition, chartId?)`/`create_reducer(definition, chart_id=None)`
+devolvem o reducer `(state, event) => Decision`; sem `chartId` o chart é
+inferido pelo estado (e desempatado por evento declarado/transição aplicável).
+`createInitialState`/`initial_state`, `bumpEpoch`/`bump_epoch` e
+`isCurrentEpoch`/`is_current_epoch` completam a API. O reducer é puro e
+síncrono: não acessa relógio, random, timer, rede ou arquivo; o vetor de
+referência `contract/vectors/reducer-matrix.json` cobre 100% dos pares
+estado × evento dos dois charts (228 vetores: 156 `clientPlayer`, 72
+`serverDelivery`).
 
 Códigos adicionais do lint do diretório de contrato
 (`scripts/check-contract.mjs`): `MISSING_CONTRACT_FILE`, `INVALID_SCHEMA`,

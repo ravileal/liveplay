@@ -15,9 +15,11 @@ contrato JSON v1 vive em `packages/state-engine/contract/`.
   relógio real nem `random` global. I/O pertence ao runtime/bridge.
 - Integração no liveplay só existe nas ondas 5 (servidor) e 6 (player), atrás
   de flag com default desligado; até o fim da onda 4 o módulo é autocontido.
-- Estado atual da implementação: onda 0 (esqueleto, contrato v1 e harness
-  determinístico). As camadas 2–5 abaixo descrevem o contrato arquitetural que
-  as ondas 1–3 implementam.
+- Estado atual da implementação: ondas 0 e 1 em curso (esqueleto, contrato v1,
+  harness determinístico, validação de definição e núcleo puro reducer/epoch).
+  As camadas 3–5 abaixo descrevem o contrato arquitetural que as ondas 2–3
+  implementam; a camada 1 (definição) e a camada 2 (núcleo puro) já têm
+  implementação JS/Python equivalente.
 
 ## Camadas
 

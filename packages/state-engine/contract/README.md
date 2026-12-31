@@ -12,4 +12,4 @@ vetores compartilhados entre JS e Python.
 - `charts/server-delivery.json` — chart de referência `serverDelivery` v1.
 - `vectors/` — vetores e fixtures JSON compartilhados; formato em `vectors/README.md`.
 - Lint determinístico: `node packages/state-engine/scripts/check-contract.mjs`
-  (sai 0 e imprime `contract: ok charts=2 schemas=2 vectors=10`).
+  (sai 0 e imprime `contract: ok charts=2 schemas=2 vectors=11`).

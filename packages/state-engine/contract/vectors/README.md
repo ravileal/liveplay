@@ -10,11 +10,25 @@ lados pode gerar o próprio vetor em tempo de teste.
   do chart) ou `raw` (texto JSON cru para casos de parse, como JSON malformado ou
   chave duplicada) e `expect` (`[]` para chart válido, `{ "code": "...", "path":
   "..." }` ou lista de erros), usados pelos testes de validação nos dois lados.
-- `reducer-matrix.json` (Tasks 1.2/1.3) — cada vetor tem os campos
+- `reducer-matrix.json` (Tasks 1.2/1.3) — array JSON com os vetores
   `{ "id", "chart", "state", "event", "expect" }`; `state` é
   `{ "value", "context", "epochId" }`, `event` é
   `{ "type", "epochId"?, "payload"? }` e `expect` traz `state`, `effects` e
   `rejected` opcional (`{ "code", "from", "event" }`).
+  - Cobre 100% dos pares `(estado declarado, evento declarado)` dos dois charts:
+    228 vetores (`clientPlayer`: 13 estados × 12 eventos = 156;
+    `serverDelivery`: 8 estados × 9 eventos = 72), com estados compostos
+    incluídos (ex.: `ready`, `producing`), `state` inicial `epochId: 0` e
+    `context: {}`.
+  - Pares válidos esperam transição (sem `rejected`) com estado de destino e
+    efeitos ordenados (`exit`, `entry`, transição), `epochId` novo quando o
+    chart marca `startsEpoch: true`; pares proibidos esperam
+    `rejected.code = "INVALID_TRANSITION"`, estado de origem inalterado e
+    `effects: []`.
+  - Payload dos eventos é escolhido por par para exercitar guardas e `keyFrom`
+    do chart (ex.: `SEEK` leva `payload.position`; `FAILED` leva
+    `payload.transient: true` e, ao sair de `seeking`, `payload.position`;
+    eventos do chart `serverDelivery` levam `payload.segment`).
 - `protocol.json` (Task 2.4) — envelopes de request, cancel e response, válidos
   e inválidos, com o código estável esperado.
 - `scenarios` de jornada ficam em `test-harness/scenarios/`, não aqui.

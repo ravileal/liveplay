@@ -1,0 +1,7207 @@
+[
+  {
+    "id": "clientPlayer:idle:LOAD",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "idle",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "LOAD"
+    },
+    "expect": {
+      "state": {
+        "value": "loading.manifest",
+        "context": {},
+        "epochId": 1
+      },
+      "effects": [
+        {
+          "op": "load-source",
+          "channel": "manifest",
+          "key": "manifest",
+          "args": {},
+          "epochId": 1
+        },
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": true
+          },
+          "epochId": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:idle:MANIFEST_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "idle",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "MANIFEST_READY"
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "idle",
+        "event": {
+          "type": "MANIFEST_READY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:idle:PLAY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "idle",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "PLAY"
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "idle",
+        "event": {
+          "type": "PLAY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:idle:PAUSE",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "idle",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "PAUSE"
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "idle",
+        "event": {
+          "type": "PAUSE"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:idle:SEEK",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "idle",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEEK",
+      "payload": {
+        "position": 42
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "idle",
+        "event": {
+          "type": "SEEK",
+          "payload": {
+            "position": 42
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:idle:SEGMENT_PENDING",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "idle",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEGMENT_PENDING"
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "idle",
+        "event": {
+          "type": "SEGMENT_PENDING"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:idle:SEGMENT_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "idle",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEGMENT_READY"
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "idle",
+        "event": {
+          "type": "SEGMENT_READY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:idle:BUFFER_EMPTY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "idle",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "BUFFER_EMPTY"
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "idle",
+        "event": {
+          "type": "BUFFER_EMPTY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:idle:BUFFER_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "idle",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "BUFFER_READY"
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "idle",
+        "event": {
+          "type": "BUFFER_READY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:idle:FAILED",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "idle",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "FAILED",
+      "payload": {
+        "transient": true
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "idle",
+        "event": {
+          "type": "FAILED",
+          "payload": {
+            "transient": true
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:idle:ENDED",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "idle",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "ENDED"
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "idle",
+        "event": {
+          "type": "ENDED"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:idle:DISPOSE",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "idle",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "DISPOSE"
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "stop-session",
+          "channel": "session",
+          "key": "session",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:loading:LOAD",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "loading",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "LOAD"
+    },
+    "expect": {
+      "state": {
+        "value": "loading",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "loading",
+        "event": {
+          "type": "LOAD"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:loading:MANIFEST_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "loading",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "MANIFEST_READY"
+    },
+    "expect": {
+      "state": {
+        "value": "ready.playing",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "manifest",
+          "key": "manifest",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "start-load",
+          "channel": "manifest",
+          "key": "manifest",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": false
+          },
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:loading:PLAY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "loading",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "PLAY"
+    },
+    "expect": {
+      "state": {
+        "value": "loading",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "loading",
+        "event": {
+          "type": "PLAY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:loading:PAUSE",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "loading",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "PAUSE"
+    },
+    "expect": {
+      "state": {
+        "value": "loading",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "loading",
+        "event": {
+          "type": "PAUSE"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:loading:SEEK",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "loading",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEEK",
+      "payload": {
+        "position": 42
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "loading",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "loading",
+        "event": {
+          "type": "SEEK",
+          "payload": {
+            "position": 42
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:loading:SEGMENT_PENDING",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "loading",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEGMENT_PENDING"
+    },
+    "expect": {
+      "state": {
+        "value": "loading",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "loading",
+        "event": {
+          "type": "SEGMENT_PENDING"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:loading:SEGMENT_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "loading",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEGMENT_READY"
+    },
+    "expect": {
+      "state": {
+        "value": "loading",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "loading",
+        "event": {
+          "type": "SEGMENT_READY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:loading:BUFFER_EMPTY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "loading",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "BUFFER_EMPTY"
+    },
+    "expect": {
+      "state": {
+        "value": "loading",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "loading",
+        "event": {
+          "type": "BUFFER_EMPTY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:loading:BUFFER_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "loading",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "BUFFER_READY"
+    },
+    "expect": {
+      "state": {
+        "value": "loading",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "loading",
+        "event": {
+          "type": "BUFFER_READY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:loading:FAILED",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "loading",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "FAILED",
+      "payload": {
+        "transient": true
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "error",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "manifest",
+          "key": "manifest",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": false
+          },
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:loading:ENDED",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "loading",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "ENDED"
+    },
+    "expect": {
+      "state": {
+        "value": "ended",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "manifest",
+          "key": "manifest",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": false
+          },
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:loading:DISPOSE",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "loading",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "DISPOSE"
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "manifest",
+          "key": "manifest",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "stop-session",
+          "channel": "session",
+          "key": "session",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:loading.manifest:LOAD",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "loading.manifest",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "LOAD"
+    },
+    "expect": {
+      "state": {
+        "value": "loading.manifest",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "loading.manifest",
+        "event": {
+          "type": "LOAD"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:loading.manifest:MANIFEST_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "loading.manifest",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "MANIFEST_READY"
+    },
+    "expect": {
+      "state": {
+        "value": "ready.playing",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "manifest",
+          "key": "manifest",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "start-load",
+          "channel": "manifest",
+          "key": "manifest",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": false
+          },
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:loading.manifest:PLAY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "loading.manifest",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "PLAY"
+    },
+    "expect": {
+      "state": {
+        "value": "loading.manifest",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "loading.manifest",
+        "event": {
+          "type": "PLAY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:loading.manifest:PAUSE",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "loading.manifest",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "PAUSE"
+    },
+    "expect": {
+      "state": {
+        "value": "loading.manifest",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "loading.manifest",
+        "event": {
+          "type": "PAUSE"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:loading.manifest:SEEK",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "loading.manifest",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEEK",
+      "payload": {
+        "position": 42
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "loading.manifest",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "loading.manifest",
+        "event": {
+          "type": "SEEK",
+          "payload": {
+            "position": 42
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:loading.manifest:SEGMENT_PENDING",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "loading.manifest",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEGMENT_PENDING"
+    },
+    "expect": {
+      "state": {
+        "value": "loading.manifest",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "loading.manifest",
+        "event": {
+          "type": "SEGMENT_PENDING"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:loading.manifest:SEGMENT_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "loading.manifest",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEGMENT_READY"
+    },
+    "expect": {
+      "state": {
+        "value": "loading.manifest",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "loading.manifest",
+        "event": {
+          "type": "SEGMENT_READY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:loading.manifest:BUFFER_EMPTY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "loading.manifest",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "BUFFER_EMPTY"
+    },
+    "expect": {
+      "state": {
+        "value": "loading.manifest",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "loading.manifest",
+        "event": {
+          "type": "BUFFER_EMPTY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:loading.manifest:BUFFER_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "loading.manifest",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "BUFFER_READY"
+    },
+    "expect": {
+      "state": {
+        "value": "loading.manifest",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "loading.manifest",
+        "event": {
+          "type": "BUFFER_READY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:loading.manifest:FAILED",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "loading.manifest",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "FAILED",
+      "payload": {
+        "transient": true
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "error",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "manifest",
+          "key": "manifest",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": false
+          },
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:loading.manifest:ENDED",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "loading.manifest",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "ENDED"
+    },
+    "expect": {
+      "state": {
+        "value": "ended",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "manifest",
+          "key": "manifest",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": false
+          },
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:loading.manifest:DISPOSE",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "loading.manifest",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "DISPOSE"
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "manifest",
+          "key": "manifest",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "stop-session",
+          "channel": "session",
+          "key": "session",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:loading.buffering:LOAD",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "loading.buffering",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "LOAD"
+    },
+    "expect": {
+      "state": {
+        "value": "loading.buffering",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "loading.buffering",
+        "event": {
+          "type": "LOAD"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:loading.buffering:MANIFEST_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "loading.buffering",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "MANIFEST_READY"
+    },
+    "expect": {
+      "state": {
+        "value": "ready.playing",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "manifest",
+          "key": "manifest",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "start-load",
+          "channel": "manifest",
+          "key": "manifest",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": false
+          },
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:loading.buffering:PLAY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "loading.buffering",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "PLAY"
+    },
+    "expect": {
+      "state": {
+        "value": "loading.buffering",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "loading.buffering",
+        "event": {
+          "type": "PLAY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:loading.buffering:PAUSE",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "loading.buffering",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "PAUSE"
+    },
+    "expect": {
+      "state": {
+        "value": "loading.buffering",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "loading.buffering",
+        "event": {
+          "type": "PAUSE"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:loading.buffering:SEEK",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "loading.buffering",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEEK",
+      "payload": {
+        "position": 42
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "loading.buffering",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "loading.buffering",
+        "event": {
+          "type": "SEEK",
+          "payload": {
+            "position": 42
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:loading.buffering:SEGMENT_PENDING",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "loading.buffering",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEGMENT_PENDING"
+    },
+    "expect": {
+      "state": {
+        "value": "loading.buffering",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "loading.buffering",
+        "event": {
+          "type": "SEGMENT_PENDING"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:loading.buffering:SEGMENT_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "loading.buffering",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEGMENT_READY"
+    },
+    "expect": {
+      "state": {
+        "value": "loading.buffering",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "loading.buffering",
+        "event": {
+          "type": "SEGMENT_READY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:loading.buffering:BUFFER_EMPTY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "loading.buffering",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "BUFFER_EMPTY"
+    },
+    "expect": {
+      "state": {
+        "value": "loading.buffering",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "loading.buffering",
+        "event": {
+          "type": "BUFFER_EMPTY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:loading.buffering:BUFFER_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "loading.buffering",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "BUFFER_READY"
+    },
+    "expect": {
+      "state": {
+        "value": "loading.buffering",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "loading.buffering",
+        "event": {
+          "type": "BUFFER_READY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:loading.buffering:FAILED",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "loading.buffering",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "FAILED",
+      "payload": {
+        "transient": true
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "error",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "manifest",
+          "key": "manifest",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": false
+          },
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:loading.buffering:ENDED",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "loading.buffering",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "ENDED"
+    },
+    "expect": {
+      "state": {
+        "value": "ended",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "manifest",
+          "key": "manifest",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": false
+          },
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:loading.buffering:DISPOSE",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "loading.buffering",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "DISPOSE"
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "manifest",
+          "key": "manifest",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "stop-session",
+          "channel": "session",
+          "key": "session",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:ready:LOAD",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ready",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "LOAD"
+    },
+    "expect": {
+      "state": {
+        "value": "ready",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "ready",
+        "event": {
+          "type": "LOAD"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:ready:MANIFEST_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ready",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "MANIFEST_READY"
+    },
+    "expect": {
+      "state": {
+        "value": "ready",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "ready",
+        "event": {
+          "type": "MANIFEST_READY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:ready:PLAY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ready",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "PLAY"
+    },
+    "expect": {
+      "state": {
+        "value": "ready",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "ready",
+        "event": {
+          "type": "PLAY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:ready:PAUSE",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ready",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "PAUSE"
+    },
+    "expect": {
+      "state": {
+        "value": "ready",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "ready",
+        "event": {
+          "type": "PAUSE"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:ready:SEEK",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ready",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEEK",
+      "payload": {
+        "position": 42
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "seeking.requesting",
+        "context": {},
+        "epochId": 1
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "seek",
+          "key": "42",
+          "args": {},
+          "epochId": 1
+        },
+        {
+          "op": "send-seek-demand",
+          "channel": "seek",
+          "key": "42",
+          "args": {},
+          "epochId": 1
+        },
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": true
+          },
+          "epochId": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:ready:SEGMENT_PENDING",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ready",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEGMENT_PENDING"
+    },
+    "expect": {
+      "state": {
+        "value": "ready",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "ready",
+        "event": {
+          "type": "SEGMENT_PENDING"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:ready:SEGMENT_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ready",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEGMENT_READY"
+    },
+    "expect": {
+      "state": {
+        "value": "ready",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "ready",
+        "event": {
+          "type": "SEGMENT_READY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:ready:BUFFER_EMPTY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ready",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "BUFFER_EMPTY"
+    },
+    "expect": {
+      "state": {
+        "value": "stalled",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": true
+          },
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:ready:BUFFER_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ready",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "BUFFER_READY"
+    },
+    "expect": {
+      "state": {
+        "value": "ready",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "ready",
+        "event": {
+          "type": "BUFFER_READY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:ready:FAILED",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ready",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "FAILED",
+      "payload": {
+        "transient": true
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "stalled",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": true
+          },
+          "epochId": 0
+        },
+        {
+          "op": "start-load",
+          "channel": "manifest",
+          "key": "manifest",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:ready:ENDED",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ready",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "ENDED"
+    },
+    "expect": {
+      "state": {
+        "value": "ended",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": false
+          },
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:ready:DISPOSE",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ready",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "DISPOSE"
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "stop-session",
+          "channel": "session",
+          "key": "session",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:ready.playing:LOAD",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ready.playing",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "LOAD"
+    },
+    "expect": {
+      "state": {
+        "value": "ready.playing",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "ready.playing",
+        "event": {
+          "type": "LOAD"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:ready.playing:MANIFEST_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ready.playing",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "MANIFEST_READY"
+    },
+    "expect": {
+      "state": {
+        "value": "ready.playing",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "ready.playing",
+        "event": {
+          "type": "MANIFEST_READY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:ready.playing:PLAY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ready.playing",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "PLAY"
+    },
+    "expect": {
+      "state": {
+        "value": "ready.playing",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "ready.playing",
+        "event": {
+          "type": "PLAY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:ready.playing:PAUSE",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ready.playing",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "PAUSE"
+    },
+    "expect": {
+      "state": {
+        "value": "ready.paused",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": []
+    }
+  },
+  {
+    "id": "clientPlayer:ready.playing:SEEK",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ready.playing",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEEK",
+      "payload": {
+        "position": 42
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "seeking.requesting",
+        "context": {},
+        "epochId": 1
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "seek",
+          "key": "42",
+          "args": {},
+          "epochId": 1
+        },
+        {
+          "op": "send-seek-demand",
+          "channel": "seek",
+          "key": "42",
+          "args": {},
+          "epochId": 1
+        },
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": true
+          },
+          "epochId": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:ready.playing:SEGMENT_PENDING",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ready.playing",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEGMENT_PENDING"
+    },
+    "expect": {
+      "state": {
+        "value": "ready.playing",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "ready.playing",
+        "event": {
+          "type": "SEGMENT_PENDING"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:ready.playing:SEGMENT_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ready.playing",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEGMENT_READY"
+    },
+    "expect": {
+      "state": {
+        "value": "ready.playing",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "ready.playing",
+        "event": {
+          "type": "SEGMENT_READY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:ready.playing:BUFFER_EMPTY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ready.playing",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "BUFFER_EMPTY"
+    },
+    "expect": {
+      "state": {
+        "value": "stalled",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": true
+          },
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:ready.playing:BUFFER_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ready.playing",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "BUFFER_READY"
+    },
+    "expect": {
+      "state": {
+        "value": "ready.playing",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "ready.playing",
+        "event": {
+          "type": "BUFFER_READY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:ready.playing:FAILED",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ready.playing",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "FAILED",
+      "payload": {
+        "transient": true
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "stalled",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": true
+          },
+          "epochId": 0
+        },
+        {
+          "op": "start-load",
+          "channel": "manifest",
+          "key": "manifest",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:ready.playing:ENDED",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ready.playing",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "ENDED"
+    },
+    "expect": {
+      "state": {
+        "value": "ended",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": false
+          },
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:ready.playing:DISPOSE",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ready.playing",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "DISPOSE"
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "stop-session",
+          "channel": "session",
+          "key": "session",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:ready.paused:LOAD",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ready.paused",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "LOAD"
+    },
+    "expect": {
+      "state": {
+        "value": "ready.paused",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "ready.paused",
+        "event": {
+          "type": "LOAD"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:ready.paused:MANIFEST_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ready.paused",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "MANIFEST_READY"
+    },
+    "expect": {
+      "state": {
+        "value": "ready.paused",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "ready.paused",
+        "event": {
+          "type": "MANIFEST_READY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:ready.paused:PLAY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ready.paused",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "PLAY"
+    },
+    "expect": {
+      "state": {
+        "value": "ready.playing",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": []
+    }
+  },
+  {
+    "id": "clientPlayer:ready.paused:PAUSE",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ready.paused",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "PAUSE"
+    },
+    "expect": {
+      "state": {
+        "value": "ready.paused",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "ready.paused",
+        "event": {
+          "type": "PAUSE"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:ready.paused:SEEK",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ready.paused",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEEK",
+      "payload": {
+        "position": 42
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "seeking.requesting",
+        "context": {},
+        "epochId": 1
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "seek",
+          "key": "42",
+          "args": {},
+          "epochId": 1
+        },
+        {
+          "op": "send-seek-demand",
+          "channel": "seek",
+          "key": "42",
+          "args": {},
+          "epochId": 1
+        },
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": true
+          },
+          "epochId": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:ready.paused:SEGMENT_PENDING",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ready.paused",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEGMENT_PENDING"
+    },
+    "expect": {
+      "state": {
+        "value": "ready.paused",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "ready.paused",
+        "event": {
+          "type": "SEGMENT_PENDING"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:ready.paused:SEGMENT_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ready.paused",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEGMENT_READY"
+    },
+    "expect": {
+      "state": {
+        "value": "ready.paused",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "ready.paused",
+        "event": {
+          "type": "SEGMENT_READY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:ready.paused:BUFFER_EMPTY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ready.paused",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "BUFFER_EMPTY"
+    },
+    "expect": {
+      "state": {
+        "value": "stalled",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": true
+          },
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:ready.paused:BUFFER_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ready.paused",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "BUFFER_READY"
+    },
+    "expect": {
+      "state": {
+        "value": "ready.paused",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "ready.paused",
+        "event": {
+          "type": "BUFFER_READY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:ready.paused:FAILED",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ready.paused",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "FAILED",
+      "payload": {
+        "transient": true
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "stalled",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": true
+          },
+          "epochId": 0
+        },
+        {
+          "op": "start-load",
+          "channel": "manifest",
+          "key": "manifest",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:ready.paused:ENDED",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ready.paused",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "ENDED"
+    },
+    "expect": {
+      "state": {
+        "value": "ended",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": false
+          },
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:ready.paused:DISPOSE",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ready.paused",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "DISPOSE"
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "stop-session",
+          "channel": "session",
+          "key": "session",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:seeking:LOAD",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "seeking",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "LOAD"
+    },
+    "expect": {
+      "state": {
+        "value": "seeking",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "seeking",
+        "event": {
+          "type": "LOAD"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:seeking:MANIFEST_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "seeking",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "MANIFEST_READY"
+    },
+    "expect": {
+      "state": {
+        "value": "seeking",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "seeking",
+        "event": {
+          "type": "MANIFEST_READY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:seeking:PLAY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "seeking",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "PLAY"
+    },
+    "expect": {
+      "state": {
+        "value": "seeking",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "seeking",
+        "event": {
+          "type": "PLAY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:seeking:PAUSE",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "seeking",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "PAUSE"
+    },
+    "expect": {
+      "state": {
+        "value": "seeking",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "seeking",
+        "event": {
+          "type": "PAUSE"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:seeking:SEEK",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "seeking",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEEK",
+      "payload": {
+        "position": 42
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "seeking.requesting",
+        "context": {},
+        "epochId": 1
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "seek",
+          "key": "42",
+          "args": {},
+          "epochId": 1
+        },
+        {
+          "op": "send-seek-demand",
+          "channel": "seek",
+          "key": "42",
+          "args": {},
+          "epochId": 1
+        },
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": true
+          },
+          "epochId": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:seeking:SEGMENT_PENDING",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "seeking",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEGMENT_PENDING"
+    },
+    "expect": {
+      "state": {
+        "value": "seeking.waiting",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": []
+    }
+  },
+  {
+    "id": "clientPlayer:seeking:SEGMENT_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "seeking",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEGMENT_READY",
+      "payload": {
+        "position": 42
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "ready.playing",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "seek",
+          "key": "42",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": false
+          },
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:seeking:BUFFER_EMPTY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "seeking",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "BUFFER_EMPTY"
+    },
+    "expect": {
+      "state": {
+        "value": "seeking",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "seeking",
+        "event": {
+          "type": "BUFFER_EMPTY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:seeking:BUFFER_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "seeking",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "BUFFER_READY"
+    },
+    "expect": {
+      "state": {
+        "value": "seeking",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "seeking",
+        "event": {
+          "type": "BUFFER_READY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:seeking:FAILED",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "seeking",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "FAILED",
+      "payload": {
+        "transient": true,
+        "position": 42
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "stalled",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "seek",
+          "key": "42",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": true
+          },
+          "epochId": 0
+        },
+        {
+          "op": "start-load",
+          "channel": "manifest",
+          "key": "manifest",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:seeking:ENDED",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "seeking",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "ENDED",
+      "payload": {
+        "position": 42
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "ended",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "seek",
+          "key": "42",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": false
+          },
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:seeking:DISPOSE",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "seeking",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "DISPOSE",
+      "payload": {
+        "position": 42
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "seek",
+          "key": "42",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "stop-session",
+          "channel": "session",
+          "key": "session",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:seeking.requesting:LOAD",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "seeking.requesting",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "LOAD"
+    },
+    "expect": {
+      "state": {
+        "value": "seeking.requesting",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "seeking.requesting",
+        "event": {
+          "type": "LOAD"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:seeking.requesting:MANIFEST_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "seeking.requesting",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "MANIFEST_READY"
+    },
+    "expect": {
+      "state": {
+        "value": "seeking.requesting",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "seeking.requesting",
+        "event": {
+          "type": "MANIFEST_READY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:seeking.requesting:PLAY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "seeking.requesting",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "PLAY"
+    },
+    "expect": {
+      "state": {
+        "value": "seeking.requesting",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "seeking.requesting",
+        "event": {
+          "type": "PLAY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:seeking.requesting:PAUSE",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "seeking.requesting",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "PAUSE"
+    },
+    "expect": {
+      "state": {
+        "value": "seeking.requesting",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "seeking.requesting",
+        "event": {
+          "type": "PAUSE"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:seeking.requesting:SEEK",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "seeking.requesting",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEEK",
+      "payload": {
+        "position": 42
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "seeking.requesting",
+        "context": {},
+        "epochId": 1
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "seek",
+          "key": "42",
+          "args": {},
+          "epochId": 1
+        },
+        {
+          "op": "send-seek-demand",
+          "channel": "seek",
+          "key": "42",
+          "args": {},
+          "epochId": 1
+        },
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": true
+          },
+          "epochId": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:seeking.requesting:SEGMENT_PENDING",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "seeking.requesting",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEGMENT_PENDING"
+    },
+    "expect": {
+      "state": {
+        "value": "seeking.waiting",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": []
+    }
+  },
+  {
+    "id": "clientPlayer:seeking.requesting:SEGMENT_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "seeking.requesting",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEGMENT_READY",
+      "payload": {
+        "position": 42
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "ready.playing",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "seek",
+          "key": "42",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": false
+          },
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:seeking.requesting:BUFFER_EMPTY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "seeking.requesting",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "BUFFER_EMPTY"
+    },
+    "expect": {
+      "state": {
+        "value": "seeking.requesting",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "seeking.requesting",
+        "event": {
+          "type": "BUFFER_EMPTY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:seeking.requesting:BUFFER_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "seeking.requesting",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "BUFFER_READY"
+    },
+    "expect": {
+      "state": {
+        "value": "seeking.requesting",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "seeking.requesting",
+        "event": {
+          "type": "BUFFER_READY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:seeking.requesting:FAILED",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "seeking.requesting",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "FAILED",
+      "payload": {
+        "transient": true,
+        "position": 42
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "stalled",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "seek",
+          "key": "42",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": true
+          },
+          "epochId": 0
+        },
+        {
+          "op": "start-load",
+          "channel": "manifest",
+          "key": "manifest",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:seeking.requesting:ENDED",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "seeking.requesting",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "ENDED",
+      "payload": {
+        "position": 42
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "ended",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "seek",
+          "key": "42",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": false
+          },
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:seeking.requesting:DISPOSE",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "seeking.requesting",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "DISPOSE",
+      "payload": {
+        "position": 42
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "seek",
+          "key": "42",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "stop-session",
+          "channel": "session",
+          "key": "session",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:seeking.waiting:LOAD",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "seeking.waiting",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "LOAD"
+    },
+    "expect": {
+      "state": {
+        "value": "seeking.waiting",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "seeking.waiting",
+        "event": {
+          "type": "LOAD"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:seeking.waiting:MANIFEST_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "seeking.waiting",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "MANIFEST_READY"
+    },
+    "expect": {
+      "state": {
+        "value": "seeking.waiting",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "seeking.waiting",
+        "event": {
+          "type": "MANIFEST_READY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:seeking.waiting:PLAY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "seeking.waiting",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "PLAY"
+    },
+    "expect": {
+      "state": {
+        "value": "seeking.waiting",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "seeking.waiting",
+        "event": {
+          "type": "PLAY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:seeking.waiting:PAUSE",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "seeking.waiting",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "PAUSE"
+    },
+    "expect": {
+      "state": {
+        "value": "seeking.waiting",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "seeking.waiting",
+        "event": {
+          "type": "PAUSE"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:seeking.waiting:SEEK",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "seeking.waiting",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEEK",
+      "payload": {
+        "position": 42
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "seeking.requesting",
+        "context": {},
+        "epochId": 1
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "seek",
+          "key": "42",
+          "args": {},
+          "epochId": 1
+        },
+        {
+          "op": "send-seek-demand",
+          "channel": "seek",
+          "key": "42",
+          "args": {},
+          "epochId": 1
+        },
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": true
+          },
+          "epochId": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:seeking.waiting:SEGMENT_PENDING",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "seeking.waiting",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEGMENT_PENDING"
+    },
+    "expect": {
+      "state": {
+        "value": "seeking.waiting",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": []
+    }
+  },
+  {
+    "id": "clientPlayer:seeking.waiting:SEGMENT_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "seeking.waiting",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEGMENT_READY",
+      "payload": {
+        "position": 42
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "ready.playing",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "seek",
+          "key": "42",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": false
+          },
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:seeking.waiting:BUFFER_EMPTY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "seeking.waiting",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "BUFFER_EMPTY"
+    },
+    "expect": {
+      "state": {
+        "value": "seeking.waiting",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "seeking.waiting",
+        "event": {
+          "type": "BUFFER_EMPTY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:seeking.waiting:BUFFER_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "seeking.waiting",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "BUFFER_READY"
+    },
+    "expect": {
+      "state": {
+        "value": "seeking.waiting",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "seeking.waiting",
+        "event": {
+          "type": "BUFFER_READY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:seeking.waiting:FAILED",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "seeking.waiting",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "FAILED",
+      "payload": {
+        "transient": true,
+        "position": 42
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "stalled",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "seek",
+          "key": "42",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": true
+          },
+          "epochId": 0
+        },
+        {
+          "op": "start-load",
+          "channel": "manifest",
+          "key": "manifest",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:seeking.waiting:ENDED",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "seeking.waiting",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "ENDED",
+      "payload": {
+        "position": 42
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "ended",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "seek",
+          "key": "42",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": false
+          },
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:seeking.waiting:DISPOSE",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "seeking.waiting",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "DISPOSE",
+      "payload": {
+        "position": 42
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "seek",
+          "key": "42",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "stop-session",
+          "channel": "session",
+          "key": "session",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:stalled:LOAD",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "stalled",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "LOAD"
+    },
+    "expect": {
+      "state": {
+        "value": "stalled",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "stalled",
+        "event": {
+          "type": "LOAD"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:stalled:MANIFEST_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "stalled",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "MANIFEST_READY"
+    },
+    "expect": {
+      "state": {
+        "value": "stalled",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "stalled",
+        "event": {
+          "type": "MANIFEST_READY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:stalled:PLAY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "stalled",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "PLAY"
+    },
+    "expect": {
+      "state": {
+        "value": "stalled",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "stalled",
+        "event": {
+          "type": "PLAY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:stalled:PAUSE",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "stalled",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "PAUSE"
+    },
+    "expect": {
+      "state": {
+        "value": "stalled",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "stalled",
+        "event": {
+          "type": "PAUSE"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:stalled:SEEK",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "stalled",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEEK",
+      "payload": {
+        "position": 42
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "seeking.requesting",
+        "context": {},
+        "epochId": 1
+      },
+      "effects": [
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": false
+          },
+          "epochId": 1
+        },
+        {
+          "op": "cancel",
+          "channel": "seek",
+          "key": "42",
+          "args": {},
+          "epochId": 1
+        },
+        {
+          "op": "send-seek-demand",
+          "channel": "seek",
+          "key": "42",
+          "args": {},
+          "epochId": 1
+        },
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": true
+          },
+          "epochId": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:stalled:SEGMENT_PENDING",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "stalled",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEGMENT_PENDING"
+    },
+    "expect": {
+      "state": {
+        "value": "stalled",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "stalled",
+        "event": {
+          "type": "SEGMENT_PENDING"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:stalled:SEGMENT_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "stalled",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEGMENT_READY"
+    },
+    "expect": {
+      "state": {
+        "value": "stalled",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "stalled",
+        "event": {
+          "type": "SEGMENT_READY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:stalled:BUFFER_EMPTY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "stalled",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "BUFFER_EMPTY"
+    },
+    "expect": {
+      "state": {
+        "value": "stalled",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "stalled",
+        "event": {
+          "type": "BUFFER_EMPTY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:stalled:BUFFER_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "stalled",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "BUFFER_READY"
+    },
+    "expect": {
+      "state": {
+        "value": "ready.playing",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": false
+          },
+          "epochId": 0
+        },
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": false
+          },
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:stalled:FAILED",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "stalled",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "FAILED",
+      "payload": {
+        "transient": true
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "stalled",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "start-load",
+          "channel": "manifest",
+          "key": "manifest",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:stalled:ENDED",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "stalled",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "ENDED"
+    },
+    "expect": {
+      "state": {
+        "value": "ended",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": false
+          },
+          "epochId": 0
+        },
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": false
+          },
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:stalled:DISPOSE",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "stalled",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "DISPOSE"
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": false
+          },
+          "epochId": 0
+        },
+        {
+          "op": "stop-session",
+          "channel": "session",
+          "key": "session",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:ended:LOAD",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ended",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "LOAD"
+    },
+    "expect": {
+      "state": {
+        "value": "loading.manifest",
+        "context": {},
+        "epochId": 1
+      },
+      "effects": [
+        {
+          "op": "load-source",
+          "channel": "manifest",
+          "key": "manifest",
+          "args": {},
+          "epochId": 1
+        },
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": true
+          },
+          "epochId": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:ended:MANIFEST_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ended",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "MANIFEST_READY"
+    },
+    "expect": {
+      "state": {
+        "value": "ended",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "ended",
+        "event": {
+          "type": "MANIFEST_READY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:ended:PLAY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ended",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "PLAY"
+    },
+    "expect": {
+      "state": {
+        "value": "ended",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "ended",
+        "event": {
+          "type": "PLAY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:ended:PAUSE",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ended",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "PAUSE"
+    },
+    "expect": {
+      "state": {
+        "value": "ended",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "ended",
+        "event": {
+          "type": "PAUSE"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:ended:SEEK",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ended",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEEK",
+      "payload": {
+        "position": 42
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "ended",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "ended",
+        "event": {
+          "type": "SEEK",
+          "payload": {
+            "position": 42
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:ended:SEGMENT_PENDING",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ended",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEGMENT_PENDING"
+    },
+    "expect": {
+      "state": {
+        "value": "ended",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "ended",
+        "event": {
+          "type": "SEGMENT_PENDING"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:ended:SEGMENT_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ended",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEGMENT_READY"
+    },
+    "expect": {
+      "state": {
+        "value": "ended",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "ended",
+        "event": {
+          "type": "SEGMENT_READY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:ended:BUFFER_EMPTY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ended",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "BUFFER_EMPTY"
+    },
+    "expect": {
+      "state": {
+        "value": "ended",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "ended",
+        "event": {
+          "type": "BUFFER_EMPTY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:ended:BUFFER_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ended",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "BUFFER_READY"
+    },
+    "expect": {
+      "state": {
+        "value": "ended",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "ended",
+        "event": {
+          "type": "BUFFER_READY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:ended:FAILED",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ended",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "FAILED",
+      "payload": {
+        "transient": true
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "ended",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "ended",
+        "event": {
+          "type": "FAILED",
+          "payload": {
+            "transient": true
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:ended:ENDED",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ended",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "ENDED"
+    },
+    "expect": {
+      "state": {
+        "value": "ended",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "ended",
+        "event": {
+          "type": "ENDED"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:ended:DISPOSE",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "ended",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "DISPOSE"
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "stop-session",
+          "channel": "session",
+          "key": "session",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:error:LOAD",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "error",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "LOAD"
+    },
+    "expect": {
+      "state": {
+        "value": "loading.manifest",
+        "context": {},
+        "epochId": 1
+      },
+      "effects": [
+        {
+          "op": "load-source",
+          "channel": "manifest",
+          "key": "manifest",
+          "args": {},
+          "epochId": 1
+        },
+        {
+          "op": "refresh-loading",
+          "channel": "playback",
+          "key": "loading",
+          "args": {
+            "visible": true
+          },
+          "epochId": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "clientPlayer:error:MANIFEST_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "error",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "MANIFEST_READY"
+    },
+    "expect": {
+      "state": {
+        "value": "error",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "error",
+        "event": {
+          "type": "MANIFEST_READY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:error:PLAY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "error",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "PLAY"
+    },
+    "expect": {
+      "state": {
+        "value": "error",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "error",
+        "event": {
+          "type": "PLAY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:error:PAUSE",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "error",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "PAUSE"
+    },
+    "expect": {
+      "state": {
+        "value": "error",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "error",
+        "event": {
+          "type": "PAUSE"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:error:SEEK",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "error",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEEK",
+      "payload": {
+        "position": 42
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "error",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "error",
+        "event": {
+          "type": "SEEK",
+          "payload": {
+            "position": 42
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:error:SEGMENT_PENDING",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "error",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEGMENT_PENDING"
+    },
+    "expect": {
+      "state": {
+        "value": "error",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "error",
+        "event": {
+          "type": "SEGMENT_PENDING"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:error:SEGMENT_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "error",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEGMENT_READY"
+    },
+    "expect": {
+      "state": {
+        "value": "error",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "error",
+        "event": {
+          "type": "SEGMENT_READY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:error:BUFFER_EMPTY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "error",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "BUFFER_EMPTY"
+    },
+    "expect": {
+      "state": {
+        "value": "error",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "error",
+        "event": {
+          "type": "BUFFER_EMPTY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:error:BUFFER_READY",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "error",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "BUFFER_READY"
+    },
+    "expect": {
+      "state": {
+        "value": "error",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "error",
+        "event": {
+          "type": "BUFFER_READY"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:error:FAILED",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "error",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "FAILED",
+      "payload": {
+        "transient": true
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "error",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "error",
+        "event": {
+          "type": "FAILED",
+          "payload": {
+            "transient": true
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:error:ENDED",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "error",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "ENDED"
+    },
+    "expect": {
+      "state": {
+        "value": "error",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "error",
+        "event": {
+          "type": "ENDED"
+        }
+      }
+    }
+  },
+  {
+    "id": "clientPlayer:error:DISPOSE",
+    "chart": "clientPlayer",
+    "state": {
+      "value": "error",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "DISPOSE"
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "stop-session",
+          "channel": "session",
+          "key": "session",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "serverDelivery:idle:REQUEST",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "idle",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "REQUEST",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "checking",
+        "context": {},
+        "epochId": 1
+      },
+      "effects": [
+        {
+          "op": "check-segment",
+          "channel": "check",
+          "key": "seg001",
+          "args": {},
+          "epochId": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "serverDelivery:idle:CHECK_READY",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "idle",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "CHECK_READY",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "idle",
+        "event": {
+          "type": "CHECK_READY",
+          "payload": {
+            "segment": "seg001"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "serverDelivery:idle:CHECK_MISSING",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "idle",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "CHECK_MISSING",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "idle",
+        "event": {
+          "type": "CHECK_MISSING",
+          "payload": {
+            "segment": "seg001"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "serverDelivery:idle:THROTTLE_PAUSE",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "idle",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "THROTTLE_PAUSE",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "idle",
+        "event": {
+          "type": "THROTTLE_PAUSE",
+          "payload": {
+            "segment": "seg001"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "serverDelivery:idle:THROTTLE_RESUME",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "idle",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "THROTTLE_RESUME",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "idle",
+        "event": {
+          "type": "THROTTLE_RESUME",
+          "payload": {
+            "segment": "seg001"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "serverDelivery:idle:SEGMENT_READY",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "idle",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEGMENT_READY",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "idle",
+        "event": {
+          "type": "SEGMENT_READY",
+          "payload": {
+            "segment": "seg001"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "serverDelivery:idle:CANCEL",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "idle",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "CANCEL",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "idle",
+        "event": {
+          "type": "CANCEL",
+          "payload": {
+            "segment": "seg001"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "serverDelivery:idle:FAIL",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "idle",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "FAIL",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "idle",
+        "event": {
+          "type": "FAIL",
+          "payload": {
+            "segment": "seg001"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "serverDelivery:idle:RESET",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "idle",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "RESET",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": []
+    }
+  },
+  {
+    "id": "serverDelivery:checking:REQUEST",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "checking",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "REQUEST",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "checking",
+        "context": {},
+        "epochId": 1
+      },
+      "effects": [
+        {
+          "op": "check-segment",
+          "channel": "check",
+          "key": "seg001",
+          "args": {},
+          "epochId": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "serverDelivery:checking:CHECK_READY",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "checking",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "CHECK_READY",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "serving",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "check",
+          "key": "seg001",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "serve-segment",
+          "channel": "serve",
+          "key": "seg001",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "serverDelivery:checking:CHECK_MISSING",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "checking",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "CHECK_MISSING",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "producing.running",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "check",
+          "key": "seg001",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "produce-segment",
+          "channel": "produce",
+          "key": "seg001",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "serverDelivery:checking:THROTTLE_PAUSE",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "checking",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "THROTTLE_PAUSE",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "checking",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "checking",
+        "event": {
+          "type": "THROTTLE_PAUSE",
+          "payload": {
+            "segment": "seg001"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "serverDelivery:checking:THROTTLE_RESUME",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "checking",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "THROTTLE_RESUME",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "checking",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "checking",
+        "event": {
+          "type": "THROTTLE_RESUME",
+          "payload": {
+            "segment": "seg001"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "serverDelivery:checking:SEGMENT_READY",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "checking",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEGMENT_READY",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "checking",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "checking",
+        "event": {
+          "type": "SEGMENT_READY",
+          "payload": {
+            "segment": "seg001"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "serverDelivery:checking:CANCEL",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "checking",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "CANCEL",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "cancelled",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "check",
+          "key": "seg001",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "cancel-worker",
+          "channel": "produce",
+          "key": "seg001",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "serverDelivery:checking:FAIL",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "checking",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "FAIL",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "failed",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "check",
+          "key": "seg001",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "serverDelivery:checking:RESET",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "checking",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "RESET",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "check",
+          "key": "seg001",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "serverDelivery:producing:REQUEST",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "producing",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "REQUEST",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "checking",
+        "context": {},
+        "epochId": 1
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "produce",
+          "key": "seg001",
+          "args": {},
+          "epochId": 1
+        },
+        {
+          "op": "check-segment",
+          "channel": "check",
+          "key": "seg001",
+          "args": {},
+          "epochId": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "serverDelivery:producing:CHECK_READY",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "producing",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "CHECK_READY",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "producing",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "producing",
+        "event": {
+          "type": "CHECK_READY",
+          "payload": {
+            "segment": "seg001"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "serverDelivery:producing:CHECK_MISSING",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "producing",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "CHECK_MISSING",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "producing",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "producing",
+        "event": {
+          "type": "CHECK_MISSING",
+          "payload": {
+            "segment": "seg001"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "serverDelivery:producing:THROTTLE_PAUSE",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "producing",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "THROTTLE_PAUSE",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "producing.throttled",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "pause-worker",
+          "channel": "produce",
+          "key": "seg001",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "serverDelivery:producing:THROTTLE_RESUME",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "producing",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "THROTTLE_RESUME",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "producing.running",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "resume-worker",
+          "channel": "produce",
+          "key": "seg001",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "serverDelivery:producing:SEGMENT_READY",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "producing",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEGMENT_READY",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "serving",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "produce",
+          "key": "seg001",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "serve-segment",
+          "channel": "serve",
+          "key": "seg001",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "serverDelivery:producing:CANCEL",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "producing",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "CANCEL",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "cancelled",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "produce",
+          "key": "seg001",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "cancel-worker",
+          "channel": "produce",
+          "key": "seg001",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "serverDelivery:producing:FAIL",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "producing",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "FAIL",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "failed",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "produce",
+          "key": "seg001",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "serverDelivery:producing:RESET",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "producing",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "RESET",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "produce",
+          "key": "seg001",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "serverDelivery:producing.running:REQUEST",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "producing.running",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "REQUEST",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "checking",
+        "context": {},
+        "epochId": 1
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "produce",
+          "key": "seg001",
+          "args": {},
+          "epochId": 1
+        },
+        {
+          "op": "check-segment",
+          "channel": "check",
+          "key": "seg001",
+          "args": {},
+          "epochId": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "serverDelivery:producing.running:CHECK_READY",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "producing.running",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "CHECK_READY",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "producing.running",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "producing.running",
+        "event": {
+          "type": "CHECK_READY",
+          "payload": {
+            "segment": "seg001"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "serverDelivery:producing.running:CHECK_MISSING",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "producing.running",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "CHECK_MISSING",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "producing.running",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "producing.running",
+        "event": {
+          "type": "CHECK_MISSING",
+          "payload": {
+            "segment": "seg001"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "serverDelivery:producing.running:THROTTLE_PAUSE",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "producing.running",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "THROTTLE_PAUSE",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "producing.throttled",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "pause-worker",
+          "channel": "produce",
+          "key": "seg001",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "serverDelivery:producing.running:THROTTLE_RESUME",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "producing.running",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "THROTTLE_RESUME",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "producing.running",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "resume-worker",
+          "channel": "produce",
+          "key": "seg001",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "serverDelivery:producing.running:SEGMENT_READY",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "producing.running",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEGMENT_READY",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "serving",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "produce",
+          "key": "seg001",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "serve-segment",
+          "channel": "serve",
+          "key": "seg001",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "serverDelivery:producing.running:CANCEL",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "producing.running",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "CANCEL",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "cancelled",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "produce",
+          "key": "seg001",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "cancel-worker",
+          "channel": "produce",
+          "key": "seg001",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "serverDelivery:producing.running:FAIL",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "producing.running",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "FAIL",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "failed",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "produce",
+          "key": "seg001",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "serverDelivery:producing.running:RESET",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "producing.running",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "RESET",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "produce",
+          "key": "seg001",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "serverDelivery:producing.throttled:REQUEST",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "producing.throttled",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "REQUEST",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "checking",
+        "context": {},
+        "epochId": 1
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "produce",
+          "key": "seg001",
+          "args": {},
+          "epochId": 1
+        },
+        {
+          "op": "check-segment",
+          "channel": "check",
+          "key": "seg001",
+          "args": {},
+          "epochId": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "serverDelivery:producing.throttled:CHECK_READY",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "producing.throttled",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "CHECK_READY",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "producing.throttled",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "producing.throttled",
+        "event": {
+          "type": "CHECK_READY",
+          "payload": {
+            "segment": "seg001"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "serverDelivery:producing.throttled:CHECK_MISSING",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "producing.throttled",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "CHECK_MISSING",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "producing.throttled",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "producing.throttled",
+        "event": {
+          "type": "CHECK_MISSING",
+          "payload": {
+            "segment": "seg001"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "serverDelivery:producing.throttled:THROTTLE_PAUSE",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "producing.throttled",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "THROTTLE_PAUSE",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "producing.throttled",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "pause-worker",
+          "channel": "produce",
+          "key": "seg001",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "serverDelivery:producing.throttled:THROTTLE_RESUME",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "producing.throttled",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "THROTTLE_RESUME",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "producing.running",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "resume-worker",
+          "channel": "produce",
+          "key": "seg001",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "serverDelivery:producing.throttled:SEGMENT_READY",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "producing.throttled",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEGMENT_READY",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "serving",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "produce",
+          "key": "seg001",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "serve-segment",
+          "channel": "serve",
+          "key": "seg001",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "serverDelivery:producing.throttled:CANCEL",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "producing.throttled",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "CANCEL",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "cancelled",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "produce",
+          "key": "seg001",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "cancel-worker",
+          "channel": "produce",
+          "key": "seg001",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "serverDelivery:producing.throttled:FAIL",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "producing.throttled",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "FAIL",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "failed",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "produce",
+          "key": "seg001",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "serverDelivery:producing.throttled:RESET",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "producing.throttled",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "RESET",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "produce",
+          "key": "seg001",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "serverDelivery:serving:REQUEST",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "serving",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "REQUEST",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "checking",
+        "context": {},
+        "epochId": 1
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "serve",
+          "key": "seg001",
+          "args": {},
+          "epochId": 1
+        },
+        {
+          "op": "check-segment",
+          "channel": "check",
+          "key": "seg001",
+          "args": {},
+          "epochId": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "serverDelivery:serving:CHECK_READY",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "serving",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "CHECK_READY",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "serving",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "serving",
+        "event": {
+          "type": "CHECK_READY",
+          "payload": {
+            "segment": "seg001"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "serverDelivery:serving:CHECK_MISSING",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "serving",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "CHECK_MISSING",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "serving",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "serving",
+        "event": {
+          "type": "CHECK_MISSING",
+          "payload": {
+            "segment": "seg001"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "serverDelivery:serving:THROTTLE_PAUSE",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "serving",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "THROTTLE_PAUSE",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "serving",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "serving",
+        "event": {
+          "type": "THROTTLE_PAUSE",
+          "payload": {
+            "segment": "seg001"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "serverDelivery:serving:THROTTLE_RESUME",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "serving",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "THROTTLE_RESUME",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "serving",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "serving",
+        "event": {
+          "type": "THROTTLE_RESUME",
+          "payload": {
+            "segment": "seg001"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "serverDelivery:serving:SEGMENT_READY",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "serving",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEGMENT_READY",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "serving",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "serving",
+        "event": {
+          "type": "SEGMENT_READY",
+          "payload": {
+            "segment": "seg001"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "serverDelivery:serving:CANCEL",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "serving",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "CANCEL",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "cancelled",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "serve",
+          "key": "seg001",
+          "args": {},
+          "epochId": 0
+        },
+        {
+          "op": "cancel-worker",
+          "channel": "produce",
+          "key": "seg001",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "serverDelivery:serving:FAIL",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "serving",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "FAIL",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "failed",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "serve",
+          "key": "seg001",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "serverDelivery:serving:RESET",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "serving",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "RESET",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [
+        {
+          "op": "cancel",
+          "channel": "serve",
+          "key": "seg001",
+          "args": {},
+          "epochId": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "serverDelivery:cancelled:REQUEST",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "cancelled",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "REQUEST",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "checking",
+        "context": {},
+        "epochId": 1
+      },
+      "effects": [
+        {
+          "op": "check-segment",
+          "channel": "check",
+          "key": "seg001",
+          "args": {},
+          "epochId": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "serverDelivery:cancelled:CHECK_READY",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "cancelled",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "CHECK_READY",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "cancelled",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "cancelled",
+        "event": {
+          "type": "CHECK_READY",
+          "payload": {
+            "segment": "seg001"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "serverDelivery:cancelled:CHECK_MISSING",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "cancelled",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "CHECK_MISSING",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "cancelled",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "cancelled",
+        "event": {
+          "type": "CHECK_MISSING",
+          "payload": {
+            "segment": "seg001"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "serverDelivery:cancelled:THROTTLE_PAUSE",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "cancelled",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "THROTTLE_PAUSE",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "cancelled",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "cancelled",
+        "event": {
+          "type": "THROTTLE_PAUSE",
+          "payload": {
+            "segment": "seg001"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "serverDelivery:cancelled:THROTTLE_RESUME",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "cancelled",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "THROTTLE_RESUME",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "cancelled",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "cancelled",
+        "event": {
+          "type": "THROTTLE_RESUME",
+          "payload": {
+            "segment": "seg001"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "serverDelivery:cancelled:SEGMENT_READY",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "cancelled",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEGMENT_READY",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "cancelled",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "cancelled",
+        "event": {
+          "type": "SEGMENT_READY",
+          "payload": {
+            "segment": "seg001"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "serverDelivery:cancelled:CANCEL",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "cancelled",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "CANCEL",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "cancelled",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "cancelled",
+        "event": {
+          "type": "CANCEL",
+          "payload": {
+            "segment": "seg001"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "serverDelivery:cancelled:FAIL",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "cancelled",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "FAIL",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "cancelled",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "cancelled",
+        "event": {
+          "type": "FAIL",
+          "payload": {
+            "segment": "seg001"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "serverDelivery:cancelled:RESET",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "cancelled",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "RESET",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": []
+    }
+  },
+  {
+    "id": "serverDelivery:failed:REQUEST",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "failed",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "REQUEST",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "checking",
+        "context": {},
+        "epochId": 1
+      },
+      "effects": [
+        {
+          "op": "check-segment",
+          "channel": "check",
+          "key": "seg001",
+          "args": {},
+          "epochId": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "serverDelivery:failed:CHECK_READY",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "failed",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "CHECK_READY",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "failed",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "failed",
+        "event": {
+          "type": "CHECK_READY",
+          "payload": {
+            "segment": "seg001"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "serverDelivery:failed:CHECK_MISSING",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "failed",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "CHECK_MISSING",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "failed",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "failed",
+        "event": {
+          "type": "CHECK_MISSING",
+          "payload": {
+            "segment": "seg001"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "serverDelivery:failed:THROTTLE_PAUSE",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "failed",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "THROTTLE_PAUSE",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "failed",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "failed",
+        "event": {
+          "type": "THROTTLE_PAUSE",
+          "payload": {
+            "segment": "seg001"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "serverDelivery:failed:THROTTLE_RESUME",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "failed",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "THROTTLE_RESUME",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "failed",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "failed",
+        "event": {
+          "type": "THROTTLE_RESUME",
+          "payload": {
+            "segment": "seg001"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "serverDelivery:failed:SEGMENT_READY",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "failed",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "SEGMENT_READY",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "failed",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "failed",
+        "event": {
+          "type": "SEGMENT_READY",
+          "payload": {
+            "segment": "seg001"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "serverDelivery:failed:CANCEL",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "failed",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "CANCEL",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "failed",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "failed",
+        "event": {
+          "type": "CANCEL",
+          "payload": {
+            "segment": "seg001"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "serverDelivery:failed:FAIL",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "failed",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "FAIL",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "failed",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": [],
+      "rejected": {
+        "code": "INVALID_TRANSITION",
+        "from": "failed",
+        "event": {
+          "type": "FAIL",
+          "payload": {
+            "segment": "seg001"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "serverDelivery:failed:RESET",
+    "chart": "serverDelivery",
+    "state": {
+      "value": "failed",
+      "context": {},
+      "epochId": 0
+    },
+    "event": {
+      "type": "RESET",
+      "payload": {
+        "segment": "seg001"
+      }
+    },
+    "expect": {
+      "state": {
+        "value": "idle",
+        "context": {},
+        "epochId": 0
+      },
+      "effects": []
+    }
+  }
+]

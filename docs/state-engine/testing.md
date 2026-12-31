@@ -57,8 +57,13 @@ read-only → commit.
 - Epoch: `startsEpoch: true` incrementa antes de montar os efeitos; efeitos
   carregam o epoch novo; resposta com `epochId` antigo devolve `STALE_EPOCH`
   antes de qualquer transição, mantendo estado e `effects: []`.
-- Ordem dos efeitos: `exit`, `entry` e efeitos da transição preservam a ordem
-  declarada no chart (asserção positiva da ordem e negativa de efeito extra).
+- Ordem dos efeitos: `exit` (interno → externo), `entry` (externo → interno) e
+  efeitos da transição preservam a ordem declarada no chart (asserção positiva
+  da ordem e negativa de efeito extra).
+- Matriz: `contract/vectors/reducer-matrix.json` cobre os 228 pares
+  estado × evento dos dois charts (13×12 `clientPlayer`, 8×9
+  `serverDelivery`), executados inteiros nos testes JS e Python base; a
+  cobertura é recalculada nos dois lados para falhar se faltar par.
 
 ### Runtime cliente (integração)
 
@@ -174,7 +179,7 @@ bash packages/state-engine/scripts/test-all.sh
 # STATE-ENGINE: PASS <n> tests (pytest <a>, node <b>)
 
 node packages/state-engine/scripts/check-contract.mjs
-# contract: ok charts=2 schemas=2 vectors=10
+# contract: ok charts=2 schemas=2 vectors=11
 
 bash packages/state-engine/scripts/verify-isolation.sh
 # verify-isolation: PASS extracted test-all
