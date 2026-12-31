@@ -14,13 +14,16 @@
  *   0. `node packages/player-ui/build.mjs` — the player bundle in packages/player-ui/dist
  *                                    (esbuild is a devDependency; the build also accepts an
  *                                    `esbuild` already on PATH, so the gate needs no network)
- *   1. `pytest test/ -q`          — the server side (stream, HLS, subtitles, deep link, library)
- *   2. `node --test test/*.mjs`    — the browser modules tested without a DOM (deeplink, waiting,
+ *   1. `bash packages/state-engine/scripts/test-all.sh`
+ *                                 — the isolated state-engine module (Python + Node suites)
+ *   2. `pytest test/ -q`          — the server side (stream, HLS, subtitles, deep link, library)
+ *   3. `node --test test/*.mjs`    — the browser modules tested without a DOM (deeplink, waiting,
  *                                    backnav, player-ui)
  *
  * `pytest` is looked up as a binary first and then as `python3 -m pytest`, because the box has more
  * than one interpreter and only some of them see the package. Logs go to stderr, so stdout carries
- * exactly one line: `GATE: PASS <n> tests (pytest <a>, node <b>)` or `GATE: FAIL <step>`.
+ * exactly one line: `GATE: PASS <n> tests (pytest <a>, node <b>, state-engine <c>)` or
+ * `GATE: FAIL <step>`.
  *
  * The counts are read from the reporters themselves, never assumed: a suite that quietly stops
  * collecting tests (a broken import, a renamed file) shows up as a smaller number instead of a
@@ -90,6 +93,20 @@ const pytestCount = (text) => count(text, /(\d+) passed/);
 // node --test's spec reporter ends with `ℹ pass 52`; older TAP output says `# pass 52`.
 const nodeCount = (text) => count(text, /(?:^|\n)(?:#|ℹ)\s*pass (\d+)/);
 
+// test-all.sh ends with `STATE-ENGINE: PASS <n> tests (pytest <a>, node <b>)`. The
+// line is the module's contract: missing or inconsistent counts are a failed step,
+// never a silent zero.
+const stateEngineCount = (text) => {
+  const matches = [...text.matchAll(/STATE-ENGINE: PASS (\d+) tests \(pytest (\d+), node (\d+)\)/g)];
+  if (matches.length === 0) return null;
+  const match = matches[matches.length - 1];
+  const total = Number(match[1]);
+  const pytest = Number(match[2]);
+  const node = Number(match[3]);
+  if (total !== pytest + node || total <= 0) return null;
+  return { total, pytest, node };
+};
+
 // 0. the player package: dist/ is what the page loads, so it is built before
 // anything asserts on it.
 run('player-ui build', 'node', ['packages/player-ui/build.mjs']);
@@ -110,13 +127,25 @@ if (uiVersion !== rootVersion) {
 }
 
 
-// 1. the python side
+// 1. the isolated state-engine module (own pytest + node suites, counts read from its reporter)
+const stateEngineOutput = run('state-engine', 'bash', ['packages/state-engine/scripts/test-all.sh']);
+const stateEngine = stateEngineCount(stateEngineOutput);
+if (!stateEngine) {
+  process.stdout.write('GATE: FAIL state-engine\n');
+  process.stderr.write(
+    'gate: test-all.sh did not report a valid ' +
+      '`STATE-ENGINE: PASS <n> tests (pytest <a>, node <b>)` line.\n',
+  );
+  process.exit(1);
+}
+
+// 2. the python side
 const pytestOutput = has('pytest')
   ? run('pytest', 'pytest', ['test/', '-q'])
   : run('pytest', 'python3', ['-m', 'pytest', 'test/', '-q']);
 const pytestTests = pytestCount(pytestOutput);
 
-// 2. the DOM-free browser modules. The heap cap is what turns a leaking test
+// 3. the DOM-free browser modules. The heap cap is what turns a leaking test
 // into a fast, named failure instead of an OOM kill from the scope above.
 const NODE_HEAP_MB = 1024;
 const mjs = fs
@@ -128,5 +157,6 @@ if (mjs.length === 0) process.stderr.write('gate: skipping node --test (no test/
 else nodeTests = nodeCount(run('node --test', 'node', [`--max-old-space-size=${NODE_HEAP_MB}`, '--test', ...mjs]));
 
 process.stdout.write(
-  `GATE: PASS ${pytestTests + nodeTests} tests (pytest ${pytestTests}, node ${nodeTests})\n`
+  `GATE: PASS ${pytestTests + nodeTests + stateEngine.total} tests ` +
+    `(pytest ${pytestTests}, node ${nodeTests}, state-engine ${stateEngine.total})\n`
 );

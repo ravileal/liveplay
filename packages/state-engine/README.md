@@ -103,7 +103,11 @@ node packages/state-engine/scripts/generate-vectors.mjs --check
 ```
 
 `test-all.sh` sai 0 somente com as duas suítes verdes e termina com
-`STATE-ENGINE: PASS <n> tests (pytest <a>, node <b>)`. `check-coverage.mjs`
+`STATE-ENGINE: PASS <n> tests (pytest <a>, node <b>)`. No liveplay ele roda
+como passo `state-engine` de `scripts/gate.sh`, antes do pytest/node; falha ou
+linha final ausente/inconsistente aborta o gate como `GATE: FAIL state-engine`,
+e o sucesso imprime `GATE: PASS <total> tests (pytest <a>, node <b>, state-engine <c>)`.
+`check-coverage.mjs`
 imprime `coverage: states=21 transitions=95 forbidden=133 covered=228 missing=0`
 e `journeys: scenarios=33 transitions_required=34 transitions_covered=34 missing=0`
 (valida catálogo, cenários reais, J1–J11, critério crítico derivado dos charts e evidência de steps/expect por transição);

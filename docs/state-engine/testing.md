@@ -280,8 +280,10 @@ imprime as duas linhas estáveis (`coverage: ... missing=0` e
 os testes negativos em `js/tests/contract-coverage.test.mjs` e
 `python/tests/test_coverage.py` provam `missing>0` com ID nomeado ao remover
 transição/cenário/jornada de um fixture. A partir da onda 4, `bash
-scripts/gate.sh` inclui o passo `state-engine` e termina em
-`GATE: PASS <total> tests (pytest <a>, node <b>, state-engine <c>)`.
+scripts/gate.sh` inclui o passo `state-engine` antes do pytest/node e termina
+em `GATE: PASS <total> tests (pytest <a>, node <b>, state-engine <c>)`; se o
+`test-all.sh` falhar ou não terminar com a linha `STATE-ENGINE: PASS` com
+contagens consistentes, o gate para em `GATE: FAIL state-engine`.
 
 Cada fase registra no `TODO.md` a prova numérica: comandos, contagens reais de
 testes, estados/transições cobertos, resultado do gate e veredito do reviewer
