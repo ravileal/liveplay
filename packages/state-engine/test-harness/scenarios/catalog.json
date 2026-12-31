@@ -1,5 +1,175 @@
 {
   "version": 1,
+  "required_transitions": [
+    {
+      "chart": "clientPlayer",
+      "from": "ended",
+      "event": "DISPOSE",
+      "target": "idle"
+    },
+    {
+      "chart": "clientPlayer",
+      "from": "idle",
+      "event": "LOAD",
+      "target": "loading"
+    },
+    {
+      "chart": "clientPlayer",
+      "from": "loading",
+      "event": "MANIFEST_READY",
+      "target": "ready.playing"
+    },
+    {
+      "chart": "clientPlayer",
+      "from": "ready",
+      "event": "BUFFER_EMPTY",
+      "target": "stalled"
+    },
+    {
+      "chart": "clientPlayer",
+      "from": "ready",
+      "event": "FAILED",
+      "target": "error"
+    },
+    {
+      "chart": "clientPlayer",
+      "from": "ready",
+      "event": "FAILED",
+      "target": "stalled"
+    },
+    {
+      "chart": "clientPlayer",
+      "from": "ready",
+      "event": "SEEK",
+      "target": "seeking.requesting"
+    },
+    {
+      "chart": "clientPlayer",
+      "from": "ready.paused",
+      "event": "PLAY",
+      "target": "ready.playing"
+    },
+    {
+      "chart": "clientPlayer",
+      "from": "ready.playing",
+      "event": "PAUSE",
+      "target": "ready.paused"
+    },
+    {
+      "chart": "clientPlayer",
+      "from": "seeking",
+      "event": "ENDED",
+      "target": "ended"
+    },
+    {
+      "chart": "clientPlayer",
+      "from": "seeking",
+      "event": "SEEK",
+      "target": "seeking.requesting"
+    },
+    {
+      "chart": "clientPlayer",
+      "from": "seeking",
+      "event": "SEGMENT_PENDING",
+      "target": "seeking.waiting"
+    },
+    {
+      "chart": "clientPlayer",
+      "from": "seeking",
+      "event": "SEGMENT_READY",
+      "target": "ready.playing"
+    },
+    {
+      "chart": "clientPlayer",
+      "from": "stalled",
+      "event": "BUFFER_READY",
+      "target": "ready.playing"
+    },
+    {
+      "chart": "clientPlayer",
+      "from": "stalled",
+      "event": "FAILED",
+      "target": "stalled"
+    },
+    {
+      "chart": "serverDelivery",
+      "from": "checking",
+      "event": "CANCEL",
+      "target": "cancelled"
+    },
+    {
+      "chart": "serverDelivery",
+      "from": "checking",
+      "event": "CHECK_MISSING",
+      "target": "producing"
+    },
+    {
+      "chart": "serverDelivery",
+      "from": "checking",
+      "event": "CHECK_READY",
+      "target": "serving"
+    },
+    {
+      "chart": "serverDelivery",
+      "from": "checking",
+      "event": "FAIL",
+      "target": "failed"
+    },
+    {
+      "chart": "serverDelivery",
+      "from": "checking",
+      "event": "REQUEST",
+      "target": "checking"
+    },
+    {
+      "chart": "serverDelivery",
+      "from": "failed",
+      "event": "REQUEST",
+      "target": "checking"
+    },
+    {
+      "chart": "serverDelivery",
+      "from": "idle",
+      "event": "REQUEST",
+      "target": "checking"
+    },
+    {
+      "chart": "serverDelivery",
+      "from": "producing",
+      "event": "CANCEL",
+      "target": "cancelled"
+    },
+    {
+      "chart": "serverDelivery",
+      "from": "producing",
+      "event": "REQUEST",
+      "target": "checking"
+    },
+    {
+      "chart": "serverDelivery",
+      "from": "producing",
+      "event": "SEGMENT_READY",
+      "target": "serving"
+    },
+    {
+      "chart": "serverDelivery",
+      "from": "producing",
+      "event": "THROTTLE_PAUSE",
+      "target": "producing.throttled"
+    },
+    {
+      "chart": "serverDelivery",
+      "from": "producing",
+      "event": "THROTTLE_RESUME",
+      "target": "producing.running"
+    },
+    {
+      "chart": "serverDelivery",
+      "from": "serving",
+      "event": "REQUEST",
+      "target": "checking"
+    }
+  ],
   "journeys": [
     {
       "id": "J1",
@@ -12,7 +182,32 @@
         "client-j1-cold-start",
         "loopback-j1-cold-start"
       ],
-      "transitions": []
+      "transitions": [
+        {
+          "chart": "clientPlayer",
+          "from": "idle",
+          "event": "LOAD",
+          "target": "loading"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "loading",
+          "event": "MANIFEST_READY",
+          "target": "ready.playing"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "idle",
+          "event": "REQUEST",
+          "target": "checking"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "checking",
+          "event": "CHECK_READY",
+          "target": "serving"
+        }
+      ]
     },
     {
       "id": "J2",
@@ -25,7 +220,44 @@
         "client-j2-seek-in-buffer",
         "server-j2-cached-check-ready"
       ],
-      "transitions": []
+      "transitions": [
+        {
+          "chart": "clientPlayer",
+          "from": "idle",
+          "event": "LOAD",
+          "target": "loading"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "loading",
+          "event": "MANIFEST_READY",
+          "target": "ready.playing"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "ready",
+          "event": "SEEK",
+          "target": "seeking.requesting"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "seeking",
+          "event": "SEGMENT_READY",
+          "target": "ready.playing"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "idle",
+          "event": "REQUEST",
+          "target": "checking"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "checking",
+          "event": "CHECK_READY",
+          "target": "serving"
+        }
+      ]
     },
     {
       "id": "J3",
@@ -38,7 +270,56 @@
         "client-j3-seek-beyond-frontier",
         "server-j3-missing-produce-serve"
       ],
-      "transitions": []
+      "transitions": [
+        {
+          "chart": "clientPlayer",
+          "from": "idle",
+          "event": "LOAD",
+          "target": "loading"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "loading",
+          "event": "MANIFEST_READY",
+          "target": "ready.playing"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "ready",
+          "event": "SEEK",
+          "target": "seeking.requesting"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "seeking",
+          "event": "SEGMENT_PENDING",
+          "target": "seeking.waiting"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "seeking",
+          "event": "SEGMENT_READY",
+          "target": "ready.playing"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "idle",
+          "event": "REQUEST",
+          "target": "checking"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "checking",
+          "event": "CHECK_MISSING",
+          "target": "producing"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "producing",
+          "event": "SEGMENT_READY",
+          "target": "serving"
+        }
+      ]
     },
     {
       "id": "J4",
@@ -53,7 +334,74 @@
         "server-j4-gap-restart-single-flight",
         "loopback-j4-backward-seek-gap"
       ],
-      "transitions": []
+      "transitions": [
+        {
+          "chart": "clientPlayer",
+          "from": "idle",
+          "event": "LOAD",
+          "target": "loading"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "loading",
+          "event": "MANIFEST_READY",
+          "target": "ready.playing"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "ready",
+          "event": "SEEK",
+          "target": "seeking.requesting"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "seeking",
+          "event": "SEEK",
+          "target": "seeking.requesting"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "seeking",
+          "event": "SEGMENT_READY",
+          "target": "ready.playing"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "idle",
+          "event": "REQUEST",
+          "target": "checking"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "checking",
+          "event": "REQUEST",
+          "target": "checking"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "producing",
+          "event": "REQUEST",
+          "target": "checking"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "checking",
+          "event": "CHECK_MISSING",
+          "target": "producing"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "producing",
+          "event": "SEGMENT_READY",
+          "target": "serving"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "producing",
+          "event": "CANCEL",
+          "target": "cancelled"
+        }
+      ]
     },
     {
       "id": "J5",
@@ -68,7 +416,62 @@
         "server-j5-storm-one-worker-per-key",
         "loopback-j5-drag-seek-storm"
       ],
-      "transitions": []
+      "transitions": [
+        {
+          "chart": "clientPlayer",
+          "from": "idle",
+          "event": "LOAD",
+          "target": "loading"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "loading",
+          "event": "MANIFEST_READY",
+          "target": "ready.playing"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "ready",
+          "event": "SEEK",
+          "target": "seeking.requesting"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "seeking",
+          "event": "SEGMENT_READY",
+          "target": "ready.playing"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "idle",
+          "event": "REQUEST",
+          "target": "checking"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "checking",
+          "event": "REQUEST",
+          "target": "checking"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "checking",
+          "event": "CHECK_READY",
+          "target": "serving"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "checking",
+          "event": "CHECK_MISSING",
+          "target": "producing"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "producing",
+          "event": "SEGMENT_READY",
+          "target": "serving"
+        }
+      ]
     },
     {
       "id": "J6",
@@ -83,7 +486,74 @@
         "server-j6-stale-epoch-not-emitted",
         "loopback-j6-stale-epoch-response"
       ],
-      "transitions": []
+      "transitions": [
+        {
+          "chart": "clientPlayer",
+          "from": "idle",
+          "event": "LOAD",
+          "target": "loading"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "loading",
+          "event": "MANIFEST_READY",
+          "target": "ready.playing"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "ready",
+          "event": "SEEK",
+          "target": "seeking.requesting"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "seeking",
+          "event": "SEEK",
+          "target": "seeking.requesting"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "seeking",
+          "event": "SEGMENT_READY",
+          "target": "ready.playing"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "idle",
+          "event": "REQUEST",
+          "target": "checking"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "checking",
+          "event": "CHECK_READY",
+          "target": "serving"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "serving",
+          "event": "REQUEST",
+          "target": "checking"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "checking",
+          "event": "CHECK_MISSING",
+          "target": "producing"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "producing",
+          "event": "SEGMENT_READY",
+          "target": "serving"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "producing",
+          "event": "CANCEL",
+          "target": "cancelled"
+        }
+      ]
     },
     {
       "id": "J7",
@@ -97,7 +567,74 @@
         "client-j7-buffer-stall",
         "server-j7-throttle-pause-resume"
       ],
-      "transitions": []
+      "transitions": [
+        {
+          "chart": "clientPlayer",
+          "from": "idle",
+          "event": "LOAD",
+          "target": "loading"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "loading",
+          "event": "MANIFEST_READY",
+          "target": "ready.playing"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "ready.playing",
+          "event": "PAUSE",
+          "target": "ready.paused"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "ready.paused",
+          "event": "PLAY",
+          "target": "ready.playing"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "ready",
+          "event": "BUFFER_EMPTY",
+          "target": "stalled"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "stalled",
+          "event": "BUFFER_READY",
+          "target": "ready.playing"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "idle",
+          "event": "REQUEST",
+          "target": "checking"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "checking",
+          "event": "CHECK_MISSING",
+          "target": "producing"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "producing",
+          "event": "THROTTLE_PAUSE",
+          "target": "producing.throttled"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "producing",
+          "event": "THROTTLE_RESUME",
+          "target": "producing.running"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "producing",
+          "event": "SEGMENT_READY",
+          "target": "serving"
+        }
+      ]
     },
     {
       "id": "J8",
@@ -111,7 +648,68 @@
         "client-j8-terminal-error",
         "server-j8-worker-failure-retry"
       ],
-      "transitions": []
+      "transitions": [
+        {
+          "chart": "clientPlayer",
+          "from": "idle",
+          "event": "LOAD",
+          "target": "loading"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "loading",
+          "event": "MANIFEST_READY",
+          "target": "ready.playing"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "ready",
+          "event": "FAILED",
+          "target": "stalled"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "stalled",
+          "event": "FAILED",
+          "target": "stalled"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "ready",
+          "event": "FAILED",
+          "target": "error"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "stalled",
+          "event": "BUFFER_READY",
+          "target": "ready.playing"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "idle",
+          "event": "REQUEST",
+          "target": "checking"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "checking",
+          "event": "FAIL",
+          "target": "failed"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "failed",
+          "event": "REQUEST",
+          "target": "checking"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "checking",
+          "event": "CHECK_READY",
+          "target": "serving"
+        }
+      ]
     },
     {
       "id": "J9",
@@ -124,7 +722,50 @@
         "client-j9-cancel-disconnect",
         "server-j9-last-waiter-cancel"
       ],
-      "transitions": []
+      "transitions": [
+        {
+          "chart": "clientPlayer",
+          "from": "idle",
+          "event": "LOAD",
+          "target": "loading"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "loading",
+          "event": "MANIFEST_READY",
+          "target": "ready.playing"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "ready",
+          "event": "SEEK",
+          "target": "seeking.requesting"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "seeking",
+          "event": "SEEK",
+          "target": "seeking.requesting"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "seeking",
+          "event": "SEGMENT_READY",
+          "target": "ready.playing"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "idle",
+          "event": "REQUEST",
+          "target": "checking"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "checking",
+          "event": "CANCEL",
+          "target": "cancelled"
+        }
+      ]
     },
     {
       "id": "J10",
@@ -139,7 +780,56 @@
         "server-j10-close-cancels-all",
         "loopback-j10-ended-dispose"
       ],
-      "transitions": []
+      "transitions": [
+        {
+          "chart": "clientPlayer",
+          "from": "idle",
+          "event": "LOAD",
+          "target": "loading"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "loading",
+          "event": "MANIFEST_READY",
+          "target": "ready.playing"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "ready",
+          "event": "SEEK",
+          "target": "seeking.requesting"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "seeking",
+          "event": "ENDED",
+          "target": "ended"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "ended",
+          "event": "DISPOSE",
+          "target": "idle"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "idle",
+          "event": "REQUEST",
+          "target": "checking"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "checking",
+          "event": "CHECK_READY",
+          "target": "serving"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "checking",
+          "event": "CANCEL",
+          "target": "cancelled"
+        }
+      ]
     },
     {
       "id": "J11",
@@ -152,7 +842,11 @@
         "client-j11-prefetch-preempted",
         "server-j11-prefetch-preempted"
       ],
-      "transitions": []
+      "transitions": [],
+      "test_charts": [
+        "clientPrefetch",
+        "serverPrefetch"
+      ]
     }
   ]
 }

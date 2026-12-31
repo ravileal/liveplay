@@ -30,7 +30,9 @@ node packages/state-engine/scripts/generate-vectors.mjs --check
 `test-all.sh` sai 0 somente com as duas suítes verdes e termina com
 `STATE-ENGINE: PASS <n> tests (pytest <a>, node <b>)`. `check-coverage.mjs`
 imprime `coverage: states=21 transitions=95 forbidden=133 covered=228 missing=0`
-e `generate-vectors.mjs --check` confirma que a matriz commitada é reproduzível
+e `journeys: scenarios=28 transitions_required=28 transitions_covered=28 missing=0`
+(valida catálogo, cenários reais, J1–J11 e transições críticas);
+`generate-vectors.mjs --check` confirma que a matriz commitada é reproduzível
 a partir dos charts.
 `verify-isolation.sh` falha nomeando `forbidden import` (entre outras
 categorias) quando o núcleo cita `app.`, `packages/player-ui`, `test/`,

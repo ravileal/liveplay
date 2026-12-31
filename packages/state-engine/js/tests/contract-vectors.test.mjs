@@ -14,6 +14,8 @@ const MODULE_ROOT = path.resolve(TESTS_DIR, "../..");
 const CONTRACT_DIR = path.join(MODULE_ROOT, "contract");
 const MATRIX_FILE = path.join(CONTRACT_DIR, "vectors", "reducer-matrix.json");
 const COVERAGE_SCRIPT = path.join(MODULE_ROOT, "scripts", "check-coverage.mjs");
+const JOURNEY_LINE =
+  "journeys: scenarios=28 transitions_required=28 transitions_covered=28 missing=0";
 
 const definition = loadDefinition(CONTRACT_DIR);
 const vectors = JSON.parse(readFileSync(MATRIX_FILE, "utf8"));
@@ -212,7 +214,7 @@ test("check-coverage prints stable counters with missing=0 for the committed mat
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.equal(
     result.stdout.trim(),
-    "coverage: states=21 transitions=95 forbidden=133 covered=228 missing=0",
+    `coverage: states=21 transitions=95 forbidden=133 covered=228 missing=0\n${JOURNEY_LINE}`,
   );
   assert.equal(result.stderr, "");
 });
@@ -227,11 +229,13 @@ test("check-coverage fails with missing=1 when a valid or forbidden vector is re
     const cases = [
       {
         removed: "clientPlayer:ready.playing:SEEK",
-        expected: "coverage: states=21 transitions=94 forbidden=133 covered=227 missing=1",
+        expected:
+          `coverage: states=21 transitions=94 forbidden=133 covered=227 missing=1\n${JOURNEY_LINE}`,
       },
       {
         removed: "clientPlayer:idle:PAUSE",
-        expected: "coverage: states=21 transitions=95 forbidden=132 covered=227 missing=1",
+        expected:
+          `coverage: states=21 transitions=95 forbidden=132 covered=227 missing=1\n${JOURNEY_LINE}`,
       },
     ];
     for (const scenario of cases) {
@@ -349,21 +353,21 @@ test("check-coverage fails with stable codes for tampered, duplicate and unexpec
         code: "MISMATCH_VECTOR",
         id: vectors[0].id,
         expectedLine:
-          "coverage: states=21 transitions=94 forbidden=133 covered=227 missing=1",
+          `coverage: states=21 transitions=94 forbidden=133 covered=227 missing=1\n${JOURNEY_LINE}`,
       },
       {
         matrix: duplicate,
         code: "DUPLICATE_VECTOR",
         id: vectors[0].id,
         expectedLine:
-          "coverage: states=21 transitions=95 forbidden=133 covered=228 missing=0",
+          `coverage: states=21 transitions=95 forbidden=133 covered=228 missing=0\n${JOURNEY_LINE}`,
       },
       {
         matrix: unexpected,
         code: "UNEXPECTED_VECTOR",
         id: "clientPlayer:idle:NOPE",
         expectedLine:
-          "coverage: states=21 transitions=95 forbidden=133 covered=228 missing=0",
+          `coverage: states=21 transitions=95 forbidden=133 covered=228 missing=0\n${JOURNEY_LINE}`,
       },
     ];
     for (const scenario of cases) {

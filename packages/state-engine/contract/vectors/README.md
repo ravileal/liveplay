@@ -64,7 +64,9 @@ lados pode gerar o próprio vetor em tempo de teste.
   com chaves ordenadas recursivamente) depois de normalizar os mesmos campos
   nos dois lados.
 - `scripts/check-coverage.mjs` imprime
-  `coverage: states=<n> transitions=<n> forbidden=<n> covered=<n> missing=0`.
+  `coverage: states=<n> transitions=<n> forbidden=<n> covered=<n> missing=0` e
+  `journeys: scenarios=<n> transitions_required=<m> transitions_covered=<k> missing=0`
+  (catálogo de jornadas em `test-harness/scenarios/catalog.json`).
 - `version` do chart aceita apenas `1` numérico (`1.0` é aceito como `1`;
   booleano/string/não finito rejeitados); números em `keyFrom` são formatados
   como `String(number)` do ECMAScript nos dois lados.

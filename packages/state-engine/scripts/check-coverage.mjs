@@ -9,10 +9,16 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { loadDefinition } from "../js/src/definition.js";
+import {
+  REQUIRED_JOURNEY_IDS,
+  loadCatalog,
+  loadScenarios,
+} from "../test-harness/js/journey-harness.js";
 import { buildMatrixForDefinition, collectStates } from "./generate-vectors.mjs";
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_CONTRACT_DIR = path.resolve(SCRIPT_DIR, "../contract");
+const DEFAULT_SCENARIOS_DIR = path.resolve(SCRIPT_DIR, "../test-harness/scenarios");
 
 function isObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -32,7 +38,166 @@ function canonicalJson(value) {
   return JSON.stringify(canonicalize(value));
 }
 
-export function checkCoverage(contractDir = DEFAULT_CONTRACT_DIR) {
+function transitionId(transition) {
+  return `${transition.chart}:${transition.from}:${transition.event}:${transition.target}`;
+}
+
+function productionTransitions(definition) {
+  const transitions = new Map();
+  for (const chartId of Object.keys(definition.charts).sort()) {
+    const chart = definition.charts[chartId];
+    for (const transition of chart.transitions) {
+      const entry = {
+        chart: chartId,
+        from: transition.from,
+        event: transition.event,
+        target: transition.target,
+      };
+      transitions.set(transitionId(entry), entry);
+    }
+  }
+  return transitions;
+}
+
+function checkJourneyCoverage(definition, scenariosDir) {
+  const errors = [];
+  const errorKeys = new Set();
+  const addError = (code, id) => {
+    const key = `${code}\u0000${id}`;
+    if (errorKeys.has(key)) return;
+    errorKeys.add(key);
+    errors.push({ code, id });
+  };
+  const counts = {
+    scenarios: 0,
+    transitions_required: 0,
+    transitions_covered: 0,
+    missing: 0,
+  };
+
+  let catalog;
+  let scenarios;
+  try {
+    catalog = loadCatalog(scenariosDir);
+  } catch (error) {
+    addError("INVALID_CATALOG", error.message || "catalog.json");
+    return { errors, counts };
+  }
+  try {
+    scenarios = loadScenarios(scenariosDir);
+  } catch (error) {
+    addError("INVALID_SCENARIO", error.message || "scenarios");
+    return { errors, counts };
+  }
+
+  const production = productionTransitions(definition);
+  const productionCharts = new Set(Object.keys(definition.charts));
+  const scenarioById = new Map(scenarios.map((scenario) => [scenario.id, scenario]));
+  const requiredById = new Map();
+  for (const transition of catalog.required_transitions) {
+    const id = transitionId(transition);
+    requiredById.set(id, transition);
+    if (!production.has(id)) addError("UNKNOWN_TRANSITION", id);
+  }
+
+  const journeyById = new Map(catalog.journeys.map((journey) => [journey.id, journey]));
+  let missing = 0;
+  for (const journeyId of REQUIRED_JOURNEY_IDS) {
+    if (!journeyById.has(journeyId)) {
+      addError("MISSING_JOURNEY", journeyId);
+      missing += 1;
+    }
+  }
+
+  const coveredTransitions = new Set();
+  const mappedScenarios = new Set();
+  const scenarioOwners = new Map();
+  for (const journey of catalog.journeys) {
+    if (journey.test_charts) {
+      for (const chartId of journey.test_charts) {
+        if (productionCharts.has(chartId)) {
+          addError("INVALID_TEST_CHART", `${journey.id}:${chartId}`);
+        }
+      }
+    }
+    for (const transition of journey.transitions) {
+      const id = transitionId(transition);
+      if (!production.has(id)) {
+        addError("UNKNOWN_TRANSITION", id);
+      } else if (!requiredById.has(id)) {
+        addError("UNEXPECTED_TRANSITION", id);
+      } else {
+        coveredTransitions.add(id);
+      }
+    }
+    const sideCovered = new Set();
+    for (const scenarioId of journey.scenarios) {
+      if (scenarioOwners.has(scenarioId) && scenarioOwners.get(scenarioId) !== journey.id) {
+        addError("DUPLICATE_SCENARIO", scenarioId);
+      }
+      scenarioOwners.set(scenarioId, journey.id);
+      const scenario = scenarioById.get(scenarioId);
+      if (!scenario) {
+        addError("MISSING_SCENARIO", scenarioId);
+        missing += 1;
+        continue;
+      }
+      mappedScenarios.add(scenarioId);
+      if (scenario.journey !== journey.id) {
+        addError("SCENARIO_JOURNEY_MISMATCH", scenarioId);
+      }
+      if (!journey.sides.includes(scenario.side)) {
+        addError("SCENARIO_SIDE_MISMATCH", scenarioId);
+      }
+      sideCovered.add(scenario.side);
+      if (
+        Array.isArray(scenario.tags) &&
+        scenario.tags.includes("prefetch-chart") &&
+        !(Array.isArray(journey.test_charts) && journey.test_charts.length > 0)
+      ) {
+        addError("MISSING_TEST_CHART", scenarioId);
+        missing += 1;
+      }
+    }
+    for (const side of journey.sides) {
+      if (!sideCovered.has(side)) {
+        addError("MISSING_JOURNEY_SIDE", `${journey.id}:${side}`);
+        missing += 1;
+      }
+    }
+  }
+
+  for (const scenario of scenarios) {
+    if (typeof scenario.journey !== "string") continue;
+    const owner = journeyById.get(scenario.journey);
+    if (!owner || !owner.scenarios.includes(scenario.id)) {
+      addError("MISSING_SCENARIO", scenario.id);
+      missing += 1;
+    }
+  }
+
+  for (const id of requiredById.keys()) {
+    if (!coveredTransitions.has(id)) {
+      addError("MISSING_TRANSITION", id);
+      missing += 1;
+    }
+  }
+
+  return {
+    errors,
+    counts: {
+      scenarios: mappedScenarios.size,
+      transitions_required: requiredById.size,
+      transitions_covered: coveredTransitions.size,
+      missing,
+    },
+  };
+}
+
+export function checkCoverage(
+  contractDir = DEFAULT_CONTRACT_DIR,
+  scenariosDir = DEFAULT_SCENARIOS_DIR,
+) {
   const definition = loadDefinition(contractDir);
   const expected = buildMatrixForDefinition(definition);
   const expectedById = new Map(expected.map((vector) => [vector.id, vector]));
@@ -85,6 +250,9 @@ export function checkCoverage(contractDir = DEFAULT_CONTRACT_DIR) {
     .map((vector) => vector.id)
     .filter((id) => !validMatches.has(id));
   for (const id of missingIds) errors.push({ code: "MISSING_VECTOR", id });
+
+  const journey = checkJourneyCoverage(definition, scenariosDir);
+  errors.push(...journey.errors);
   const compareCodepoint = (left, right) => {
     if (left < right) return -1;
     if (left > right) return 1;
@@ -112,24 +280,33 @@ export function checkCoverage(contractDir = DEFAULT_CONTRACT_DIR) {
       covered: validMatches.size,
       missing: missingIds.length,
     },
+    journeyCounts: journey.counts,
   };
 }
 
-function parseContractDir(argv) {
+function parseArgs(argv) {
+  let contractDir = DEFAULT_CONTRACT_DIR;
+  let scenariosDir = DEFAULT_SCENARIOS_DIR;
   for (let index = 0; index < argv.length; index += 1) {
     if (argv[index] === "--contract-dir") {
       const value = argv[index + 1];
       if (!value) throw new Error("--contract-dir requires a path");
-      return path.resolve(value);
+      contractDir = path.resolve(value);
+      index += 1;
+    } else if (argv[index] === "--scenarios-dir") {
+      const value = argv[index + 1];
+      if (!value) throw new Error("--scenarios-dir requires a path");
+      scenariosDir = path.resolve(value);
+      index += 1;
     }
   }
-  return DEFAULT_CONTRACT_DIR;
+  return { contractDir, scenariosDir };
 }
 
 function main() {
-  let contractDir;
+  let args;
   try {
-    contractDir = parseContractDir(process.argv.slice(2));
+    args = parseArgs(process.argv.slice(2));
   } catch (error) {
     process.stderr.write(`coverage: FAIL INVALID_ARGUMENT $ ${error.message}\n`);
     process.exitCode = 2;
@@ -137,15 +314,19 @@ function main() {
   }
   let result;
   try {
-    result = checkCoverage(contractDir);
+    result = checkCoverage(args.contractDir, args.scenariosDir);
   } catch (error) {
     process.stderr.write(`coverage: FAIL ${error.code || "ERROR"} ${error.path || "$"} (${error.message})\n`);
     process.exitCode = 1;
     return;
   }
   const { states, transitions, forbidden, covered, missing } = result.counts;
+  const journey = result.journeyCounts;
   process.stdout.write(
     `coverage: states=${states} transitions=${transitions} forbidden=${forbidden} covered=${covered} missing=${missing}\n`,
+  );
+  process.stdout.write(
+    `journeys: scenarios=${journey.scenarios} transitions_required=${journey.transitions_required} transitions_covered=${journey.transitions_covered} missing=${journey.missing}\n`,
   );
   if (!result.ok) {
     for (const error of result.errors) {

@@ -616,8 +616,36 @@ test("scenario catalog maps J1-J11 and the loader validates scenario files", () 
         .sort(),
     );
     assert.ok(journey.scenarios.length > 0, `${journey.id} maps scenarios`);
-    assert.deepEqual(journey.transitions, []);
+    if (journey.id === "J11") {
+      assert.deepEqual(journey.test_charts, ["clientPrefetch", "serverPrefetch"]);
+      assert.deepEqual(journey.transitions, []);
+    } else {
+      assert.ok(
+        journey.transitions.length > 0,
+        `${journey.id} maps critical transitions`,
+      );
+    }
+    for (const transition of journey.transitions) {
+      assert.deepEqual(Object.keys(transition).sort(), [
+        "chart",
+        "event",
+        "from",
+        "target",
+      ]);
+    }
   }
+  const required = catalog.required_transitions.map((transition) =>
+    [transition.chart, transition.from, transition.event, transition.target].join(":"),
+  );
+  assert.equal(new Set(required).size, required.length);
+  const covered = new Set(
+    catalog.journeys.flatMap((journey) =>
+      journey.transitions.map((transition) =>
+        [transition.chart, transition.from, transition.event, transition.target].join(":"),
+      ),
+    ),
+  );
+  assert.deepEqual([...covered].sort(), [...required].sort());
 
   assert.equal(
     loadScenarios(SCENARIOS_DIR).length,

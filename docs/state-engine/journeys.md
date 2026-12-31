@@ -1,18 +1,20 @@
 # Jornadas de domínio — catálogo, formato de cenário e harness determinístico
 
-Documento da Onda 3. O harness e o catálogo vivem em
-`packages/state-engine/test-harness/`; os cenários J1–J11 são preenchidos nas
-tasks 3.2 (cliente, concluída), 3.3 (servidor, concluída), 3.4 (loopback, concluída)
-e 3.5 (cobertura).
+Documento da Onda 3 (concluída). O harness e o catálogo vivem em
+`packages/state-engine/test-harness/`; os cenários J1–J11 foram preenchidos nas
+tasks 3.2 (cliente), 3.3 (servidor), 3.4 (loopback) e 3.5 (cobertura/docs).
 
 ## Catálogo J1–J11
 
 Fonte única: `packages/state-engine/test-harness/scenarios/catalog.json`
-(`version: 1`). Cada jornada tem `id`, `title`, `sides` (superfícies onde
-precisa ser coberta), `scenarios` (ids de cenários que a cobrem) e
-`transitions` (transições cobertas). `scenarios` lista os cenários cliente
-(`client-*.json`), servidor (`server-*.json`) e loopback (`loopback-*.json`);
-`transitions` permanece vazio até a task 3.5 (que calcula a matriz de cobertura).
+(`version: 1`). O topo tem `version`, `journeys` e `required_transitions`
+(matriz canônica das transições críticas dos charts de produção). Cada jornada
+tem `id`, `title`, `sides` (superfícies onde precisa ser coberta), `scenarios`
+(ids de cenários reais que a cobrem), `transitions` (transições cobertas, no
+formato `{ chart, from, event, target }`) e, opcionalmente, `test_charts`
+(charts mínimos de teste usados por cenários que não são charts de produção).
+`scenarios` lista os cenários cliente (`client-*.json`), servidor
+(`server-*.json`) e loopback (`loopback-*.json`).
 
 | ID | Cenário | Lados obrigatórios | Cliente (3.2) | Servidor (3.3) | Loopback (3.4) |
 |---|---|---|---|---|---|
@@ -29,9 +31,14 @@ precisa ser coberta), `scenarios` (ids de cenários que a cobrem) e
 | J11 | Prefetch em canal separado é cancelado/preemptado por seek atual | cliente, servidor | `client-j11-prefetch-preempted.json` | `server-j11-prefetch-preempted.json` | — |
 
 Transições no catálogo usam o objeto `{ "chart", "from", "event", "target" }`
-(mesmos nomes do statechart). A task 3.5 calcula a cobertura
-`journeys: scenarios=<n> transitions_required=<m> transitions_covered=<k> missing=0`
-a partir do catálogo e dos cenários.
+(mesmos nomes do statechart). `validateCatalog`/`validate_catalog` no harness
+(validação adiada da task 3.1) validam a forma do catálogo; `check-coverage.mjs`
+cruza o catálogo com os charts de produção e os arquivos de cenário reais e
+imprime `journeys: scenarios=<n> transitions_required=<m> transitions_covered=<k> missing=0`.
+J11 declara `test_charts: ["clientPrefetch", "serverPrefetch"]` e
+`transitions: []`: os charts mínimos de prefetch não são charts de produção e
+ficam explicitamente fora da cobertura de transições de produção (follow-up
+registrado no TODO: decidir prefetch/canal no contrato antes da integração).
 
 ## Formato de cenário JSON
 
@@ -451,6 +458,76 @@ Cobertura loopback:
   bridge, cancela o worker de `session`, limpa estados para `idle`/epoch 0 e
   zera `stats()`; o filho encerra com código 0 no fim.
 
-A cobertura completa (transições × jornadas) fica na task 3.5; este documento
-é a referência de formato para todos os arquivos `client-*.json`,
-`server-*.json` e `loopback-*.json`.
+Este documento é a referência de formato para todos os arquivos
+`client-*.json`, `server-*.json` e `loopback-*.json`.
+
+## Cobertura de transições × jornadas (task 3.5)
+
+O catálogo declara 28 transições críticas de produção em
+`required_transitions` (15 de `clientPlayer`, 13 de `serverDelivery`) e cada
+jornada lista as transições que seus cenários exercitam; a união cobre as 28.
+`check-coverage.mjs` valida em ordem determinística:
+
+- forma do catálogo (`INVALID_CATALOG`), J1–J11 obrigatórias (`MISSING_JOURNEY
+  <Jn>`), cenários referenciados existentes/casando jornada e lado
+  (`MISSING_SCENARIO <id>`, `SCENARIO_JOURNEY_MISMATCH`,
+  `SCENARIO_SIDE_MISMATCH`, `DUPLICATE_SCENARIO`), cada lado obrigatório com
+  pelo menos um cenário real (`MISSING_JOURNEY_SIDE <Jn>:<side>`);
+- transições de produção existentes no chart (`UNKNOWN_TRANSITION <id>`),
+  vindas de `required_transitions` (`UNEXPECTED_TRANSITION <id>`) e cobertas
+  por alguma jornada (`MISSING_TRANSITION <id>`);
+- chart de teste declarado em `test_charts` não pode ser chart de produção
+  (`INVALID_TEST_CHART <Jn>:<chart>`) e cenário com tag `prefetch-chart` exige
+  `test_charts` (`MISSING_TEST_CHART <scenario>`).
+
+Saída estável das duas matrizes (contrato e jornadas):
+
+```bash
+node packages/state-engine/scripts/check-coverage.mjs
+# coverage: states=21 transitions=95 forbidden=133 covered=228 missing=0
+# journeys: scenarios=28 transitions_required=28 transitions_covered=28 missing=0
+```
+
+`missing` na primeira linha é a matriz estado × evento do reducer; `missing` na
+segunda é a matriz de transições/jornadas (soma de transições, jornadas, lados e
+cenários ausentes). Qualquer remoção de vetor, transição, cenário ou jornada
+falha nomeando o ID.
+
+### J1–J11: antes / durante / depois e evidência negativa
+
+| Jornada | Antes | Durante | Depois | Evidência negativa (resumo) |
+|---|---|---|---|---|
+| J1 | `idle`, sem tokens/observer/efeitos | `loading.manifest` com canais `manifest`+`playback`, `load-source` e spinner; no loopback `checking` com worker ativo sem sinal | `ready.playing`/epoch 1, `start-load`, spinner off; loopback `serving`+emissão `MANIFEST_READY` | não há `seek` nem controles em `idle`; durante não é `ready.playing`; observer/efeito extra falha |
+| J2 | `idle` sem token `seek` | `seeking.requesting`/epoch 2 com `send-seek-demand` alvo 10 ativo; servidor `checking` com `check-segment` | `ready.playing` direto por `SEGMENT_READY`, sem `waiting`; servidor `serving` emite uma vez | nunca passa por `seeking.waiting`/`SEGMENT_PENDING`; token `seek` liberado; nenhum emit antes do serve |
+| J3 | `idle` sem token `seek` | `seeking.waiting`/epoch 2 com spinner; servidor `producing.running` com `produce-segment` bloqueado | `ready.playing` por `SEGMENT_READY`; servidor `serving`+`serve-segment` emite | `waiting` não ocorre em J2; nenhum `SEGMENT_READY`/serve durante check/produce; `seek` deixa de estar ativo |
+| J4 | `idle`, sem pedido antigo ativo | seek antigo 120 (epoch 2) `aborted=true`/suprimido; servidor single-flight 1 worker e `cancelled=1`; seek 30 (epoch 3) ativo | pousa em `ready.playing`/30; servidor só produz/serve/emite epoch 3 | resposta antiga de 120 não muda estado/UI/observer; nenhum emit de 120; worker antigo `signal_set=true` |
+| J5 | `idle` com `drag.moves=0` | 40 `dragMove` sem `SEEK`/request; commit único gera 1 `send-seek-demand` alvo 400; servidor 1 worker/key | `ready.playing`/400, `drag.commits=1`; servidor só serve 400 | requests parciais 10/390 e >1 commit estão ausentes; `checks`/`serves` não excedem 2; worker por key único |
+| J6 | `idle` sem eventos de seek | dois seeks 10→epoch 2 / 20→epoch 3; primeiro abortado; servidor `serving` antigo cancelado | só epoch 3 de 20 pousa em `ready.playing`; observer final 5 entradas no cliente | resposta atrasada epoch 2 não altera estado/view/observer/efeitos/tokens; nenhum `SEGMENT_READY` stale emitido |
+| J7 | `ready.playing`/`producing.running` com spinner off | pausa `ready.paused`; stall `stalled`; servidor `producing.throttled` em dois ciclos mantendo worker | `PLAY`/`BUFFER_READY` voltam a `ready.playing`; `THROTTLE_RESUME` volta a `running` e serve | `PAUSE`/`PLAY` duplicados rejeitados sem observer/efeito; worker de produce não é substituído nem duplicado |
+| J8 | `ready.playing` ou `checking` com falha | transitório `stalled` com retry substituindo pedido; terminal `error`; servidor `failed` emite `SEGMENT_FAILED` uma vez; retry novo worker | transitório pousa `ready.playing`; terminal permanece `error`; servidor retry serve epoch 2 | sem `start-load` no terminal; `SEEK` em `error` rejeitado; falha não emite `SEGMENT_READY` e stats zeram |
+| J9 | `ready.playing`/`checking` com canal `seek`/waiter ativo | novo seek cancela anterior e desconexão libera canal; servidor último waiter cancelado `cancelled` com `signal_set=true` | novo seek pousa em `ready.playing`; servidor `stats()` zerado e `close` limpa mapa | nunca há 2 tokens `seek` simultâneos; pedido cancelado não emite `SEGMENT_READY`/`SEGMENT_FAILED` |
+| J10 | `seeking.requesting`/`checking` com tokens/worker ativos | `ENDED` cancela todos os canais/observer/timers; `DISPOSE` emite `stop-session` em signal limpo; loopback envia cancel e `close` | estado `idle`, zero tokens/observers/timers/pending; servidor zero stats/estados `idle`/gates `finished` | `ENDED`/`DISPOSE`/`close` não deixam token, observer, timer, worker pendente nem resposta tardia aplicada |
+| J11 | charts mínimos `clientPrefetch`/`serverPrefetch` sem pedido ativo | `PREFETCH(seg002)` abre canal `prefetch`; `SEEK` preempta/cancela o prefetch (abort/signal) e abre canal atual | `SEGMENT_READY` do seek pousa; resposta `PREFETCH_READY` antiga rejeitada; servidor só emite o alvo atual | canal `prefetch` não convive ativo com seek; nenhum emit/resposta stale; `test_charts` explícitos fora da cobertura de produção |
+
+### Evidência negativa e comandos
+
+Cada cenário mede `before`/`during`/`after` com regras `positive` e `negative`
+(o negativo exige que a condição seja falsa), repete 5× com snapshots/steps
+idênticos e audita ausência de vazamento após `dispose`/`close`. Os testes de
+cobertura pinam o negativo da ferramenta: remover transição única produz
+`transitions_covered=27`/`missing=1` e `MISSING_TRANSITION <id>`; remover cenário
+(mapeamento ou arquivo) produz `MISSING_SCENARIO <id>`/`MISSING_JOURNEY_SIDE`;
+remover jornada produz `MISSING_JOURNEY J11`; transição desconhecida produz
+`UNKNOWN_TRANSITION <id>`; catálogo malformado produz `INVALID_CATALOG`.
+
+```bash
+cd packages/state-engine
+node scripts/check-coverage.mjs
+node scripts/check-contract.mjs
+node --test js/tests/contract-coverage.test.mjs
+node --test js/tests/journey-client.test.mjs js/tests/journey-loopback.test.mjs
+PYTHONDONTWRITEBYTECODE=1 python3 -m pytest python/tests/test_coverage.py -q -p no:cacheprovider
+PYTHONDONTWRITEBYTECODE=1 python3 -m pytest python/tests/test_journey_server.py -q -p no:cacheprovider
+bash scripts/test-all.sh
+bash scripts/verify-isolation.sh
+```

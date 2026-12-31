@@ -16,6 +16,12 @@ from fake_clock import FakeClock
 
 SIDES = frozenset({"client", "server", "loopback"})
 PHASES = ("before", "during", "after")
+REQUIRED_JOURNEY_IDS = tuple(f"J{index}" for index in range(1, 12))
+CATALOG_KEYS = frozenset({"version", "journeys", "required_transitions"})
+JOURNEY_KEYS = frozenset(
+    {"id", "title", "sides", "scenarios", "transitions", "test_charts"}
+)
+TRANSITION_KEYS = frozenset({"chart", "from", "event", "target"})
 SCENARIO_KEYS = frozenset(
     {
         "id",
@@ -701,6 +707,146 @@ def create_server_snapshot(
     if clock is not None:
         snapshot["clock"] = {"now": clock.now(), "pending": clock.pending()}
     return snapshot
+
+
+def _validate_catalog_transition(transition: Any, location: str) -> None:
+    if not isinstance(transition, dict):
+        raise JourneyValidationError(f"{location} must be an object")
+    _validate_object_keys(
+        transition, TRANSITION_KEYS, location, JourneyValidationError
+    )
+    for field in ("chart", "from", "event", "target"):
+        value = transition.get(field)
+        if not isinstance(value, str) or len(value) == 0:
+            raise JourneyValidationError(
+                f"{location}.{field} must be a non-empty string"
+            )
+
+
+def _validate_non_empty_string_list(
+    value: Any, location: str, *, unique: bool = False
+) -> None:
+    if not isinstance(value, list) or len(value) == 0:
+        raise JourneyValidationError(f"{location} must be a non-empty array")
+    seen: set[str] = set()
+    for index, item in enumerate(value):
+        if not isinstance(item, str) or len(item) == 0:
+            raise JourneyValidationError(
+                f"{location}[{index}] must be a non-empty string"
+            )
+        if unique and item in seen:
+            raise JourneyValidationError(f"{location} duplicates {item}")
+        seen.add(item)
+
+
+def validate_catalog(catalog: Any) -> dict:
+    if not isinstance(catalog, dict):
+        raise JourneyValidationError("Catalog must be an object")
+    _validate_object_keys(catalog, CATALOG_KEYS, "catalog", JourneyValidationError)
+    if not _is_number(catalog.get("version")) or catalog["version"] != 1:
+        raise JourneyValidationError("catalog.version must be 1")
+    journeys = catalog.get("journeys")
+    if not isinstance(journeys, list) or len(journeys) == 0:
+        raise JourneyValidationError(
+            "catalog.journeys must be a non-empty array"
+        )
+    required = catalog.get("required_transitions")
+    if not isinstance(required, list) or len(required) == 0:
+        raise JourneyValidationError(
+            "catalog.required_transitions must be a non-empty array"
+        )
+    seen_required: set[str] = set()
+    for index, transition in enumerate(required):
+        location = f"catalog.required_transitions[{index}]"
+        _validate_catalog_transition(transition, location)
+        transition_id = ":".join(
+            [
+                transition["chart"],
+                transition["from"],
+                transition["event"],
+                transition["target"],
+            ]
+        )
+        if transition_id in seen_required:
+            raise JourneyValidationError(f"{location} duplicates {transition_id}")
+        seen_required.add(transition_id)
+
+    seen_journeys: set[str] = set()
+    for index, journey in enumerate(journeys):
+        location = f"catalog.journeys[{index}]"
+        if not isinstance(journey, dict):
+            raise JourneyValidationError(f"{location} must be an object")
+        _validate_object_keys(
+            journey, JOURNEY_KEYS, location, JourneyValidationError
+        )
+        journey_id = journey.get("id")
+        if not isinstance(journey_id, str) or JOURNEY_RE.fullmatch(journey_id) is None:
+            raise JourneyValidationError(f"{location}.id must be J1..J11")
+        if journey_id in seen_journeys:
+            raise JourneyValidationError(
+                f"{location}.id duplicates {journey_id}"
+            )
+        seen_journeys.add(journey_id)
+        if not isinstance(journey.get("title"), str) or len(journey["title"]) == 0:
+            raise JourneyValidationError(
+                f"{location}.title must be a non-empty string"
+            )
+        _validate_non_empty_string_list(
+            journey.get("sides"), f"{location}.sides", unique=True
+        )
+        for side_index, side in enumerate(journey["sides"]):
+            if side not in SIDES:
+                raise JourneyValidationError(
+                    f"{location}.sides[{side_index}] must be one of client|server|loopback"
+                )
+        _validate_non_empty_string_list(
+            journey.get("scenarios"), f"{location}.scenarios", unique=True
+        )
+        transitions = journey.get("transitions")
+        if not isinstance(transitions, list):
+            raise JourneyValidationError(
+                f"{location}.transitions must be an array"
+            )
+        seen_transitions: set[str] = set()
+        for transition_index, transition in enumerate(transitions):
+            transition_location = (
+                f"{location}.transitions[{transition_index}]"
+            )
+            _validate_catalog_transition(transition, transition_location)
+            transition_id = ":".join(
+                [
+                    transition["chart"],
+                    transition["from"],
+                    transition["event"],
+                    transition["target"],
+                ]
+            )
+            if transition_id in seen_transitions:
+                raise JourneyValidationError(
+                    f"{transition_location} duplicates {transition_id}"
+                )
+            seen_transitions.add(transition_id)
+        if "test_charts" in journey:
+            _validate_non_empty_string_list(
+                journey["test_charts"], f"{location}.test_charts", unique=True
+            )
+    return catalog
+
+
+def load_catalog(directory: str | Path) -> dict:
+    root = Path(directory)
+    file_path = root / "catalog.json"
+    try:
+        parsed = json.loads(file_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise JourneyValidationError(
+            f"Catalog file catalog.json is not valid JSON: {exc}"
+        ) from exc
+    try:
+        validate_catalog(parsed)
+    except JourneyValidationError as exc:
+        raise JourneyValidationError(f"Catalog file catalog.json: {exc}") from exc
+    return parsed
 
 
 def load_scenarios(directory: str | Path, prefix: str | None = None) -> list[dict]:

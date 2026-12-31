@@ -9,6 +9,29 @@ import { FakeClock } from "./fake-clock.js";
 
 const SIDES = new Set(["client", "server", "loopback"]);
 const PHASES = new Set(["before", "during", "after"]);
+export const REQUIRED_JOURNEY_IDS = Object.freeze([
+  "J1",
+  "J2",
+  "J3",
+  "J4",
+  "J5",
+  "J6",
+  "J7",
+  "J8",
+  "J9",
+  "J10",
+  "J11",
+]);
+const CATALOG_KEYS = new Set(["version", "journeys", "required_transitions"]);
+const JOURNEY_KEYS = new Set([
+  "id",
+  "title",
+  "sides",
+  "scenarios",
+  "transitions",
+  "test_charts",
+]);
+const TRANSITION_KEYS = new Set(["chart", "from", "event", "target"]);
 const SCENARIO_KEYS = new Set([
   "id",
   "side",
@@ -879,6 +902,156 @@ export function createClientSnapshot({
     },
   };
   return snapshot;
+}
+
+function validateCatalogTransition(transition, location) {
+  if (!isPlainObject(transition)) {
+    throw new JourneyValidationError(`${location} must be an object`);
+  }
+  validateObjectKeys(
+    transition,
+    TRANSITION_KEYS,
+    location,
+    JourneyValidationError,
+  );
+  for (const field of ["chart", "from", "event", "target"]) {
+    if (typeof transition[field] !== "string" || transition[field].length === 0) {
+      throw new JourneyValidationError(
+        `${location}.${field} must be a non-empty string`,
+      );
+    }
+  }
+}
+
+function validateNonEmptyStringList(value, location, { unique = false } = {}) {
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new JourneyValidationError(`${location} must be a non-empty array`);
+  }
+  const seen = new Set();
+  value.forEach((item, index) => {
+    if (typeof item !== "string" || item.length === 0) {
+      throw new JourneyValidationError(
+        `${location}[${index}] must be a non-empty string`,
+      );
+    }
+    if (unique && seen.has(item)) {
+      throw new JourneyValidationError(
+        `${location} duplicates ${item}`,
+      );
+    }
+    seen.add(item);
+  });
+}
+
+export function validateCatalog(catalog) {
+  if (!isPlainObject(catalog)) {
+    throw new JourneyValidationError("Catalog must be an object");
+  }
+  validateObjectKeys(catalog, CATALOG_KEYS, "catalog", JourneyValidationError);
+  if (typeof catalog.version !== "number" || catalog.version !== 1) {
+    throw new JourneyValidationError("catalog.version must be 1");
+  }
+  if (!Array.isArray(catalog.journeys) || catalog.journeys.length === 0) {
+    throw new JourneyValidationError("catalog.journeys must be a non-empty array");
+  }
+  if (
+    !Array.isArray(catalog.required_transitions) ||
+    catalog.required_transitions.length === 0
+  ) {
+    throw new JourneyValidationError(
+      "catalog.required_transitions must be a non-empty array",
+    );
+  }
+  const seenRequired = new Set();
+  catalog.required_transitions.forEach((transition, index) => {
+    const location = `catalog.required_transitions[${index}]`;
+    validateCatalogTransition(transition, location);
+    const id = `${transition.chart}:${transition.from}:${transition.event}:${transition.target}`;
+    if (seenRequired.has(id)) {
+      throw new JourneyValidationError(`${location} duplicates ${id}`);
+    }
+    seenRequired.add(id);
+  });
+
+  const seenJourneys = new Set();
+  catalog.journeys.forEach((journey, index) => {
+    const location = `catalog.journeys[${index}]`;
+    if (!isPlainObject(journey)) {
+      throw new JourneyValidationError(`${location} must be an object`);
+    }
+    validateObjectKeys(journey, JOURNEY_KEYS, location, JourneyValidationError);
+    if (typeof journey.id !== "string" || !/^J([1-9]|1[01])$/.test(journey.id)) {
+      throw new JourneyValidationError(`${location}.id must be J1..J11`);
+    }
+    if (seenJourneys.has(journey.id)) {
+      throw new JourneyValidationError(`${location}.id duplicates ${journey.id}`);
+    }
+    seenJourneys.add(journey.id);
+    if (typeof journey.title !== "string" || journey.title.length === 0) {
+      throw new JourneyValidationError(
+        `${location}.title must be a non-empty string`,
+      );
+    }
+    validateNonEmptyStringList(journey.sides, `${location}.sides`, { unique: true });
+    for (const [sideIndex, side] of journey.sides.entries()) {
+      if (!SIDES.has(side)) {
+        throw new JourneyValidationError(
+          `${location}.sides[${sideIndex}] must be one of client|server|loopback`,
+        );
+      }
+    }
+    validateNonEmptyStringList(
+      journey.scenarios,
+      `${location}.scenarios`,
+      { unique: true },
+    );
+    if (!Array.isArray(journey.transitions)) {
+      throw new JourneyValidationError(
+        `${location}.transitions must be an array`,
+      );
+    }
+    const seenTransitions = new Set();
+    journey.transitions.forEach((transition, transitionIndex) => {
+      const transitionLocation = `${location}.transitions[${transitionIndex}]`;
+      validateCatalogTransition(transition, transitionLocation);
+      const id = `${transition.chart}:${transition.from}:${transition.event}:${transition.target}`;
+      if (seenTransitions.has(id)) {
+        throw new JourneyValidationError(
+          `${transitionLocation} duplicates ${id}`,
+        );
+      }
+      seenTransitions.add(id);
+    });
+    if (journey.test_charts !== undefined) {
+      validateNonEmptyStringList(
+        journey.test_charts,
+        `${location}.test_charts`,
+        { unique: true },
+      );
+    }
+  });
+  return catalog;
+}
+
+export function loadCatalog(directory) {
+  if (typeof directory !== "string" || directory.length === 0) {
+    throw new JourneyValidationError("loadCatalog requires a directory path");
+  }
+  const filePath = path.join(directory, "catalog.json");
+  let parsed;
+  try {
+    parsed = JSON.parse(readFileSync(filePath, "utf8"));
+  } catch (error) {
+    throw new JourneyValidationError(
+      `Catalog file catalog.json is not valid JSON: ${error.message}`,
+    );
+  }
+  try {
+    validateCatalog(parsed);
+  } catch (error) {
+    throw new JourneyValidationError(`Catalog file catalog.json: ${error.message}`);
+  }
+  return parsed;
 }
 
 export function loadScenarios(directory, options = {}) {

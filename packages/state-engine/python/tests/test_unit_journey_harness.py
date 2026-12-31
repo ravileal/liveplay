@@ -633,7 +633,38 @@ def test_scenario_catalog_maps_j1_to_j11_and_loader_validates_files(tmp_path: Pa
             if scenario.get("journey") == journey["id"]
         )
         assert len(journey["scenarios"]) > 0
-        assert journey["transitions"] == []
+        if journey["id"] == "J11":
+            assert journey["test_charts"] == ["clientPrefetch", "serverPrefetch"]
+            assert journey["transitions"] == []
+        else:
+            assert len(journey["transitions"]) > 0
+        for transition in journey["transitions"]:
+            assert sorted(transition) == ["chart", "event", "from", "target"]
+    required = {
+        ":".join(
+            [
+                transition["chart"],
+                transition["from"],
+                transition["event"],
+                transition["target"],
+            ]
+        )
+        for transition in catalog["required_transitions"]
+    }
+    assert len(required) == len(catalog["required_transitions"])
+    covered = {
+        ":".join(
+            [
+                transition["chart"],
+                transition["from"],
+                transition["event"],
+                transition["target"],
+            ]
+        )
+        for journey in catalog["journeys"]
+        for transition in journey["transitions"]
+    }
+    assert covered == required
 
     assert len(load_scenarios(SCENARIOS_DIR)) == len(client_scenarios) + len(
         server_scenarios
