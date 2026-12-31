@@ -347,7 +347,14 @@ export function createChrome(ctx) {
        buffer stall all arrive here through the same call. */
     nodes.ring.classList.toggle('is-spinning', on);
     nodes.center.classList.toggle('seek-ring-on', on);
-    if (!on) return;
+    if (!on) {
+      // A hidden ring must not keep the stale "unknown percentage" class from
+      // its last visible frame: flag-on's refresh-loading can hide it at boot
+      // before the legacy path ever shows it, which otherwise leaks a class
+      // difference between the two modes.
+      nodes.ring.classList.remove('is-unknown');
+      return;
+    }
     /* The ring is the only node that paints the percentage now — the pill
        below it carries peers and speed (waiting.js). So it shows a number
        whenever the torrent has one, a real 0 % included, and goes `is-unknown`

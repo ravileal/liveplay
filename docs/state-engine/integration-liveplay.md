@@ -171,8 +171,43 @@ Testes (flag off continua a referência):
 
 ```bash
 node --test test/state-engine-adapter.test.mjs test/state-engine-journey.test.mjs
+node --test test/state-engine-player-parity.test.mjs
 node --test test/*.mjs
 ```
+
+### Paridade jogador legado × flag on (SE6.2)
+
+`test/state-engine-player-parity.test.mjs` roda 18 cenários críticos das suítes
+existentes nos dois modos (`stateEngine:false`/default e `stateEngine:true`),
+com o mesmo DOM (`dom-stub`), `<video>`, `fetch` e relógio fake, e compara o
+snapshot observável: chamadas HTTP (método/caminho/query/body/keepalive),
+escritas e posição final de `currentTime`, anel (visível/spinning/`is-unknown`/
+label), overlay, pill (texto/visível), hint, `aria-valuenow`/`aria-valuetext`,
+thumb/played/tempo, foco, listeners, drawer/capítulos, modal de legendas e
+`DELETE` único de stop no destroy. Cenários: boot/teclado/`onReport`/destroy;
+seek bufferizado + demanda de fronteira (POST único, reenvio a cada 2 s, pouso);
+gap não bufferizado com retry do guard (PL3/SR5); seek para trás com um único
+retry (S5); anel oculto tocando em seek/hold (S1/S2); overlay em quadro
+congelado (S6); skip-intro esperando/pousando/cancelando/imediato/foco; arraste
+do slider visual com commit único (DR1) e cancelamento no pointerdown (DR3);
+anel em arquivo local/percentual/grace de `seeking`/`waiting`; drawer de
+capítulos e modal de configurações.
+
+A paridade achou um vazamento de classe no caminho flag on: o efeito
+`refresh-loading` de `MANIFEST_READY` escondia o anel depois de o boot tê-lo
+marcado como `is-unknown` (o legado nunca o mostrou), e `setLoading(false)` não
+limpava `is-unknown`; `chrome.js` agora remove a classe ao esconder o anel.
+Sem mudança visual/layout (o anel já estava oculto).
+
+Dívidas pré-6.2 seguem pinadas explicitamente no arquivo (legado × flag on):
+`seekTo` de `loading`/`ended`/`error` é aplicado no legado e rejeitado no chart
+flag on (sem escrita de `currentTime`, sem POST, estado/epoch intactos);
+`retry()` de `stalled` recarrega a fonte igual nos dois, mas o chart flag on
+fica em `stalled` até o próximo `BUFFER_READY`; `cancelSeek()` avulso (segunda
+pressão na pill/pointerdown) cancela o guard nos dois sem salto esquecido, mas
+o adapter flag on fica em `seeking.requesting` com `seekView().pending=true`
+até o próximo `SEEK`/`ENDED`/`DISPOSE` (o `SEEK` seguinte é aceito com epoch
+novo).
 
 Evidência medida (SE6.1 + review round 1): focado = `30 passed` (14 casos de
 adapter/integração com `dom-stub`/fetch fake/`hls` fake/loader Node 18/bundle
@@ -193,20 +228,37 @@ count=228`; `verify-isolation` = `PASS extracted test-all` (`STATE-ENGINE: PASS
 alteração de template/CSS ou regra do anel; os testes novos usam DOM simulado e
 o caminho visual legado permanece.
 
+Evidência medida (SE6.2): paridade focada =
+`node --test test/state-engine-player-parity.test.mjs` = `18 passed` (18
+cenários × 2 modos comparados por snapshot observável + dívidas pré-6.2
+pinadas); focado com adapter/jornada = `48 passed`; suíte node completa com
+flag off (default) = `298 passed`; `verify-isolation.sh` =
+`STATE-ENGINE: PASS 564 tests (pytest 264, node 300)` +
+`verify-isolation: PASS extracted test-all`; gate completo =
+`GATE: PASS 1273 tests (pytest 411, node 298, state-engine 564)`;
+`dist/player-ui.js` reconstruído duas vezes com sha256 idêntico
+`f3848c0205d85d873235ac54080766d29a9057f97d59353a1b0f3f29faddbd95`
+(CSS inalterado `406d51c7ef73496d03e3547244c93a2c4939a11d0086212ba4a131ef3814cfc0`;
+`grep -c 'Object\.hasOwn' dist/player-ui.js` = `0`). Correção de paridade:
+`chrome.setLoading(false)` limpa `is-unknown` do anel oculto (sem mudança de
+layout/CSS).
+
 Limites:
 - `clientPlayer` v1 não tem canal/evento `PREFETCH` próprio; J11 segue coberto
   pelo chart mínimo de teste do módulo (follow-up registrado). `prefetch-segment`
   não tem mapeamento próprio no transport do adapter; ops desconhecidos caem em
   `actions[effect.op]` se um chart futuro precisar.
-- Dívida flag-on pré-6.2 (comportamento atual pinado em teste): `seekTo()` com
-  flag on só emite `SEEK`; de `loading`/`ended`/`error` o chart rejeita e o alvo
-  é descartado (sem fallback legado). `retry()` a partir de `stalled` emite
-  `LOAD` (rejeitado) e cai em `startHls` direto, deixando o estado `stalled`
-  até o próximo `BUFFER_READY`. Resolver na paridade/6.2 sem mascarar
-  transição.
+- Dívida flag-on pré-6.2 (comportamento pinado em
+  `test/state-engine-adapter.test.mjs` e `test/state-engine-player-parity.test.mjs`):
+  `seekTo()` com flag on só emite `SEEK`; de `loading`/`ended`/`error` o chart
+  rejeita e o alvo é descartado (sem fallback legado). `retry()` a partir de
+  `stalled` emite `LOAD` (rejeitado) e cai em `startHls` direto, deixando o
+  estado `stalled` até o próximo `BUFFER_READY`.
 - `cancelSeek()` standalone (segunda pressão na pill/pointerdown) com flag on
-  cancela o guard local; o chart não tem evento `CANCEL`, então o estado do
-  adapter converge no próximo `SEEK`/`ENDED`/`DISPOSE`.
+  cancela o guard local e mantém a UI igual ao legado (sem salto esquecido); o
+  chart não tem evento `CANCEL`, então o estado do adapter fica em
+  `seeking.requesting` com `seekView().pending=true` até o próximo
+  `SEEK`/`ENDED`/`DISPOSE` (o próximo `SEEK` é aceito com epoch novo).
 - Node mínimo segue `engines >=18`; o carregamento do chart evita import
   attributes e o bundle não referencia `Object.hasOwn` (ES2019).
 - A flag do player é independente da flag do servidor e o rollback é desligar

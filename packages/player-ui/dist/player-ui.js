@@ -15467,7 +15467,10 @@ function createChrome(ctx) {
     nodes.ring.hidden = !on;
     nodes.ring.classList.toggle("is-spinning", on);
     nodes.center.classList.toggle("seek-ring-on", on);
-    if (!on) return;
+    if (!on) {
+      nodes.ring.classList.remove("is-unknown");
+      return;
+    }
     const hasNumber = label === void 0 ? true : !!label;
     if (label !== void 0 && nodes.ringLabel) {
       nodes.ringLabel.textContent = String(label || "");
