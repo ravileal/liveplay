@@ -101,7 +101,7 @@ node scripts/check-contract.mjs
 
 node scripts/check-coverage.mjs
 # coverage: states=21 transitions=95 forbidden=133 covered=228 missing=0
-# journeys: scenarios=33 transitions_required=34 transitions_covered=34 missing=0
+# journeys: scenarios=33 transitions_required=35 transitions_covered=35 missing=0
 
 node scripts/generate-vectors.mjs --check
 # vectors: ok count=228

@@ -127,6 +127,37 @@ class ServerBridge:
                 state = self._initial_state()
             return copy.deepcopy(state)
 
+    def state_count(self) -> int:
+        with self._lock:
+            return len(self._states)
+
+    def forget(self, key: str) -> dict | None:
+        """Cancel active work for *key*, RESET the chart and drop its state.
+
+        Operations and throttles are transient keys: keeping every key in
+        ``_states`` until ``close()`` would grow without bound over a long
+        session.  RESET cancels the state's exit channels under the bridge
+        lock and the state entry is removed afterwards, so a later REQUEST
+        starts from the initial state/epoch.
+        """
+        with self._lock:
+            if self._closed:
+                self._states.pop(key, None)
+                return None
+            state = self._states.get(key)
+            has_active = any(record.key == key for record in self._active)
+            if state is None and not has_active:
+                return None
+            self._cancel_records_locked(key=key)
+            decision = None
+            if state is not None:
+                decision = self._reduce_event_locked(
+                    key,
+                    {"type": "RESET", "payload": {"segment": key}},
+                )
+            self._states.pop(key, None)
+            return copy.deepcopy(decision) if decision is not None else None
+
     def submit(self, event: dict) -> dict:
         with self._lock:
             if self._closed:

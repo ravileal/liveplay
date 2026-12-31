@@ -87,8 +87,9 @@ byte a byte.
 - **Jornadas e cobertura:** `test-harness/scenarios/catalog.json` liga J1–J11 a
   transições críticas derivadas dos charts; `check-coverage.mjs` falha se uma
   transição crítica ou evidência de passo/asserção sumir. J11 (prefetch) usa
-  charts mínimos de teste e fica fora da cobertura de produção até a decisão de
-  incluí-lo no contrato v1.
+  charts mínimos de teste e não tem path na produção v1 (capacidade genérica);
+  fica fora da cobertura de produção até uma decisão futura de incluí-lo no
+  contrato v1.
 
 ## ADR-4 — Fronteiras de camadas e dono único da decisão
 

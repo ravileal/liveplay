@@ -34,6 +34,12 @@
     {
       "chart": "clientPlayer",
       "from": "loading",
+      "event": "FAILED",
+      "target": "loading.buffering"
+    },
+    {
+      "chart": "clientPlayer",
+      "from": "loading",
       "event": "MANIFEST_READY",
       "target": "ready.playing"
     },
@@ -508,6 +514,12 @@
           "from": "loading",
           "event": "FAILED",
           "target": "error"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "loading",
+          "event": "FAILED",
+          "target": "loading.buffering"
         },
         {
           "chart": "clientPlayer",

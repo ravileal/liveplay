@@ -109,7 +109,7 @@ linha final ausente/inconsistente aborta o gate como `GATE: FAIL state-engine`,
 e o sucesso imprime `GATE: PASS <total> tests (pytest <a>, node <b>, state-engine <c>)`.
 `check-coverage.mjs`
 imprime `coverage: states=21 transitions=95 forbidden=133 covered=228 missing=0`
-e `journeys: scenarios=33 transitions_required=34 transitions_covered=34 missing=0`
+e `journeys: scenarios=33 transitions_required=35 transitions_covered=35 missing=0`
 (valida catálogo, cenários reais, J1–J11, critério crítico derivado dos charts e evidência de steps/expect por transição);
 `generate-vectors.mjs --check` confirma que a matriz commitada é reproduzível
 a partir dos charts.

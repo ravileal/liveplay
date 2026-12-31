@@ -36,9 +36,11 @@ Transições no catálogo usam o objeto `{ "chart", "from", "event", "target" }`
 cruza o catálogo com os charts de produção e os arquivos de cenário reais e
 imprime `journeys: scenarios=<n> transitions_required=<m> transitions_covered=<k> missing=0`.
 J11 declara `test_charts: ["clientPrefetch", "serverPrefetch"]` e
-`transitions: []`: os charts mínimos de prefetch não são charts de produção e
-ficam explicitamente fora da cobertura de transições de produção (follow-up
-registrado no TODO: decidir prefetch/canal no contrato antes da integração).
+`transitions: []`: os charts mínimos de prefetch não são charts de produção
+(a produção v1 não tem path de prefetch; J11 é capacidade genérica do módulo) e
+ficam explicitamente fora da cobertura de transições de produção (limitação
+registrada no TODO: produção v1 sem path de prefetch; decisão futura de
+incluir prefetch/canal no contrato).
 
 ## Formato de cenário JSON
 
@@ -290,7 +292,8 @@ Cobertura cliente:
   `BUFFER_READY` → `ready.playing`. `client-j8-terminal-error`:
   `FAILED(transient=false)` → `error` (`failed=true`, `canRetry=true`, spinner
   off) sem `start-load`; `SEEK` em `error` é rejeitado sem efeito/observer.
-  `client-j8-loading-failure-recovery` cobre `loading`→`error`/`ended` e
+  `client-j8-loading-failure-recovery` cobre `loading` com transitório →
+  `loading.buffering` + `start-load`, terminal → `error`, `loading`→`ended` e
   `LOAD` a partir de `error`/`ended`, e `client-j8-stalled-failure-ends` cobre
   `stalled`→`seek`, `ready`/`stalled`→`ended`, falhas transitória/terminal de
   `seeking`/`stalled` com checkpoints nomeados (`ready`, `error`, `stalled`,
@@ -526,7 +529,7 @@ Saída estável das duas matrizes (contrato e jornadas):
 ```bash
 node packages/state-engine/scripts/check-coverage.mjs
 # coverage: states=21 transitions=95 forbidden=133 covered=228 missing=0
-# journeys: scenarios=33 transitions_required=34 transitions_covered=34 missing=0
+# journeys: scenarios=33 transitions_required=35 transitions_covered=35 missing=0
 ```
 
 `missing` na primeira linha é a matriz estado × evento do reducer; `missing` na
@@ -546,7 +549,7 @@ o ID.
 | J5 | `idle` com `drag.moves=0` | 40 `dragMove` sem `SEEK`/request; commit único gera 1 `send-seek-demand` alvo 400; servidor 1 worker/key | `ready.playing`/400, `drag.commits=1`; servidor só serve 400 | requests parciais 10/390 e >1 commit estão ausentes; `checks`/`serves` não excedem 2; worker por key único |
 | J6 | `idle` sem eventos de seek | dois seeks 10→epoch 2 / 20→epoch 3; primeiro abortado; servidor `serving` antigo cancelado | só epoch 3 de 20 pousa em `ready.playing`; observer final 5 entradas no cliente | resposta atrasada epoch 2 não altera estado/view/observer/efeitos/tokens; nenhum `SEGMENT_READY` stale emitido |
 | J7 | `ready.playing`/`producing.running` com spinner off | pausa `ready.paused`; stall `stalled`; servidor `producing.throttled` em dois ciclos mantendo worker | `PLAY`/`BUFFER_READY` voltam a `ready.playing`; `THROTTLE_RESUME` volta a `running` e serve | `PAUSE`/`PLAY` duplicados rejeitados sem observer/efeito; worker de produce não é substituído nem duplicado |
-| J8 | `ready.playing`/`loading`/`checking` com falha | transitório `stalled` com retry substituindo pedido; terminal `error`/`failed` (inclui falha de loading, stalled, produce e serve); servidor `failed` emite `SEGMENT_FAILED` uma vez; retry novo worker | transitório pousa `ready.playing`; terminal permanece `error`/`failed`; `ENDED` de ready/stalled e `LOAD` de error/ended cobertos; servidor retry serve epoch 2 | sem `start-load` no terminal; `SEEK` em `error` rejeitado; falha não emite `SEGMENT_READY` e stats zeram |
+| J8 | `ready.playing`/`loading`/`checking` com falha | transitório em `ready`/`seeking`/`stalled` → `stalled` e em `loading` → `loading.buffering` com retry; terminal `error`/`failed` (inclui falha de loading, stalled, produce e serve); servidor `failed` emite `SEGMENT_FAILED` uma vez; retry novo worker | transitório pousa `ready.playing`; terminal permanece `error`/`failed`; `ENDED` de ready/stalled e `LOAD` de error/ended cobertos; servidor retry serve epoch 2 | sem `start-load` no terminal; `SEEK` em `error` rejeitado; falha não emite `SEGMENT_READY` e stats zeram |
 | J9 | `ready.playing`/`checking`/`producing`/`serving` com canal/waiter ativo | novo seek cancela anterior e desconexão libera canal; servidor cancela em checking/producing/serving (`cancelled`, `signal_set=true`) e retenta de cancelled | novo seek pousa em `ready.playing`; servidor `stats()` zerado e `close` limpa mapa | nunca há 2 tokens `seek` simultâneos; pedido cancelado não emite `SEGMENT_READY`/`SEGMENT_FAILED` |
 | J10 | `seeking.requesting`/`checking` com tokens/worker ativos | `ENDED` cancela todos os canais/observer/timers; `DISPOSE` emite `stop-session` em signal limpo; loopback envia cancel e `close` | estado `idle`, zero tokens/observers/timers/pending; servidor zero stats/estados `idle`/gates `finished` | `ENDED`/`DISPOSE`/`close` não deixam token, observer, timer, worker pendente nem resposta tardia aplicada |
 | J11 | charts mínimos `clientPrefetch`/`serverPrefetch` sem pedido ativo | `PREFETCH(seg002)` abre canal `prefetch`; `SEEK` preempta/cancela o prefetch (abort/signal) e abre canal atual | `SEGMENT_READY` do seek pousa; resposta `PREFETCH_READY` antiga rejeitada; servidor só emite o alvo atual | canal `prefetch` não convive ativo com seek; nenhum emit/resposta stale; `test_charts` explícitos fora da cobertura de produção |
@@ -558,7 +561,7 @@ necessário) com regras `positive` e `negative` (o negativo exige que a condiç�
 seja falsa), repete 5× com snapshots/steps idênticos e audita ausência de
 vazamento após `dispose`/`close`. Os testes de cobertura pinam o negativo da
 ferramenta: remover transição única produz
-`transitions_covered=33`/`missing=1` e `MISSING_TRANSITION <id>`; remover um
+`transitions_covered=34`/`missing=1` e `MISSING_TRANSITION <id>`; remover um
 step ou a asserção de estado do cenário produz `UNVERIFIED_TRANSITION
 <Jn>:<id>` + `MISSING_TRANSITION <id>` com `missing>0`; remover cenário
 (mapeamento ou arquivo) produz `MISSING_SCENARIO <id>`/`MISSING_JOURNEY_SIDE`;

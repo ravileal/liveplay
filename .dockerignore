@@ -1,7 +1,9 @@
 # Build context = repository root, but the image takes only app/, web/,
-# VERSION and CONTRACT. Everything else is excluded here so the context stays
-# small and nothing accidental (fixtures, downloads, VCS history) can land in
-# the image.
+# VERSION, CONTRACT, packages/player-ui/dist/ (built with state-engine-adapter.js,
+# state-engine-chart.js and src/shims/ bundled) and
+# packages/state-engine/{python/state_engine,contract}. Everything else is
+# excluded here so the context stays small and nothing accidental (fixtures,
+# downloads, VCS history) can land in the image.
 data/
 test/
 .git/

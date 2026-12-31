@@ -175,6 +175,21 @@
     {
       "from": "loading",
       "event": "FAILED",
+      "guard": "isTransientFailure",
+      "target": "loading.buffering",
+      "effects": [
+        {
+          "op": "start-load",
+          "channel": "manifest",
+          "key": "manifest",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "from": "loading",
+      "event": "FAILED",
+      "guard": "isTerminalFailure",
       "target": "error"
     },
     {

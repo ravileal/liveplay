@@ -14,7 +14,7 @@ REDUCER_LINE = (
     "coverage: states=21 transitions=95 forbidden=133 covered=228 missing=0"
 )
 JOURNEY_LINE = (
-    "journeys: scenarios=33 transitions_required=34 transitions_covered=34 missing=0"
+    "journeys: scenarios=33 transitions_required=35 transitions_covered=35 missing=0"
 )
 
 
@@ -128,8 +128,8 @@ def test_removing_a_transition_claim_yields_missing_and_names_the_id(
     assert result.returncode != 0
     assert result.stdout.strip() == (
         f"{REDUCER_LINE}\n"
-        "journeys: scenarios=33 transitions_required=34 "
-        "transitions_covered=33 missing=1"
+        "journeys: scenarios=33 transitions_required=35 "
+        "transitions_covered=34 missing=1"
     )
     assert f"coverage: FAIL MISSING_TRANSITION {transition_id}" in result.stderr
 
@@ -150,7 +150,7 @@ def test_removing_a_scenario_yields_missing_and_names_the_scenario(
     lines = unmapped.stdout.strip().splitlines()
     assert lines[0] == REDUCER_LINE
     assert lines[1].startswith(
-        "journeys: scenarios=32 transitions_required=34 transitions_covered=33 missing="
+        "journeys: scenarios=32 transitions_required=35 transitions_covered=34 missing="
     )
     assert not lines[1].endswith("missing=0")
     assert scenario_id in unmapped.stderr
@@ -175,7 +175,7 @@ def test_removing_a_journey_yields_missing_and_names_the_id(tmp_path: Path) -> N
     assert result.returncode != 0
     assert "coverage: FAIL MISSING_JOURNEY J11" in result.stderr
     assert (
-        "journeys: scenarios=31 transitions_required=34 transitions_covered=34 missing="
+        "journeys: scenarios=31 transitions_required=35 transitions_covered=35 missing="
         in result.stdout
     )
     assert not result.stdout.strip().splitlines()[1].endswith("missing=0")
@@ -201,7 +201,7 @@ def test_unknown_transition_and_malformed_catalog_fail_with_stable_codes(
         "coverage: FAIL UNKNOWN_TRANSITION clientPlayer:seeking:SEGMENT_PENDING:ghost"
         in result.stderr
     )
-    assert result.stdout.strip().splitlines()[1].endswith("transitions_covered=33 missing=1")
+    assert result.stdout.strip().splitlines()[1].endswith("transitions_covered=34 missing=1")
 
     def malformed(catalog: dict, _scenarios_dir: Path) -> None:
         catalog["version"] = 2
@@ -216,7 +216,7 @@ def test_critical_set_is_independent_and_validated_against_charts(
 ) -> None:
     catalog = json.loads((SCENARIOS_DIR / "catalog.json").read_text(encoding="utf-8"))
     required = {_transition_id(transition) for transition in catalog["required_transitions"]}
-    assert len(required) == len(catalog["required_transitions"]) == 34
+    assert len(required) == len(catalog["required_transitions"]) == 35
     assert "clientPlayer:idle:LOAD:loading" in required
     assert "clientPlayer:seeking:SEGMENT_PENDING:seeking.waiting" in required
     assert "serverDelivery:producing:THROTTLE_PAUSE:producing.throttled" in required
@@ -286,7 +286,7 @@ def test_removing_scenario_step_or_state_assertion_fails_naming_transition(
     )
     assert f"coverage: FAIL MISSING_TRANSITION {transition_id}" in removed_step.stderr
     assert removed_step.stdout.strip().splitlines()[1].endswith(
-        "transitions_covered=33 missing=1"
+        "transitions_covered=34 missing=1"
     )
 
     def remove_assertion(catalog: dict, scenarios_dir: Path) -> None:
@@ -314,5 +314,5 @@ def test_removing_scenario_step_or_state_assertion_fails_naming_transition(
         in removed_assertion.stderr
     )
     assert removed_assertion.stdout.strip().splitlines()[1].endswith(
-        "transitions_covered=33 missing=1"
+        "transitions_covered=34 missing=1"
     )

@@ -859,6 +859,30 @@ test('contract chart loader keeps Node 18 compatibility and the contract as the 
   assert.equal(getPlayerDefinition().charts.clientPlayer.id, 'clientPlayer');
 });
 
+test('loading transient FAILED retries via start-load; terminal FAILED goes error', () => {
+  const recorder = recordingActions();
+  const adapter = createStateEngineAdapter({
+    actions: recorder.actions,
+    id: 'loading-failure',
+  });
+  adapter.dispatch('LOAD');
+  const mark = recorder.calls.length;
+  adapter.dispatch('FAILED', { transient: true, position: 0 });
+  assert.equal(adapter.getState().value, 'loading.buffering');
+  assert.notEqual(adapter.getState().value, 'error');
+  assert.deepEqual(namesSince(recorder.calls, mark), ['startLoad']);
+  assert.equal(recorder.calls[mark].effect.channel, 'manifest');
+  assert.equal(adapter.view().spinner, true);
+
+  const terminalMark = recorder.calls.length;
+  adapter.dispatch('FAILED', { transient: false, position: 0 });
+  assert.equal(adapter.getState().value, 'error');
+  assert.notEqual(adapter.getState().value, 'loading.buffering');
+  assert.deepEqual(namesSince(recorder.calls, terminalMark), ['refreshLoading']);
+  assert.equal(recorder.calls[terminalMark].effect.args.visible, false);
+  assert.equal(adapter.view().failed, true);
+});
+
 test('dist has no Object.hasOwn and mounts flag-off when Object.hasOwn is unavailable', () => {
   const distSource = readFileSync(DIST_URL, 'utf8');
   assert.equal(/\bObject\.hasOwn\b/.test(distSource), false, 'dist must not reference ES2022 Object.hasOwn');

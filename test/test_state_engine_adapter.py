@@ -27,6 +27,7 @@ import re
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -48,6 +49,27 @@ ZERO_STATS = {"active_keys": 0, "active_work": 0, "waiters": 0, "cancelled": 0}
 
 def wait_event(event: threading.Event, timeout: float = 2.0) -> None:
     assert event.wait(timeout) is True, "timed out waiting for deterministic event"
+
+
+def wait_until(predicate, timeout: float = 2.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return True
+        time.sleep(0.002)
+    return bool(predicate())
+
+
+def wait_follower(adapter, segment: str, timeout: float = 2.0) -> None:
+    deadline = time.monotonic() + timeout
+    with adapter._cond:
+        while True:
+            shared = adapter._shared_ops.get(segment)
+            if shared is not None and shared.get("followers", 0) > 0:
+                return
+            remaining = deadline - time.monotonic()
+            assert remaining > 0, "follower did not join shared operation"
+            adapter._cond.wait(remaining)
 
 
 class _WorkerTable:
@@ -315,10 +337,13 @@ class RealEngineThrottleMappingTest(unittest.TestCase):
                                  "producing.running")
                 self.assertEqual(proc.events[-1],
                                  ("signal", stream_mod.signal.SIGCONT))
-                # Stop cancels the tracking key (positive cancelled, negative
-                # not still producing) and cleans workers.
+                # Stop cancels the tracking key and forgets it (positive idle,
+                # negative not producing/cancelled leftovers in _states).
                 self.assertTrue(engine.stop_session(HASH, 0))
-                self.assertEqual(adapter.get_state(segment)["value"], "cancelled")
+                self.assertEqual(adapter.get_state(segment)["value"], "idle")
+                self.assertNotEqual(adapter.get_state(segment)["value"],
+                                    "producing.running")
+                self.assertEqual(adapter.resource_counts()["states"], 0)
                 adapter.close()
                 self.assertEqual(adapter.stats(), ZERO_STATS)
 
@@ -394,35 +419,14 @@ class StreamDelegationTest(unittest.TestCase):
     def _engine(self, tmp):
         return stream_mod.StreamEngine(None, tmp, tmp, "http://127.0.0.1:8080")
 
-    def test_restart_at_locked_delegates_legacy_and_returns_result(self):
+    def test_restart_is_not_a_separate_adapter_entry(self):
         with tempfile.TemporaryDirectory() as tmp:
             engine = self._engine(tmp)
             adapter = StateEngineAdapter(engine)
-            engine._state_engine_adapter = adapter
             self.addCleanup(adapter.close)
-            calls = []
-
-            def fake_restart(key, entry, hash_str, file_index, target, seconds):
-                # Worker runs under bypass, so nested engine calls stay legacy.
-                calls.append((key, entry, hash_str, file_index, target, seconds))
-                self.assertIsNone(engine._state_engine_active())
-                return True
-
-            engine._restart_at_locked_impl = fake_restart
-            entry = object()
-            self.assertTrue(
-                adapter.restart_at_locked((HASH, 0), entry, HASH, 0, 20, 80.0)
-            )
-            self.assertEqual(len(calls), 1)
-            self.assertEqual(calls[0][0], (HASH, 0))
-            self.assertIs(calls[0][1], entry)
-            self.assertEqual(calls[0][4:], (20, 80.0))
-
-            # Negative: legacy False is returned unchanged, not swallowed.
-            engine._restart_at_locked_impl = lambda *args, **kwargs: False
-            self.assertFalse(
-                adapter.restart_at_locked((HASH, 0), entry, HASH, 0, 20, 80.0)
-            )
+            # Seek restarts stay inside the seek worker via
+            # _restart_at_locked_impl; there is no concurrent restart machine.
+            self.assertFalse(hasattr(adapter, "restart_at_locked"))
 
     def test_ensure_seek_ready_stop_delegate_to_real_stream_impls(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -730,9 +734,10 @@ class RegressionSafetyTest(unittest.TestCase):
             engine._stop_session_impl = lambda h, i: True
             for index in range(150):
                 self.assertEqual(adapter.ensure_hls(HASH, 0), "/out/index.m3u8")
+                name = "seg%05d.m4s" % index
                 self.assertEqual(
-                    adapter.hls_ready_file(HASH, 0, "seg00000.m4s"),
-                    "/out/seg00000.m4s",
+                    adapter.hls_ready_file(HASH, 0, name),
+                    "/out/" + name,
                 )
                 self.assertTrue(adapter.hls_seek_demand(HASH, 0, float(index * 4)))
             counts = adapter.resource_counts()
@@ -742,6 +747,7 @@ class RegressionSafetyTest(unittest.TestCase):
             self.assertEqual(counts["terminal"], 0)
             self.assertEqual(counts["session_keys"], 0)
             self.assertEqual(counts["segment_locks"], 0)
+            self.assertEqual(counts["states"], 0)
             self.assertLessEqual(counts["emitted"], 128)
             self.assertLessEqual(len(adapter.emitted_events()), 128)
             # The throttle tracking key stays for the live session and is
@@ -755,12 +761,13 @@ class RegressionSafetyTest(unittest.TestCase):
             self.assertEqual(counts["session_keys"], 0)
             self.assertEqual(counts["sessions"], 0)
             self.assertEqual(counts["targets"], 0)
+            self.assertEqual(counts["states"], 0)
             adapter.close()
             counts = adapter.resource_counts()
             self.assertEqual(counts, {
                 "targets": 0, "results": 0, "errors": 0, "terminal": 0,
                 "emitted": 0, "sessions": 0, "session_keys": 0,
-                "segment_locks": 0,
+                "segment_locks": 0, "states": 0,
             })
 
     def test_flag_1_coalesce_delegates_and_stop_cancels_wait(self):
@@ -814,10 +821,10 @@ class RegressionSafetyTest(unittest.TestCase):
             self.assertFalse(waiter.is_alive())
             self.assertEqual(result, [False])
             self.assertEqual(stopped, [(HASH, 0)])
-            # The wait key belonged to the session and was cancelled by stop.
+            # The wait key belonged to the session and was forgotten by stop.
             self.assertEqual(
                 adapter.get_state("wait:" + repr(wait_key))["value"],
-                "cancelled",
+                "idle",
             )
             self.assertNotEqual(
                 adapter.get_state("wait:" + repr(wait_key))["value"],
@@ -825,45 +832,7 @@ class RegressionSafetyTest(unittest.TestCase):
             )
             self.assertEqual(adapter.resource_counts()["session_keys"], 0)
             self.assertEqual(adapter.resource_counts()["sessions"], 0)
-
-    def test_restart_worker_owns_engine_lock_and_caller_waits_without_it(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            engine = stream_mod.StreamEngine(
-                None, tmp, tmp, "http://127.0.0.1:8080")
-            adapter = StateEngineAdapter(engine)
-            engine._state_engine_adapter = adapter
-            self.addCleanup(adapter.close)
-            impl_started = threading.Event()
-            release_impl = threading.Event()
-
-            def fake_restart(key, entry, hash_str, file_index, target, seconds):
-                impl_started.set()
-                assert release_impl.wait(2.0)
-                return True
-
-            engine._restart_at_locked_impl = fake_restart
-            result = []
-            worker = threading.Thread(
-                target=lambda: result.append(adapter.restart_at_locked(
-                    (HASH, 0), object(), HASH, 0, 20, 80.0)),
-                daemon=True,
-            )
-            engine._lock.acquire()
-            try:
-                worker.start()
-                # Worker must acquire StreamEngine._lock before running impl.
-                self.assertFalse(impl_started.wait(0.1))
-            finally:
-                engine._lock.release()
-            wait_event(impl_started)
-            # While impl runs, the worker owns the engine lock.
-            self.assertFalse(engine._lock.acquire(blocking=False))
-            release_impl.set()
-            worker.join(2.0)
-            self.assertFalse(worker.is_alive())
-            self.assertEqual(result, [True])
-            self.assertTrue(engine._lock.acquire(blocking=False))
-            engine._lock.release()
+            self.assertEqual(adapter.resource_counts()["states"], 0)
 
     def test_throttle_sync_runs_outside_engine_lock(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -916,6 +885,306 @@ class RegressionSafetyTest(unittest.TestCase):
                 lock_thread.join(2.0)
             self.assertFalse(path_thread.is_alive())
             self.assertEqual(path_result, [os.path.join(out_dir, "seg00000.m4s")])
+
+
+class TimeoutAndRaceTest(unittest.TestCase):
+    def _engine(self, tmp):
+        return stream_mod.StreamEngine(None, tmp, tmp, "http://127.0.0.1:8080")
+
+    def test_seek_timeout_cancels_old_worker_forgets_state_and_next_target_uses_new_worker(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = self._engine(tmp)
+            adapter = StateEngineAdapter(engine)
+            engine._state_engine_adapter = adapter
+            self.addCleanup(adapter.close)
+            calls = []
+            first_entered = threading.Event()
+            release_first = threading.Event()
+            second_entered = threading.Event()
+            old_cancelled = []
+
+            def fake_seek(hash_str, file_index, seconds):
+                number = len(calls) + 1
+                calls.append((number, seconds))
+                if number == 1:
+                    first_entered.set()
+                    assert release_first.wait(2.0)
+                    old_cancelled.append(
+                        engine._state_engine_worker_cancelled())
+                    return False
+                second_entered.set()
+                return seconds == 80.0
+
+            engine._hls_seek_demand_impl = fake_seek
+            first_outcome = []
+            second_outcome = []
+
+            def run_first():
+                try:
+                    first_outcome.append(adapter.hls_seek_demand(HASH, 0, 40.0))
+                except Exception as exc:  # noqa: BLE001 - asserted below
+                    first_outcome.append(type(exc).__name__)
+
+            def run_second():
+                second_outcome.append(adapter.hls_seek_demand(HASH, 0, 80.0))
+
+            with mock.patch("state_engine_adapter.DEFAULT_OPERATION_TIMEOUT", 0.05):
+                first = threading.Thread(target=run_first, daemon=True)
+                first.start()
+                wait_event(first_entered)
+                first.join(2.0)
+                self.assertFalse(first.is_alive())
+                self.assertEqual(first_outcome, ["TimeoutError"])
+                # AFTER timeout (old worker still blocked): bridge record/ticket
+                # canceled, maps/states cleaned, no single-flight waiter left.
+                counts = adapter.resource_counts()
+                for name in ("targets", "results", "errors", "terminal",
+                             "sessions", "session_keys", "segment_locks",
+                             "states"):
+                    self.assertEqual(counts[name], 0, name)
+                self.assertEqual(adapter.stats()["active_keys"], 0)
+                self.assertEqual(adapter.stats()["waiters"], 0)
+                self.assertEqual(adapter.get_state("seek:" + adapter.session_key(HASH, 0))["value"], "idle")
+                # Next target on the same key starts a NEW worker, never joins
+                # the canceled ticket still blocked in the old implementation.
+                second = threading.Thread(target=run_second, daemon=True)
+                second.start()
+                wait_event(second_entered)
+                second.join(2.0)
+                self.assertFalse(second.is_alive())
+                self.assertEqual(second_outcome, [True])
+                self.assertEqual(calls, [(1, 40.0), (2, 80.0)])
+                self.assertEqual(len(adapter.emitted_events()), 1,
+                                 "only the new worker emits a terminal event")
+                release_first.set()
+                self.assertTrue(wait_until(
+                    lambda: adapter.stats() == ZERO_STATS, timeout=2.0))
+                self.assertEqual(old_cancelled, [True])
+                counts = adapter.resource_counts()
+                for name in ("targets", "results", "errors", "terminal",
+                             "sessions", "session_keys", "segment_locks",
+                             "states"):
+                    self.assertEqual(counts[name], 0, name)
+
+    def test_ready_timeout_is_forgotten_before_retry_serves_new_result(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = self._engine(tmp)
+            adapter = StateEngineAdapter(engine)
+            engine._state_engine_adapter = adapter
+            self.addCleanup(adapter.close)
+            calls = []
+            first_entered = threading.Event()
+            release_first = threading.Event()
+            second_entered = threading.Event()
+            old_cancelled = []
+
+            def fake_ready(hash_str, file_index, name, timeout=None, wait=True):
+                number = len(calls) + 1
+                calls.append((number, name))
+                if number == 1:
+                    first_entered.set()
+                    assert release_first.wait(2.0)
+                    old_cancelled.append(
+                        engine._state_engine_worker_cancelled())
+                    return "/out/old.m4s"
+                second_entered.set()
+                return "/out/new.m4s"
+
+            engine._hls_ready_file_impl = fake_ready
+            first_outcome = []
+            second_outcome = []
+
+            def run_first():
+                try:
+                    first_outcome.append(adapter.hls_ready_file(
+                        HASH, 0, "seg00000.m4s", timeout=0.05, wait=False))
+                except Exception as exc:  # noqa: BLE001 - asserted below
+                    first_outcome.append(type(exc).__name__)
+
+            def run_second():
+                second_outcome.append(adapter.hls_ready_file(
+                    HASH, 0, "seg00000.m4s", timeout=2.0, wait=False))
+
+            with mock.patch("state_engine_adapter.WAIT_MARGIN", 0.0):
+                first = threading.Thread(target=run_first, daemon=True)
+                first.start()
+                wait_event(first_entered)
+                first.join(2.0)
+                self.assertFalse(first.is_alive())
+                self.assertEqual(first_outcome, ["TimeoutError"])
+                self.assertEqual(adapter.resource_counts()["states"], 0)
+                self.assertEqual(adapter.stats()["active_keys"], 0)
+                second = threading.Thread(target=run_second, daemon=True)
+                second.start()
+                wait_event(second_entered)
+                second.join(2.0)
+                self.assertFalse(second.is_alive())
+                self.assertEqual(second_outcome, ["/out/new.m4s"])
+                self.assertEqual(calls, [(1, "seg00000.m4s"),
+                                         (2, "seg00000.m4s")])
+                release_first.set()
+                self.assertTrue(wait_until(
+                    lambda: adapter.stats() == ZERO_STATS, timeout=2.0))
+                self.assertEqual(old_cancelled, [True])
+                self.assertEqual(adapter.resource_counts()["states"], 0)
+
+    def test_follower_does_not_take_over_or_resubmit_after_stop_session(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"LIVEPLAY_STATE_ENGINE": "1"}):
+                engine = self._engine(tmp)
+            adapter = engine._state_engine_adapter
+            self.addCleanup(adapter.close)
+            calls = []
+            worker_entered = threading.Event()
+            worker_release = threading.Event()
+
+            def fake_coalesce(key, probe, timeout, on_lead=None, abort=None):
+                calls.append(key)
+                worker_entered.set()
+                worker_release.wait(2.0)
+                return False
+
+            engine._coalesce_impl = fake_coalesce
+            engine._stop_session_impl = lambda h, i: True
+            key = ("hls", HASH, 0, "seg00000.m4s")
+            segment = "wait:" + repr(key)
+            leader_result = []
+            follower_result = []
+
+            leader = threading.Thread(
+                target=lambda: leader_result.append(
+                    adapter.coalesce(key, lambda: False, 5.0)),
+                daemon=True,
+            )
+            follower = threading.Thread(
+                target=lambda: follower_result.append(
+                    adapter.coalesce(key, lambda: False, 5.0)),
+                daemon=True,
+            )
+            leader.start()
+            wait_event(worker_entered)
+            follower.start()
+            wait_follower(adapter, segment)
+            self.assertEqual(len(calls), 1)
+            self.assertTrue(engine.stop_session(HASH, 0))
+            worker_release.set()
+            leader.join(2.0)
+            follower.join(2.0)
+            self.assertFalse(leader.is_alive())
+            self.assertFalse(follower.is_alive())
+            self.assertEqual(leader_result, [False])
+            self.assertEqual(follower_result, [False])
+            # Only the original worker ran; no follower takeover after stop.
+            self.assertEqual(calls, [key])
+            self.assertEqual(adapter.get_state(segment)["value"], "idle")
+            self.assertTrue(wait_until(
+                lambda: adapter.stats() == ZERO_STATS, timeout=2.0))
+            counts = adapter.resource_counts()
+            for name in ("targets", "results", "errors", "terminal",
+                         "sessions", "session_keys", "segment_locks",
+                         "states"):
+                self.assertEqual(counts[name], 0, name)
+
+    def test_stop_cancel_prevents_ffmpeg_spawn_in_seek_restart_race(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = self._engine(tmp)
+            adapter = StateEngineAdapter(engine)
+            engine._state_engine_adapter = adapter
+            self.addCleanup(adapter.close)
+            out_dir = engine._hls_out_dir(HASH, 0)
+            os.makedirs(out_dir, exist_ok=True)
+            for index in range(6):
+                with open(os.path.join(out_dir, "seg%05d.m4s" % index),
+                          "wb") as fh:
+                    fh.write(b"x")
+            proc = _LiveProc()
+            entry = stream_mod._HlsProc(
+                proc, out_dir, os.path.join(out_dir, "index.m3u8"),
+                runs=[{"start": 0, "playlist": os.path.join(out_dir, "index.m3u8"),
+                       "init": "init.mp4", "generation": 0}],
+                frontier=5)
+            engine._hls[(HASH, 0)] = entry
+            kill_entered = threading.Event()
+            release_kill = threading.Event()
+            spawns = []
+            stop_entered = threading.Event()
+            original_kill = engine._kill_locked
+
+            def blocked_kill(target):
+                kill_entered.set()
+                assert release_kill.wait(2.0)
+                original_kill(target)
+
+            def fake_spawn(*args, **kwargs):
+                spawns.append((args, kwargs))
+                raise AssertionError("spawn after cancel/stop")
+
+            original_stop = engine._stop_session_impl
+
+            def observed_stop(hash_str, file_index):
+                stop_entered.set()
+                return original_stop(hash_str, file_index)
+
+            engine._kill_locked = blocked_kill
+            engine._spawn_locked = fake_spawn
+            engine._stop_session_impl = observed_stop
+            seek_result = []
+            stop_result = []
+
+            seek_thread = threading.Thread(
+                target=lambda: seek_result.append(
+                    engine.hls_seek_demand(HASH, 0, 80.0)),
+                daemon=True,
+            )
+            stop_thread = threading.Thread(
+                target=lambda: stop_result.append(
+                    engine.stop_session(HASH, 0)),
+                daemon=True,
+            )
+            seek_thread.start()
+            wait_event(kill_entered)
+            stop_thread.start()
+            wait_event(stop_entered)
+            release_kill.set()
+            seek_thread.join(2.0)
+            stop_thread.join(2.0)
+            self.assertFalse(seek_thread.is_alive())
+            self.assertFalse(stop_thread.is_alive())
+            self.assertEqual(seek_result, [False])
+            self.assertTrue(stop_result[0])
+            self.assertEqual(spawns, [], "no ffmpeg spawn after stop/cancel")
+            self.assertEqual(engine._hls, {})
+            self.assertTrue(wait_until(
+                lambda: adapter.stats() == ZERO_STATS, timeout=2.0))
+            counts = adapter.resource_counts()
+            for name in ("targets", "results", "errors", "terminal",
+                         "sessions", "session_keys", "segment_locks",
+                         "states"):
+                self.assertEqual(counts[name], 0, name)
+
+    def test_engine_close_kills_session_and_closes_adapter_state(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"LIVEPLAY_STATE_ENGINE": "1"}):
+                engine = self._engine(tmp)
+            adapter = engine._state_engine_adapter
+            out_dir = engine._hls_out_dir(HASH, 0)
+            os.makedirs(out_dir, exist_ok=True)
+            proc = _LiveProc()
+            entry = stream_mod._HlsProc(
+                proc, out_dir, os.path.join(out_dir, "index.m3u8"))
+            engine._hls[(HASH, 0)] = entry
+            adapter.sync_throttle((HASH, 0), entry)
+            self.assertGreaterEqual(adapter.resource_counts()["states"], 1)
+            engine.close()
+            self.assertEqual(engine._hls, {})
+            self.assertIn(("terminate",), proc.events)
+            self.assertTrue(adapter._closed)
+            self.assertEqual(adapter.stats(), ZERO_STATS)
+            counts = adapter.resource_counts()
+            for name in ("targets", "results", "errors", "terminal",
+                         "emitted", "sessions", "session_keys",
+                         "segment_locks", "states"):
+                self.assertEqual(counts[name], 0, name)
 
 
 class PackagingTest(unittest.TestCase):

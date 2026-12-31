@@ -255,11 +255,30 @@ def test_failed_selects_first_passing_guard() -> None:
         }
         assert "rejected" not in terminal
 
-    loading_failed = REDUCER(
+    loading_transient = REDUCER(
         make_state("loading.manifest"), {"type": "FAILED", "payload": {"transient": True}}
     )
-    assert loading_failed["state"] == make_state("error")
-    assert [effect["op"] for effect in loading_failed["effects"]] == ["cancel", "refresh-loading"]
+    assert loading_transient == {
+        "state": make_state("loading.buffering"),
+        "effects": [
+            {
+                "op": "start-load",
+                "channel": "manifest",
+                "key": "manifest",
+                "args": {},
+                "epochId": 0,
+            }
+        ],
+    }
+    for payload in ({"transient": False}, {}, {"transient": "true"}):
+        loading_terminal = REDUCER(
+            make_state("loading.manifest"), {"type": "FAILED", "payload": payload}
+        )
+        assert loading_terminal["state"] == make_state("error")
+        assert [effect["op"] for effect in loading_terminal["effects"]] == [
+            "cancel",
+            "refresh-loading",
+        ]
 
 
 def test_declarative_guards_evaluate_against_payload_and_context() -> None:

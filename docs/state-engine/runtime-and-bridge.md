@@ -101,6 +101,10 @@ mas o runtime atual não agenda timers.
   evento, ex.: `segment`) por padrão; `chart_id` opcional seleciona outro chart
   do mesmo definition (o teste de J11 usa o chart mínimo `serverPrefetch`).
   `submit(event)` reduz, executa efeitos e guarda um estado por `key`.
+  Estados de operação são transitórios: `forget(key)` cancela waiters/tickets da
+  key, faz `RESET` (volta a `idle`/epoch 0) e remove a entrada de `_states`;
+  `state_count()`/`resource_counts()["states"]` expõem o tamanho do mapa. O
+  adapter chama `forget` no fim de cada operação, em timeout/stop e no `close`.
 - Efeitos chaveados passam pelo `SingleFlight` com chave
   `(channel, op, key)`: pedidos simultâneos da mesma chave compartilham um único
   worker; cada pedido é um waiter com seu ticket.
@@ -113,9 +117,9 @@ mas o runtime atual não agenda timers.
   ou substituído não sai. `cancel(channel, epoch_id?)` cancela waiters do canal
   (e epoch, se dado) e leva o estado daquela key a `CANCELLED`; outros canais
   não são afetados.
-- `close()` cancela todos os waiters, limpa mapas e faz join dos workers; os
-  `stats()` (`active_keys`, `active_work`, `waiters`, `cancelled`) voltam a
-  zero.
+- `close()` cancela todos os waiters, limpa `_states` e mapas e faz join dos
+  workers; os `stats()` (`active_keys`, `active_work`, `waiters`, `cancelled`)
+  voltam a zero.
 
 ## Invariantes do protocolo e das pontes
 

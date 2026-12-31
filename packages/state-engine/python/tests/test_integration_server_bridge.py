@@ -641,3 +641,55 @@ def test_bridge_repeated_runs_are_deterministic() -> None:
     baseline = run_once()
     for _ in range(3):
         assert run_once() == baseline
+
+
+def test_forget_cancels_worker_drops_state_and_next_request_starts_fresh_worker() -> None:
+    table = WorkerTable()
+    table.register("check-segment", {"type": "CHECK_READY"}, cancel_only=True)
+    first_gate = table.gate("check-segment", "seg1", 0)
+    second_gate = table.gate("check-segment", "seg1", 1)
+    emitted, _event, emit = make_emitter()
+    bridge = ServerBridge(DEFINITION, table.workers(), emit)
+
+    # BEFORE: no state key, forget unknown is a no-op.
+    assert bridge.state_count() == 0
+    assert bridge.forget("missing") is None
+    assert bridge.state_count() == 0
+
+    first = bridge.submit({"type": "REQUEST", "payload": {"segment": "seg1"}})
+    assert not first.get("rejected")
+    assert first["state"]["value"] == "checking"
+    wait_event(first_gate["started"])
+    assert bridge.state_count() == 1
+
+    # forget: cancels the active waiter/worker, RESETs and removes the state.
+    decision = bridge.forget("seg1")
+    assert decision is not None
+    assert decision["state"]["value"] == "idle"
+    assert first_gate["signal"].is_set() is True
+    assert bridge.get_state("seg1") == {"value": "idle", "context": {}, "epochId": 0}
+    assert bridge.state_count() == 0
+    assert bridge.stats()["active_keys"] == 0
+    assert bridge.stats()["waiters"] == 0
+    wait_event(first_gate["finished"])
+    flight = bridge._single_flight
+    with flight._cond:
+        assert flight._cond.wait_for(lambda: flight._active_work == 0, 2.0)
+    assert bridge.stats()["active_work"] == 0
+    assert emitted == []
+
+    # Next REQUEST creates a new worker/state instead of joining the old ticket.
+    second = bridge.submit({"type": "REQUEST", "payload": {"segment": "seg1"}})
+    assert not second.get("rejected")
+    assert second["state"]["value"] == "checking"
+    assert second["state"]["epochId"] == 1
+    wait_event(second_gate["started"])
+    assert table.call_count("check-segment") == 2
+    assert bridge.state_count() == 1
+
+    bridge.close()
+    assert bridge.state_count() == 0
+    assert bridge.stats() == ZERO
+    assert bridge.forget("seg1") is None
+    assert table.call_count("check-segment") == 2
+    assert emitted == []

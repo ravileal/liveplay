@@ -4,19 +4,21 @@
   "domain": "failure",
   "journey": "J8",
   "title": "J8 loading failure, ended and recovery transitions",
-  "description": "A terminal FAILED while loading enters error; an ENDED while loading enters ended; LOAD recovers from error and ended back to loading without stale epochs.",
+  "description": "A transient FAILED while loading enters loading.buffering and starts load; a terminal FAILED enters error; an ENDED while loading enters ended; LOAD recovers from error and ended back to loading without stale epochs.",
   "tags": ["journey", "J8", "lifecycle"],
   "steps": [
     { "action": "dispatch", "at": 0, "args": { "event": { "type": "LOAD" } } },
     { "action": "checkpoint", "at": 0, "args": { "label": "loading" } },
-    { "action": "dispatch", "at": 100, "args": { "event": { "type": "FAILED", "payload": { "transient": false } } } },
-    { "action": "checkpoint", "at": 100, "args": { "label": "during" } },
-    { "action": "dispatch", "at": 200, "args": { "event": { "type": "LOAD" } } },
-    { "action": "checkpoint", "at": 200, "args": { "label": "loading_again" } },
-    { "action": "dispatch", "at": 300, "args": { "event": { "type": "ENDED" } } },
-    { "action": "checkpoint", "at": 300, "args": { "label": "ended_loading" } },
-    { "action": "dispatch", "at": 400, "args": { "event": { "type": "LOAD" } } },
-    { "action": "checkpoint", "at": 400, "args": { "label": "loading_recovered" } }
+    { "action": "dispatch", "at": 100, "args": { "event": { "type": "FAILED", "payload": { "transient": true } } } },
+    { "action": "checkpoint", "at": 100, "args": { "label": "retrying" } },
+    { "action": "dispatch", "at": 200, "args": { "event": { "type": "FAILED", "payload": { "transient": false } } } },
+    { "action": "checkpoint", "at": 200, "args": { "label": "during" } },
+    { "action": "dispatch", "at": 300, "args": { "event": { "type": "LOAD" } } },
+    { "action": "checkpoint", "at": 300, "args": { "label": "loading_again" } },
+    { "action": "dispatch", "at": 400, "args": { "event": { "type": "ENDED" } } },
+    { "action": "checkpoint", "at": 400, "args": { "label": "ended_loading" } },
+    { "action": "dispatch", "at": 500, "args": { "event": { "type": "LOAD" } } },
+    { "action": "checkpoint", "at": 500, "args": { "label": "loading_recovered" } }
   ],
   "expect": {
     "before": {
@@ -27,6 +29,10 @@
     },
     "loading": {
       "state": { "value": "loading.manifest", "context": {}, "epochId": 1 }
+    },
+    "retrying": {
+      "state": { "value": "loading.buffering", "context": {}, "epochId": 1 },
+      "view": { "status": "buffering", "spinner": true }
     },
     "during": {
       "state": { "value": "error", "context": {}, "epochId": 1 },

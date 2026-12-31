@@ -94,17 +94,22 @@ O servidor traz o motor de estados isolado (`packages/state-engine/`) atrás de 
 
 - `LIVEPLAY_STATE_ENGINE` vazia/unset, `0`, `false`, `no` ou `off` (após strip/lowercase) usa o caminho legado; o módulo nem é importado.
 - Qualquer outro valor não vazio liga (incluindo `1`/`true`/`yes`/`on`) e instancia o `StateEngineAdapter`
-  (`app/state_engine_adapter.py`), que traduz `ensure_hls`, `hls_seek_demand`, `hls_ready_file`, `_coalesce`,
-  `_restart_at_locked` e `stop_session` para o chart `serverDelivery` (eventos/estados/efeitos do contrato) com o
-  `ServerBridge`: single-flight por chave, epoch e cancelamento. O throttle só é observado
-  (`producing.running` ↔ `producing.throttled`); a decisão de `SIGSTOP`/`SIGCONT`, o argv do ffmpeg, a playlist
-  composta e o restart continuam no `StreamEngine`.
+  (`app/state_engine_adapter.py`), que traduz `ensure_hls`, `hls_seek_demand`, `hls_ready_file`, `_coalesce` e
+  `stop_session` para o chart `serverDelivery` (eventos/estados/efeitos do contrato) com o `ServerBridge`:
+  single-flight por chave, epoch e cancelamento. Restarts de seek não têm entrada própria no adapter: rodam dentro
+  do worker de `hls_seek_demand` via `_restart_at_locked_impl` (dono único). O throttle só é observado em
+  `hls_path`/tick do reaper (`producing.running` ↔ `producing.throttled`); a decisão de `SIGSTOP`/`SIGCONT`, o
+  argv do ffmpeg, a playlist composta e o restart continuam no `StreamEngine`. Chaves de operação são esquecidas
+  (`forget`/`RESET`) ao terminar/cancelar/timeout; `StreamEngine.close()` encerra o reaper, mata sessões e fecha o
+  adapter.
 - As rotas, payloads, `/api/health`, `VERSION` e `CONTRACT` não mudam com a flag. A imagem já leva
   `packages/state-engine/{python/state_engine,contract}`; o `docker-compose.yml` ainda não repassa a variável, então
   o stack sobe legado por padrão.
 - **Rollback**: desligue a flag (`LIVEPLAY_STATE_ENGINE=0`, `false`/`no`/`off`, ou remova a variável) e reinicie o
-  processo/container; volta ao caminho legado sem migração e sem mexer em `HLS_DIR`, dados ou rotas. A flag é lida
-  no boot do `StreamEngine`, então a troca exige restart.
+  processo/container; volta ao caminho legado do engine sem migração e sem mexer em `HLS_DIR`, dados ou rotas. O
+  bugfix de timeline `_gap_duration` (absorção do drift no GAP seguinte) é aplicado incondicionalmente nos dois
+  caminhos, então o rollback não é byte-a-byte em relação ao código anterior a esse fix. A flag é lida no boot do
+  `StreamEngine`, então a troca exige restart.
 - **Limites atuais**: sem fila de prioridade nem worker pool (só single-flight por chave/canal no `ServerBridge` e
   serialização por segmento no adapter); a integração do player (`stateEngine`) é independente e também default off;
   fechar uma conexão TCP crua no meio de uma espera não é sinal de cancelamento nem no legado nem com a flag — o
@@ -131,7 +136,9 @@ O cliente também pode rodar sobre o motor de estados, atrás de uma opção **d
 
 - `stateEngine` default `false` (ausente ou qualquer outro valor); liga com `true`, `1`, `'1'`, `'true'`, `'on'`
   ou `'yes'`. A biblioteca não lê `location`/`history`: `?stateEngine=1` é só o mapa do host de desenvolvimento/E2E
-  (o harness de Chromium traduz o parâmetro para a opção); não é contrato de produção.
+  (o harness de Chromium traduz o parâmetro para a opção); não é contrato de produção. Falha HLS transitória em
+  `loading` agenda o auto-retry legado e fica em `loading.buffering` (terminal vai a `error`); em `ready`/`seeking`/
+  `stalled` o mapeamento anterior continua.
 - **Flag desligada**: o caminho legado fica intocado, nenhum adapter é criado (`player.stateEngine === null`) e o
   bundle é o mesmo; é a referência de paridade. **Flag ligada**: `packages/player-ui/src/state-engine-adapter.js`
   usa o chart real `clientPlayer` (`createDefinition`/`createRuntime`/`createStrategies`/`playerStrategies`) e
@@ -149,8 +156,10 @@ O cliente também pode rodar sobre o motor de estados, atrás de uma opção **d
 - **Dívidas conhecidas com a flag ligada** (pinadas em teste; pré-6.2): `seekTo()` de `loading`/`ended`/`error` é
   rejeitado pelo chart (legado aplica); `retry()` de `stalled` cai em `startHls` e o chart fica `stalled` até o
   próximo `BUFFER_READY`; `cancelSeek()` avulso mantém o adapter em `seeking.requesting`/`seekView().pending` até
-  o próximo `SEEK`/`ENDED`/`DISPOSE`; `clientPlayer` v1 não tem evento/mapeamento de `PREFETCH` (J11 usa o chart
-  mínimo de teste do módulo). Detalhes em `docs/state-engine/integration-liveplay.md`.
+  o próximo `SEEK`/`ENDED`/`DISPOSE`; `clientPlayer` v1 não tem evento/mapeamento de `PREFETCH` (J11 permanece
+  capacidade genérica coberta por charts mínimos de teste; a produção v1 não tem path de prefetch).
+  `chrome.setLoading(false)` passou a remover `is-unknown` do anel oculto também com a flag desligada (DOM
+  observável do elemento oculto, sem mudança visual/layout). Detalhes em `docs/state-engine/integration-liveplay.md`.
 - **Como rodar os testes do player com a flag** (comparação off × on e E2E real):
 
   ```bash

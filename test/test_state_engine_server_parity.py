@@ -45,6 +45,7 @@ ZERO_STATS = {"active_keys": 0, "active_work": 0, "waiters": 0, "cancelled": 0}
 ZERO_RESOURCES = {
     "targets": 0, "results": 0, "errors": 0, "terminal": 0,
     "emitted": 0, "sessions": 0, "session_keys": 0, "segment_locks": 0,
+    "states": 0,
 }
 
 
@@ -624,7 +625,7 @@ class ThrottleParityTest(ParityBase):
             "paused": "producing.throttled",
             "stayed": "producing.throttled",
             "resumed": "producing.running",
-            "stopped": "cancelled",
+            "stopped": "idle",
         })
         self.assert_clean(extras["engine"])
 
@@ -1272,7 +1273,7 @@ class SessionStopParityTest(ParityBase):
         # Negative: stop is not purge — the generated output stays.
         self.assertIn("index.m3u8", result["files"])
         self.assertIn("seg00000.m4s", result["files"])
-        self.assertEqual(extras["engine"]["wait_state"], "cancelled")
+        self.assertEqual(extras["engine"]["wait_state"], "idle")
         self.assert_clean(extras["engine"])
 
     def test_unknown_session_stop_touches_nothing(self):
@@ -1463,7 +1464,7 @@ class SpawnErrorParityTest(ParityBase):
         self.assertEqual(result["error"], ("OSError", "spawn failed"))
         self.assertEqual(result["attempts"], 1)
         self.assertEqual(result["in_memory"], [])
-        self.assertEqual(extras["engine"]["state"], "failed")
+        self.assertEqual(extras["engine"]["state"], "idle")
         self.assert_clean(extras["engine"])
 
 

@@ -74,6 +74,7 @@ ZERO_STATS = {"active_keys": 0, "active_work": 0, "waiters": 0, "cancelled": 0}
 ZERO_RESOURCES = {
     "targets": 0, "results": 0, "errors": 0, "terminal": 0,
     "emitted": 0, "sessions": 0, "session_keys": 0, "segment_locks": 0,
+    "states": 0,
 }
 FFMPEG_TAG = "se-ffmpeg"
 FFPROBE_TAG = "se-ffprobe"
@@ -993,7 +994,7 @@ class StateEngineRealHttpLifecycleTest(_HttpServerMixin, unittest.TestCase):
                 if name != "emitted":
                     self.assertEqual(value, 0, (name, counts))
             self.assertEqual(_shared_snapshot(adapter), {})
-            self.assertEqual(adapter.get_state(throttle_key)["value"], "cancelled")
+            self.assertEqual(adapter.get_state(throttle_key)["value"], "idle")
             emitted = adapter.emitted_events()
             self.assertFalse(any(
                 event.get("type") == "SEGMENT_READY"

@@ -138,7 +138,7 @@ function setup(options = {}) {
     autoplay: false,
     fetch: fetchImpl,
     stateEngine: mode.stateEngine,
-  }, options.mount || {}));
+  }, options.hls ? { __hls: options.hls } : {}, options.mount || {}));
   const wrap = container.children[0];
   const root = wrap.querySelector('#player');
   const video = wrap.querySelector('video');
@@ -253,6 +253,141 @@ function assertRing(env, hidden, label) {
   assert.equal(env.ring.hidden, hidden, label + ': ring hidden=' + hidden);
   assert.equal(env.ring.classList.contains('is-spinning'), !hidden, label + ': spin matches visibility');
 }
+
+function makeFakeHls() {
+  const instances = [];
+  class FakeHls {
+    constructor(config) {
+      this.config = config;
+      this.handlers = {};
+      this.destroyed = false;
+      this.loadSourceUrls = [];
+      this.startLoadCalls = [];
+      this.stopLoadCalls = 0;
+      instances.push(this);
+    }
+    on(event, fn) {
+      if (!this.handlers[event]) this.handlers[event] = [];
+      this.handlers[event].push(fn);
+    }
+    loadSource(url) { this.loadSourceUrls.push(url); }
+    attachMedia(video) { this.media = video; }
+    startLoad(position) { this.startLoadCalls.push(position); }
+    stopLoad() { this.stopLoadCalls += 1; }
+    destroy() { this.destroyed = true; }
+    emit(event, data) {
+      for (const fn of this.handlers[event] || []) fn(event, data);
+    }
+  }
+  FakeHls.isSupported = () => true;
+  FakeHls.Events = {
+    ERROR: 'hlsError',
+    MANIFEST_PARSED: 'hlsManifestParsed',
+    FRAG_LOADED: 'hlsFragLoaded',
+  };
+  return { FakeHls, instances };
+}
+
+/* -------------------------------------------- loading failure / auto-retry */
+
+test('parity: transient HLS error while loading schedules retry and recovers in both modes', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1000000 });
+  async function run(mode) {
+    const { FakeHls, instances } = makeFakeHls();
+    const env = setup({ mode, markers: MARKERS, hls: FakeHls });
+    await flush();
+    assert.equal(instances.length, 1, 'initial Hls created');
+    assert.equal(instances[0].loadSourceUrls.length, 1);
+    if (mode.name === 'on') {
+      assert.equal(env.player.stateEngine.getState().value, 'loading.manifest');
+      assert.equal(env.player.stateEngine.getState().epochId, 1);
+    }
+    assert.equal(env.hint.hidden, true);
+
+    // ANTES/DURANTE: fatal transient error during loading keeps loading (on)
+    // and schedules the legacy auto-retry timer.
+    instances[0].emit(FakeHls.Events.ERROR, { fatal: true, details: 'manifestLoadError' });
+    await flush();
+    assert.equal(instances.length, 1, 'retry waits RETRY_MS');
+    assert.equal(env.hint.hidden, true);
+    if (mode.name === 'on') {
+      assert.equal(env.player.stateEngine.getState().value, 'loading.buffering');
+      assert.notEqual(env.player.stateEngine.getState().value, 'error');
+      assert.equal(env.player.stateEngine.view().spinner, true);
+    }
+
+    // DEPOIS: retry timer rebuilds Hls; a parsed manifest reaches ready.
+    await tickFor(t, 2100);
+    assert.equal(instances.length, 2, 'one retried Hls instance');
+    assert.equal(instances[0].destroyed, true, 'failed instance destroyed');
+    assert.equal(instances[1].loadSourceUrls.length, 1);
+    instances[1].emit(FakeHls.Events.MANIFEST_PARSED, {});
+    await flush();
+    assert.equal(env.hint.hidden, true);
+    if (mode.name === 'on') {
+      assert.equal(env.player.stateEngine.getState().value, 'ready.playing');
+      assert.notEqual(env.player.stateEngine.getState().value, 'error');
+      assert.equal(env.player.stateEngine.view().spinner, false);
+    }
+    const observed = {
+      hintHidden: env.hint.hidden,
+      hintText: env.hint.textContent,
+      instances: instances.length,
+      destroyed: instances.map((instance) => instance.destroyed),
+      loadSources: instances.map((instance) => instance.loadSourceUrls.slice()),
+    };
+    env.player.destroy();
+    await flush();
+    return observed;
+  }
+  const off = await run(MODES[0]);
+  const on = await run(MODES[1]);
+  assert.deepEqual(on, off);
+});
+
+test('parity: terminal HLS error after the retry budget goes error in both modes', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1000000 });
+  async function run(mode) {
+    const { FakeHls, instances } = makeFakeHls();
+    const env = setup({ mode, markers: MARKERS, hls: FakeHls });
+    await flush();
+    assert.equal(instances.length, 1);
+    // Burn the retry budget without ticking the timer: still retrying, no hint.
+    for (let i = 0; i < 60; i += 1) {
+      instances[0].emit(FakeHls.Events.ERROR, { fatal: true, details: 'manifestLoadError' });
+      await flush();
+      assert.equal(env.hint.hidden, true, 'no terminal hint while retrying');
+      if (mode.name === 'on') {
+        assert.equal(env.player.stateEngine.getState().value, 'loading.buffering');
+        assert.notEqual(env.player.stateEngine.getState().value, 'error');
+      }
+    }
+    assert.equal(instances.length, 1);
+    // Next fatal error is terminal: hint set and flag on lands in error.
+    instances[0].emit(FakeHls.Events.ERROR, { fatal: true, details: 'manifestLoadError' });
+    await flush();
+    assert.equal(instances.length, 1);
+    assert.equal(env.hint.hidden, false);
+    assert.equal(env.hint.textContent,
+      'não foi possível carregar o vídeo. toque em “Tentar de novo”.');
+    if (mode.name === 'on') {
+      assert.equal(env.player.stateEngine.getState().value, 'error');
+      assert.notEqual(env.player.stateEngine.getState().value, 'loading.buffering');
+      assert.equal(env.player.stateEngine.view().failed, true);
+    }
+    const observed = {
+      hintHidden: env.hint.hidden,
+      hintText: env.hint.textContent,
+      instances: instances.length,
+    };
+    env.player.destroy();
+    await flush();
+    return observed;
+  }
+  const off = await run(MODES[0]);
+  const on = await run(MODES[1]);
+  assert.deepEqual(on, off);
+});
 
 /* ---------------------------------------------------------------- boot/UI */
 

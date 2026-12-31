@@ -1446,6 +1446,10 @@ def main():
         pass
     finally:
         httpd.server_close()
+        if ENGINE is not None:
+            close_engine = getattr(ENGINE, "close", None)
+            if callable(close_engine):
+                close_engine()
 
 
 if __name__ == "__main__":

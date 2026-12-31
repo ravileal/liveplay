@@ -45,12 +45,14 @@ O liveplay entrega vídeo via HLS (playlist `.m3u8` + segmentos `.m4s`/init). O 
 O fluxo HLS/remux/seek descrito aqui continua o mesmo com o motor de estados ligado, no servidor ou no player:
 
 - **Servidor (`LIVEPLAY_STATE_ENGINE`, default off)**: o `StateEngineAdapter`
-  (`app/state_engine_adapter.py`) envolve `ensure_hls`, `hls_seek_demand`, `hls_ready_file`, `_coalesce`,
-  `_restart_at_locked` e `stop_session` no chart `serverDelivery` (single-flight/epoch/cancelamento) e delega os
-  workers às implementações reais de `app/stream.py` — argv do ffmpeg, playlist composta, restart runs e histerese
-  de throttle continuam no `StreamEngine`. A flag fica desligada para vazio/unset, `0`, `false`, `no` ou `off`;
-  qualquer outro valor não vazio liga (inclui `1`/`true`/`yes`/`on`). Rollback: valor desligado (ou remover a
-  variável) + restart, sem migração nem alteração de rotas/dados.
+  (`app/state_engine_adapter.py`) envolve `ensure_hls`, `hls_seek_demand`, `hls_ready_file`, `_coalesce` e
+  `stop_session` no chart `serverDelivery` (single-flight/epoch/cancelamento) e delega os workers às implementações
+  reais de `app/stream.py` — argv do ffmpeg, playlist composta, restart runs e histerese de throttle continuam no
+  `StreamEngine`. Restart de seek roda dentro do worker de `hls_seek_demand` via `_restart_at_locked_impl` (dono
+  único), não como entrada separada do adapter. A flag fica desligada para vazio/unset, `0`, `false`, `no` ou
+  `off`; qualquer outro valor não vazio liga (inclui `1`/`true`/`yes`/`on`). Rollback: valor desligado (ou remover
+  a variável) + restart, sem migração nem alteração de rotas/dados; o bugfix `_gap_duration` é incondicional nos
+  dois caminhos, então o rollback não é byte-a-byte em relação ao código anterior a esse fix.
 - **Player (`options.stateEngine` do `mount()`, default off)**: o adapter
   (`packages/player-ui/src/state-engine-adapter.js`) usa o chart `clientPlayer` e delega os efeitos às funções
   existentes do player (`loadSource`/`startLoad`/`sendSeekDemand`/`refreshLoading`/`stopSession`); o seek para

@@ -27,55 +27,69 @@ sobe legado por padrão.
 | Operação | Evento/estado do chart | Worker (dono real da decisão) |
 | --- | --- | --- |
 | `ensure_hls` | `REQUEST` → `checking` → `serving` | `_ensure_hls_impl` |
-| `hls_seek_demand` | `REQUEST` → `checking` → `serving` | `_hls_seek_demand_impl` |
+| `hls_seek_demand` | `REQUEST` → `checking` → `serving` | `_hls_seek_demand_impl` (restart de seek via `_restart_at_locked_impl` no mesmo worker) |
 | `hls_ready_file` | `REQUEST` → `checking` → `serving` | `_hls_ready_file_impl` |
 | `_coalesce` | `REQUEST` → `checking` → `serving` | `_coalesce_impl` |
-| `_restart_at_locked` | `REQUEST` → `checking` → `producing` → `serving` | `_restart_at_locked_impl` |
 | throttle | `REQUEST` → `producing.running` ↔ `producing.throttled` → `cancelled` | decisão em `_update_throttle_locked_impl`; adapter só observa e publica `THROTTLE_PAUSE`/`THROTTLE_RESUME` |
-| `stop_session` | `CANCEL` nas chaves ativas da sessão → `cancelled` | `_stop_session_impl` (kill/limpeza continuam no `StreamEngine`) |
+| `stop_session` | `CANCEL` nas chaves ativas da sessão → `cancelled`, depois `RESET`/`forget` | `_stop_session_impl` (kill/limpeza continuam no `StreamEngine`) |
 
 Pontos de delegação em `app/stream.py` (só com a flag ligada): `ensure_hls`,
-`hls_seek_demand`, `hls_ready_file`, `_coalesce`, `_restart_at_locked` e
-`stop_session`; o throttle é observado por `_sync_state_engine_throttle` depois
-de `hls_path`/`hls_seek_demand` e no tick do reaper (fora de
-`StreamEngine._lock`). Os workers chamam as implementações reais do
-`StreamEngine` sob bypass de delegação: o adapter não reimplementa argv de
-ffmpeg, composição de playlist, histerese de throttle ou restart. Esperas
-concorrentes na mesma chave (`_coalesce` e `hls_ready_file` com `wait=True`)
-compartilham a operação líder (líder no `ServerBridge`, seguidores no mesmo
-resultado/erro/cancelamento), em vez de rodar N loops sequenciais; cada
-follower mantém o próprio deadline e, se o líder termina ou dá timeout antes,
-re-proba e assume o loop com o budget que sobrou (como no `_coalesce_impl`
-legado). Cancelar a sessão cancela a chave e acorda todos os seguidores:
+`hls_seek_demand`, `hls_ready_file`, `_coalesce` e `stop_session`; o throttle é
+observado por `_sync_state_engine_throttle` depois de `hls_path` e no tick do
+reaper (fora de `StreamEngine._lock`; o callback dentro do worker de seek roda
+em bypass e não publica o throttle). Os workers chamam as implementações reais
+do `StreamEngine` sob bypass de delegação: o adapter não reimplementa argv de
+ffmpeg, composição de playlist, histerese de throttle ou restart. Restarts de
+seek **não** têm entrada própria no adapter: rodam dentro do worker de
+`hls_seek_demand` via `_restart_at_locked_impl` (dono único, sob
+`StreamEngine._lock`), sem uma segunda máquina concorrente; o ticket cancelado
+é sinalizado no bypass (`signal`) e o worker não chama `_spawn_locked` depois
+de stop/cancel. Esperas concorrentes na mesma chave (`_coalesce` e
+`hls_ready_file` com `wait=True`) compartilham a operação líder (líder no
+`ServerBridge`, seguidores no mesmo resultado/erro/cancelamento), em vez de
+rodar N loops sequenciais; cada follower mantém o próprio deadline e, se o
+líder termina ou dá timeout antes, re-proba e assume o loop com o budget que
+sobrou (como no `_coalesce_impl` legado). `stop_session` incrementa uma
+geração de sessão; followers acordados por um líder cancelado detectam a
+geração/closed-session e não re-probam nem re-submetem um `REQUEST` novo.
+Cancelar a sessão cancela a chave e acorda todos os seguidores:
 `hls_ready_file` levanta `FileNotFoundError` (rota 503/404) e `_coalesce`
-retorna `False`, como no caminho legado. `hls_ready_file(wait=False)` usa
-chave própria (`ready-now:`) e responde na hora, sem ficar atrás de uma espera
-ativa no mesmo arquivo; o bridge mantém o estado dessas chaves no mapa interno
-`_states` até o `close()`, enquanto os mapas do adapter são limpos a cada
-operação. Operações de escrita por segmento (`ensure`, `seek`, `restart`)
-continuam serializadas por chave.
+retorna `False`, como no caminho legado. Timeout ou exceção de uma operação
+cancela o ticket/worker no bridge, faz `RESET`/`forget` da chave e limpa os
+mapas do adapter antes de retornar, então o próximo `REQUEST` na mesma chave
+nunca entra no worker/ticket antigo. `hls_ready_file(wait=False)` usa chave
+própria (`ready-now:`) e responde na hora, sem ficar atrás de uma espera ativa
+no mesmo arquivo. Operações de escrita por segmento (`ensure`, `seek`) continuam
+serializadas por chave. `StreamEngine.close()` (teardown real, chamado no
+`finally` de `app/main.py`) para o reaper, mata os remuxers e fecha o adapter
+(que fecha o bridge e limpa `_states`).
 
 Chaves usadas nas operações: `ensure:<session>`, `seek:<session>`,
 `ready:<session>:<nome>` (espera) ou `ready-now:<session>:<nome>`
 (`wait=False`), `wait:<repr(key)>` (o `repr` Python da tupla `key` passada a
 `_coalesce`, ex.: `wait:('hls', '<hash>', 0, 'seg00000.m4s')` ou
-`wait:('hls-start', '<hash>', 0)`), `restart:<session>` e `throttle:<session>`.
+`wait:('hls-start', '<hash>', 0)`) e `throttle:<session>`. As chaves de
+operação existem só durante a operação: o `finally` faz `bridge.forget(key)`
+(`RESET` + remoção de `_states`) e limpa os mapas do adapter;
+`resource_counts()["states"]` inclui `_states` e zera após operação/stop/close.
 A chave `throttle:<session>` é aberta na primeira observação com ffmpeg vivo e
 fica em `_session_keys`/`_states` até `stop_session`/`close`, mesmo se o ffmpeg
 morrer (a chave só é removida no stop/close; se o estado ficar
-`cancelled`/`failed`, a próxima observação com ffmpeg vivo reabre).
+`cancelled`/`failed`, a próxima observação com ffmpeg vivo reabre). O limite é
+por sessão (uma chave de throttle viva), sem crescimento por operação ou por
+repetição de segmentos.
 
 ### Mapeamento estado ↔ remux/HLS
 
 | Estado do chart `serverDelivery` | O que significa no remux/HLS |
 | --- | --- |
 | `idle` | sem operação em voo para a chave; nenhum worker ou ffmpeg iniciado por ela |
-| `checking` | operação recebida; o worker de check chama a implementação legada real (`_ensure_hls_impl`, `_hls_seek_demand_impl`, `_hls_ready_file_impl`, `_coalesce_impl` ou `_restart_at_locked_impl`) e devolve `CHECK_READY` (resultado pronto) ou `CHECK_MISSING` (precisa produzir) |
+| `checking` | operação recebida; o worker de check chama a implementação legada real (`_ensure_hls_impl`, `_hls_seek_demand_impl` — que inclui `_restart_at_locked_impl` —, `_hls_ready_file_impl` ou `_coalesce_impl`) e devolve `CHECK_READY` (resultado pronto) ou `CHECK_MISSING` (precisa produzir) |
 | `producing.running` | remuxer/segmento em produção; na chave de throttle, ffmpeg vivo e não pausado |
 | `producing.throttled` | remuxer pausado por `SIGSTOP` (processo em estado `T`); saída em disco congelada; a decisão continua em `_update_throttle_locked_impl` |
 | `serving` | operação pronta; o worker `serve-segment` devolve `SEGMENT_READY` com o resultado da implementação legada ao chamador |
-| `cancelled` | `stop_session`/`CANCEL` cancelou a chave; `hls_ready_file` levanta `FileNotFoundError` (rota 503/404), `_coalesce`/`hls_seek_demand`/`_restart_at_locked` retornam `False`, `ensure_hls` retorna `None`, o worker é sinalizado e nenhum `SEGMENT_READY` tardio é emitido |
-| `failed` | worker falhou (`FAIL` → `SEGMENT_FAILED`); o adapter relança o erro original capturado do worker quando existe e, senão, levanta `RuntimeError` com a mensagem do `SEGMENT_FAILED` (timeout interno de espera levanta `TimeoutError`) |
+| `cancelled` | `stop_session`/`CANCEL` cancelou a chave; `hls_ready_file` levanta `FileNotFoundError` (rota 503/404), `_coalesce`/`hls_seek_demand` retornam `False`, `ensure_hls` retorna `None`, o worker é sinalizado e nenhum `SEGMENT_READY` tardio é emitido. A chave é então esquecida (`RESET`/`forget`), então `get_state` depois do stop lê `idle` (epoch 0) |
+| `failed` | worker falhou (`FAIL` → `SEGMENT_FAILED`); o adapter relança o erro original capturado do worker quando existe e, senão, levanta `RuntimeError` com a mensagem do `SEGMENT_FAILED` (timeout interno de espera levanta `TimeoutError`, cancela o worker e esquece a chave) |
 
 Paridade exigida entre flag `0` e flag `1` (ver
 `test/test_state_engine_server_parity.py`): mesmo resultado/HTTP
@@ -90,8 +104,12 @@ atual, sinais/processos vivos, sem efeitos duplicados, e no modo engine
   processo/container do `app` **antes** de criar o `StreamEngine` (lida no
   boot); a flag não é recarregada em quente.
 - Desligar: vazio/unset, `0`, `false`, `no` ou `off` (ou remover a variável) e
-  reiniciar; volta ao caminho legado sem migração e sem tocar em `HLS_DIR`,
-  dados, rotas, payloads, `/api/health`, `VERSION` ou `CONTRACT`. É o rollback.
+  reiniciar; volta ao caminho legado do engine sem migração e sem tocar em
+  `HLS_DIR`, dados, rotas, payloads, `/api/health`, `VERSION` ou `CONTRACT`. É
+  o rollback. Ressalva: o bugfix `_gap_duration(sn, elapsed)` (drift do
+  segmento real curto absorvido no GAP seguinte; ver E2E abaixo) é aplicado
+  incondicionalmente nos dois caminhos, então o rollback não é byte-a-byte em
+  relação ao código anterior a esse fix.
 - A decisão de default é manter a flag desligada até decisão explícita de
   rollout (SE6.5); `CONTRACT` não sobe: a integração é aditiva/interna, sem
   mudança de superfície HTTP (regra de versionamento em `CONTRACT.md`).
@@ -155,7 +173,7 @@ Estados do chart `clientPlayer`: `idle`, `loading.manifest`/`loading.buffering`,
 `send-seek-demand`, `refresh-loading` e `stop-session` (mais o `cancel` interno
 tratado pelo runtime, que não vai ao transporte). Canais declarados: `manifest`,
 `seek` (`keyFrom: payload.position`), `playback`, `prefetch` (v1 sem
-evento/mapeamento próprio) e `session`. Guardas: `hasSeekTarget`,
+evento/mapeamento próprio; produção sem path de prefetch) e `session`. Guardas: `hasSeekTarget`,
 `isTransientFailure` e `isTerminalFailure`. Efeitos locais/síncronos
 (`refresh-loading`, `stop-session`) assentam sem resposta de runtime (marcador
 interno `PlayerLocalEffectError`, `code="LOCAL_EFFECT"`); ops desconhecidos caem
@@ -170,7 +188,7 @@ em `actions[effect.op]` se um chart futuro precisar.
 | `tickSeekGuard` em `wait` | `SEGMENT_PENDING` → `seeking.waiting` | `refresh-loading`; demanda periódica continua no guard |
 | `tickSeekGuard` em `landed`; `video` `seeked` dentro do alvo | `SEGMENT_READY` → `ready.playing` | `refresh-loading` (`visible:false`) |
 | `video` `waiting`/`stalled`; `canplay`/`playing`/`FRAG_LOADED` | `BUFFER_EMPTY` ↔ `BUFFER_READY` (`stalled`) | `refresh-loading` |
-| `Hls.ERROR` fatal / `video.error` | `FAILED` com `{transient}` → `stalled` (retry) ou `error` | `start-load` no transitório; `refresh-loading` |
+| `Hls.ERROR` fatal / `video.error` | `FAILED` com `{transient}`: em `loading`, transitório → `loading.buffering` (retry) e terminal → `error`; em `ready`/`seeking`/`stalled`, transitório → `stalled` (retry) e terminal → `error` | `start-load` no transitório (o engine agenda `scheduleRetry` em `loading.*`/`stalled`); `refresh-loading` |
 | `video` `ended` | `ENDED` → `ended` | cancela canais e limpa observers; sem stop de sessão |
 | `player.destroy()` | `DISPOSE` → `idle` (inclusive a partir de `seeking`, com `payload.position` da última posição) | `stop-session` → `stopSession()` (`DELETE` da sessão), uma única vez |
 
@@ -237,7 +255,9 @@ A paridade achou um vazamento de classe no caminho flag on: o efeito
 `refresh-loading` de `MANIFEST_READY` escondia o anel depois de o boot tê-lo
 marcado como `is-unknown` (o legado nunca o mostrou), e `setLoading(false)` não
 limpava `is-unknown`; `chrome.js` agora remove a classe ao esconder o anel.
-Sem mudança visual/layout (o anel já estava oculto).
+Sem mudança visual/layout (o anel já estava oculto). A limpeza de `is-unknown`
+ao esconder o anel vale também para a flag desligada: o DOM observável do anel
+oculto deixa de carregar uma classe obsoleta, sem efeito visual.
 
 Dívidas pré-6.2 seguem pinadas explicitamente no arquivo (legado × flag on):
 `seekTo` de `loading`/`ended`/`error` é aplicado no legado e rejeitado no chart
@@ -262,7 +282,7 @@ completa = `280 passed`; gate completo =
 flag-off em subprocesso com `Object.hasOwn = undefined` passa; `contract: ok
 charts=2 schemas=2 vectors=12`, `coverage: states=21 transitions=95
 forbidden=133 covered=228 missing=0`, `journeys: scenarios=33
-transitions_required=34 transitions_covered=34 missing=0`, `vectors: ok
+transitions_required=35 transitions_covered=35 missing=0`, `vectors: ok
 count=228`; `verify-isolation` = `PASS extracted test-all` (`STATE-ENGINE: PASS
 564 tests (pytest 264, node 300)`). Nenhuma mudança visual pretendida: sem
 alteração de template/CSS ou regra do anel; os testes novos usam DOM simulado e
@@ -284,9 +304,11 @@ flag off (default) = `298 passed`; `verify-isolation.sh` =
 layout/CSS).
 
 Limites:
-- `clientPlayer` v1 não tem canal/evento `PREFETCH` próprio; J11 segue coberto
-  pelo chart mínimo de teste do módulo (follow-up registrado). `prefetch-segment`
-  não tem mapeamento próprio no transport do adapter; ops desconhecidos caem em
+- J11 (prefetch) permanece capacidade genérica do módulo, coberta por charts
+  mínimos de teste (`clientPrefetch`/`serverPrefetch`); `clientPlayer` v1 não
+  tem evento/efeito `PREFETCH` próprio e a produção v1 **não** tem path de
+  prefetch. O canal `prefetch` é apenas declarado no chart; `prefetch-segment`
+  não tem mapeamento no transport do adapter; ops desconhecidos caem em
   `actions[effect.op]` se um chart futuro precisar.
 - Dívida flag-on pré-6.2 (comportamento pinado em
   `test/state-engine-adapter.test.mjs` e `test/state-engine-player-parity.test.mjs`):
@@ -501,7 +523,7 @@ docs/contrato/TODO, sem tocar em código/dist):
   → `GATE: PASS 1275 tests (pytest 413, node 298, state-engine 564)`;
 - `node packages/state-engine/scripts/check-coverage.mjs` →
   `coverage: states=21 transitions=95 forbidden=133 covered=228 missing=0` +
-  `journeys: scenarios=33 transitions_required=34 transitions_covered=34 missing=0`;
+  `journeys: scenarios=33 transitions_required=35 transitions_covered=35 missing=0`;
 - `node packages/state-engine/scripts/check-contract.mjs` →
   `contract: ok charts=2 schemas=2 vectors=12`;
   `node packages/state-engine/scripts/generate-vectors.mjs --check` →

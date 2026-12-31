@@ -13,13 +13,17 @@ contrato JSON v1 vive em `packages/state-engine/contract/`.
   guardas e transições para os dois lados.
 - O módulo não conhece `app/`, `packages/player-ui/`, HTTP, DOM, ffmpeg,
   relógio real nem `random` global. I/O pertence ao runtime/bridge.
-- Integração no liveplay só existe nas ondas 5 (servidor) e 6 (player), atrás
-  de flag com default desligado; até o fim da onda 4 o módulo é autocontido.
-- Estado atual da implementação: ondas 0 e 1 concluídas e camadas 3 (runtime
-  cliente, fase 2.1), 4 (ponte servidor, fase 2.2), 5 (strategies, fase 2.3),
-  protocolo/serialização + integração fake cliente↔servidor (fase 2.4),
-  jornadas cliente J1–J11 (fase 3.2), servidor J2–J11 (fase 3.3) e loopback
-  cruzado JS↔Python J1/J4/J5/J6/J10 (fase 3.4) implementados.
+- Integração no liveplay existe nas ondas 5 (servidor: `StateEngineAdapter` +
+  `StreamEngine`, flag `LIVEPLAY_STATE_ENGINE`) e 6 (player:
+  `state-engine-adapter.js` + `engine.js`, opção `stateEngine`), ambas com
+  default desligado; o módulo em si permanece autocontido/extraível.
+- Estado atual da implementação: ondas 0–6 concluídas até a revisão final
+  (fundação/contrato, núcleo puro, runtime/bridge, strategies, protocolo,
+  jornadas J1–J11, loopback, extração/API/stress, gate módulo+liveplay),
+  adapters servidor/player atrás de flags, paridade flag off × on, E2E real
+  servidor (ffmpeg/HTTP) e player (Chromium+ffmpeg), docs/contrato e revisão
+  whole-branch com fixes de concorrência/limpeza. O rollout (SE6.5) permanece
+  bloqueado aguardando ok explícito do operador (flags default off).
 
 ## Camadas
 

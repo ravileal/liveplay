@@ -699,16 +699,25 @@ class StreamEngine:
         return adapter
 
     @contextmanager
-    def _state_engine_bypass_scope(self):
+    def _state_engine_bypass_scope(self, signal=None):
         local = getattr(self, "_state_engine_bypass", None)
         if local is None:
             local = threading.local()
             self._state_engine_bypass = local
         local.depth = getattr(local, "depth", 0) + 1
+        if signal is not None:
+            local.cancel_signal = signal
         try:
-            yield
+            yield local
         finally:
             local.depth -= 1
+            if signal is not None:
+                local.cancel_signal = None
+
+    def _state_engine_worker_cancelled(self) -> bool:
+        bypass = getattr(self, "_state_engine_bypass", None)
+        signal = getattr(bypass, "cancel_signal", None) if bypass is not None else None
+        return signal is not None and signal.is_set()
 
     # ------------------------------------------------------------------ meta
     def _stream_url(self, hash_str: str, file_index: int) -> str:
@@ -1665,11 +1674,7 @@ class StreamEngine:
     def _restart_at_locked(self, key: tuple[str, int], entry: "_HlsProc",
                            hash_str: str, file_index: int, target: int,
                            seconds: float) -> bool:
-        adapter = self._state_engine_active()
-        if adapter is not None:
-            return adapter.restart_at_locked(
-                key, entry, hash_str, file_index, target, seconds
-            )
+        """Single owner restart: seek workers/legacy call this under _lock."""
         return self._restart_at_locked_impl(
             key, entry, hash_str, file_index, target, seconds
         )
@@ -1678,8 +1683,14 @@ class StreamEngine:
                                 hash_str: str, file_index: int, target: int,
                                 seconds: float) -> bool:
         """Kill the current run and spawn a new ffmpeg at *target*."""
+        if self._state_engine_worker_cancelled():
+            return False
         self._kill_locked(entry)
         entry.throttled = False
+        if self._state_engine_worker_cancelled():
+            entry.proc = None
+            entry.throttled = False
+            return False
         if not entry.runs:
             entry.runs.append({
                 "start": entry.run_start,
@@ -3463,7 +3474,6 @@ class StreamEngine:
                 return False
         sync_entry = None
         result = False
-        deferred_restart = False
         with self._lock:
             entry = self._hls.get(key)
             if entry is None:
@@ -3488,13 +3498,10 @@ class StreamEngine:
             elif not alive:
                 # A dead (or absent) process cannot produce the missing target:
                 # restart ffmpeg at the target, preserving runs/segments/frontier.
-                # Under the adapter the restart waits outside _lock (worker owns
-                # the lock); legacy/bypass keeps the historical locked call.
-                if self._state_engine_active() is not None:
-                    deferred_restart = True
-                else:
-                    result = self._restart_at_locked(
-                        key, entry, hash_str, file_index, target, value)
+                # Under the adapter this whole method runs inside the seek
+                # worker; the restart stays in this single owner.
+                result = self._restart_at_locked(
+                    key, entry, hash_str, file_index, target, value)
             else:
                 # 3. The current run covers the target (small forward seek, or
                 # the repeated demand while the new run has not produced yet).
@@ -3507,14 +3514,8 @@ class StreamEngine:
                     result = True
                 else:
                     # 4. Far ahead or a gap behind: restart ffmpeg at target.
-                    if self._state_engine_active() is not None:
-                        deferred_restart = True
-                    else:
-                        result = self._restart_at_locked(
-                            key, entry, hash_str, file_index, target, value)
-        if deferred_restart:
-            return self._restart_at_locked(key, entry, hash_str, file_index,
-                                           target, value)
+                    result = self._restart_at_locked(
+                        key, entry, hash_str, file_index, target, value)
         if sync_entry is not None:
             self._sync_state_engine_throttle(key, sync_entry)
         return result
@@ -4168,6 +4169,24 @@ class StreamEngine:
         if stopped:
             log.info("hls session stopped: %s/%s", *key)
         return stopped
+
+    def close(self) -> None:
+        """Production teardown hook: stop background work and the adapter."""
+        self._stop.set()
+        reaper = getattr(self, "_reaper", None)
+        if reaper is not None and reaper is not threading.current_thread():
+            reaper.join(timeout=2.0)
+        with self._lock:
+            for key in list(self._hls):
+                entry = self._hls.pop(key, None)
+                if entry is not None:
+                    self._kill_locked(entry)
+            for key in list(self._vtt):
+                self._stop_subtitle_locked(key)
+            self._warm_done.clear()
+        adapter = getattr(self, "_state_engine_adapter", None)
+        if adapter is not None:
+            adapter.close()
 
     def _kill_other_sessions_locked(self, keep: tuple[str, int]) -> int:
         """Kill every live session except *keep* (one viewer, one transcode).

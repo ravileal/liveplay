@@ -91,6 +91,8 @@ class StateEngineAdapter:
         self._terminal: dict[str, dict] = {}
         self._emitted: deque[dict] = deque(maxlen=EMITTED_HISTORY_MAX)
         self._session_keys: dict[str, set[str]] = {}
+        self._session_gen: dict[str, int] = {}
+        self._session_refs: dict[str, int] = {}
         self._state_gen = 0
         self._closed = False
         self._bridge = ServerBridge(
@@ -121,6 +123,36 @@ class StateEngineAdapter:
         if session:
             self._session_keys.setdefault(session, set()).add(segment)
 
+    @contextmanager
+    def _session_scope(self, session: str):
+        """Capture a session generation and keep it until the caller exits."""
+        if not session:
+            yield None
+            return
+        with self._cond:
+            self._session_refs[session] = self._session_refs.get(session, 0) + 1
+            generation = self._session_gen.get(session, 0)
+        try:
+            yield generation
+        finally:
+            with self._cond:
+                refs = self._session_refs.get(session, 1) - 1
+                if refs <= 0:
+                    self._session_refs.pop(session, None)
+                    self._session_gen.pop(session, None)
+                else:
+                    self._session_refs[session] = refs
+
+    def _session_stopped(self, session: str, generation: int | None) -> bool:
+        if session:
+            with self._cond:
+                if self._closed:
+                    return True
+                if generation is not None:
+                    return self._session_gen.get(session, 0) != generation
+                return False
+        return self._closed
+
     def _default_workers(self) -> dict:
         return {
             "check-segment": self._worker_check,
@@ -145,9 +177,9 @@ class StateEngineAdapter:
             self._state_gen += 1
             self._cond.notify_all()
 
-    def _call_legacy(self, method_name: str, *args, **kwargs):
+    def _call_legacy(self, method_name: str, *args, signal=None, **kwargs):
         method = getattr(self._engine, method_name)
-        with self._engine._state_engine_bypass_scope():
+        with self._engine._state_engine_bypass_scope(signal=signal):
             return method(*args, **kwargs)
 
     def _target(self, segment: str) -> dict | None:
@@ -233,37 +265,32 @@ class StateEngineAdapter:
                 result = None
             elif kind == "ensure":
                 result = self._call_legacy(
-                    "_ensure_hls_impl", target["hash"], target["index"]
+                    "_ensure_hls_impl", target["hash"], target["index"],
+                    signal=signal,
                 )
             elif kind == "seek":
                 result = self._call_legacy(
                     "_hls_seek_demand_impl",
                     target["hash"], target["index"], target["seconds"],
+                    signal=signal,
                 )
             elif kind == "ready":
                 result = self._call_legacy(
                     "_hls_ready_file_impl",
                     target["hash"], target["index"], target["name"],
                     timeout=target["timeout"], wait=target["wait"],
+                    signal=signal,
                 )
             elif kind == "coalesce":
                 result = self._call_legacy(
                     "_coalesce_impl",
                     target["key"], target["probe"], target["timeout"],
                     on_lead=target["on_lead"], abort=target["abort"],
+                    signal=signal,
                 )
-            elif kind == "restart":
-                # _restart_at_locked_impl is a *_locked function: the worker
-                # owns StreamEngine._lock and the caller waits without it.
-                with self._engine._lock:
-                    result = self._call_legacy(
-                        "_restart_at_locked_impl",
-                        target["key"], target["entry"], target["hash"],
-                        target["index"], target["target"], target["seconds"],
-                    )
             else:  # pragma: no cover - internal invariant
                 raise RuntimeError("unknown operation kind %r" % (kind,))
-        except BaseException as exc:  # noqa: BLE001 - returned as FAIL event
+        except Exception as exc:  # noqa: BLE001 - returned as FAIL event
             with self._cond:
                 if self._targets.get(segment) is target:
                     self._errors[segment] = exc
@@ -283,7 +310,7 @@ class StateEngineAdapter:
                 self._errors.pop(segment, None)
                 self._state_gen += 1
                 self._cond.notify_all()
-        if kind in ("restart", "throttle"):
+        if kind == "throttle":
             return {"type": "CHECK_MISSING", "payload": {"segment": segment}}
         return {"type": "CHECK_READY", "payload": {"segment": segment}}
 
@@ -345,7 +372,7 @@ class StateEngineAdapter:
     def resource_counts(self) -> dict[str, int]:
         """Bounded-state test hook: adapter-owned maps must not grow forever."""
         with self._cond:
-            return {
+            counts = {
                 "targets": len(self._targets),
                 "results": len(self._results),
                 "errors": len(self._errors),
@@ -354,7 +381,9 @@ class StateEngineAdapter:
                 "sessions": len(self._session_keys),
                 "session_keys": sum(len(keys) for keys in self._session_keys.values()),
                 "segment_locks": len(self._segment_locks),
+                "states": self._bridge.state_count(),
             }
+        return counts
 
     def emitted_events(self) -> list[dict]:
         with self._cond:
@@ -372,10 +401,13 @@ class StateEngineAdapter:
                     raise TimeoutError("no terminal event for %s" % segment)
                 self._cond.wait(remaining)
 
-    def _await_operation(self, segment: str, epoch: int,
-                         timeout: float) -> dict | None:
+    def _await_operation(self, segment: str, epoch: int, timeout: float,
+                         session: str | None = None,
+                         generation: int | None = None) -> dict | None:
         deadline = time.monotonic() + max(0.0, float(timeout))
         while True:
+            if self._session_stopped(session or "", generation):
+                return None
             with self._cond:
                 if self._closed:
                     return None
@@ -387,6 +419,9 @@ class StateEngineAdapter:
             state = self._bridge.get_state(segment)
             state_value = state.get("value")
             state_epoch = int(state.get("epochId") or 0)
+            if session and state_value == "idle" and state_epoch == 0:
+                # The key was forgotten by stop/cleanup while waiting.
+                return None
             if state_value == "cancelled" and state_epoch == epoch:
                 return None
             if state_epoch > epoch:
@@ -405,6 +440,9 @@ class StateEngineAdapter:
                 )
             with self._cond:
                 if self._closed:
+                    return None
+                if session and generation is not None and (
+                        self._session_gen.get(session, 0) != generation):
                     return None
                 event = self._terminal.get(segment)
                 if event is not None and int(event.get("epochId") or 0) == epoch:
@@ -430,7 +468,8 @@ class StateEngineAdapter:
         return result is not None
 
     def _run_shared_operation(self, session: str, segment: str, target: dict,
-                              timeout: float, timeout_probe=None):
+                              timeout: float, timeout_probe=None,
+                              generation: int | None = None):
         """Coalesce concurrent waits on one key onto the leader operation.
 
         ``_coalesce`` in ``StreamEngine`` shares one poll loop among waiters
@@ -443,6 +482,8 @@ class StateEngineAdapter:
         timeout = max(0.0, float(timeout))
         deadline = time.monotonic() + timeout
         while True:
+            if self._session_stopped(session, generation):
+                return None
             with self._cond:
                 shared = self._shared_ops.get(segment)
                 if shared is not None:
@@ -462,15 +503,27 @@ class StateEngineAdapter:
                 try:
                     remaining = deadline - time.monotonic()
                     if remaining <= 0:
+                        if self._session_stopped(session, generation):
+                            return None
                         if timeout_probe is None:
                             return None
-                        return timeout_probe() or None
+                        result = timeout_probe()
+                        if self._session_stopped(session, generation):
+                            return None
+                        return result or None
                     if not shared["event"].wait(remaining):
+                        if self._session_stopped(session, generation):
+                            return None
                         if timeout_probe is None:
                             return None
-                        return timeout_probe() or None
+                        result = timeout_probe()
+                        if self._session_stopped(session, generation):
+                            return None
+                        return result or None
                     result = shared["result"]
                     error = shared["error"]
+                    if self._session_stopped(session, generation):
+                        return None
                     if error is None and self._shared_result_success(
                             target, result):
                         return result
@@ -480,6 +533,8 @@ class StateEngineAdapter:
                     # Leader failed/timed out (or ready raised FileNotFound):
                     # the legacy follower re-probes with its own condition.
                     probe_result = timeout_probe() if timeout_probe else None
+                    if self._session_stopped(session, generation):
+                        return None
                     if probe_result:
                         return probe_result
                     remaining = deadline - time.monotonic()
@@ -500,7 +555,8 @@ class StateEngineAdapter:
             )
             try:
                 result = self._run_operation(
-                    session, segment, target, operation_timeout)
+                    session, segment, target, operation_timeout,
+                    generation=generation)
             except BaseException as exc:
                 with self._cond:
                     if self._shared_ops.get(segment) is shared:
@@ -517,12 +573,16 @@ class StateEngineAdapter:
                 shared["event"].set()
                 self._state_gen += 1
                 self._cond.notify_all()
+            if self._session_stopped(session, generation):
+                return None
             return result
 
     def _run_operation(self, session: str, segment: str, target: dict,
-                       timeout: float):
+                       timeout: float, generation: int | None = None):
         with self._segment_serialized(segment):
             try:
+                if self._session_stopped(session, generation):
+                    return None
                 with self._cond:
                     self._targets[segment] = target
                     self._errors.pop(segment, None)
@@ -532,6 +592,8 @@ class StateEngineAdapter:
                     self._state_gen += 1
                     self._cond.notify_all()
                 with self._submit_lock:
+                    if self._session_stopped(session, generation):
+                        return None
                     decision = self._bridge.submit(
                         {"type": "REQUEST", "payload": {"segment": segment}}
                     )
@@ -541,7 +603,10 @@ class StateEngineAdapter:
                         % decision["rejected"].get("code")
                     )
                 epoch = int(decision["state"]["epochId"])
-                event = self._await_operation(segment, epoch, timeout)
+                event = self._await_operation(
+                    segment, epoch, timeout,
+                    session=session, generation=generation,
+                )
                 if event is None:
                     return None
                 if event.get("type") == "SEGMENT_FAILED":
@@ -554,6 +619,11 @@ class StateEngineAdapter:
                     )
                 return event.get("payload", {}).get("result")
             finally:
+                # Drop the bridge record/ticket before the adapter maps: the
+                # state map is bounded and a timed-out/cancelled worker can
+                # never leak into the next REQUEST on this key.
+                with self._submit_lock:
+                    self._bridge.forget(segment)
                 self._cleanup_segment(session, segment)
 
     def cancel(self, segment: str) -> dict:
@@ -590,10 +660,11 @@ class StateEngineAdapter:
             "hash": hash_str,
             "index": int(file_index),
         }
-        result = self._run_operation(
-            session, segment, target, DEFAULT_OPERATION_TIMEOUT
-        )
-        return result
+        with self._session_scope(session) as generation:
+            return self._run_operation(
+                session, segment, target, DEFAULT_OPERATION_TIMEOUT,
+                generation=generation,
+            )
 
     def hls_seek_demand(self, hash_str: str, file_index: int, seconds) -> bool:
         value = self._engine._validate_seek_seconds(seconds)
@@ -607,9 +678,11 @@ class StateEngineAdapter:
             "index": int(file_index),
             "seconds": value,
         }
-        result = self._run_operation(
-            session, segment, target, DEFAULT_OPERATION_TIMEOUT
-        )
+        with self._session_scope(session) as generation:
+            result = self._run_operation(
+                session, segment, target, DEFAULT_OPERATION_TIMEOUT,
+                generation=generation,
+            )
         return bool(result)
 
     def hls_ready_file(self, hash_str: str, file_index: int, name: str,
@@ -658,15 +731,17 @@ class StateEngineAdapter:
                 pass
             return None
 
-        if wait:
-            result = self._run_shared_operation(
-                session, segment, target, base_timeout,
-                timeout_probe=ready_probe,
-            )
-        else:
-            result = self._run_operation(
-                session, segment, target, base_timeout + WAIT_MARGIN
-            )
+        with self._session_scope(session) as generation:
+            if wait:
+                result = self._run_shared_operation(
+                    session, segment, target, base_timeout,
+                    timeout_probe=ready_probe, generation=generation,
+                )
+            else:
+                result = self._run_operation(
+                    session, segment, target, base_timeout + WAIT_MARGIN,
+                    generation=generation,
+                )
         if result is None:
             # Cancelled/timeout while waiting: the legacy path raises
             # FileNotFoundError so the route answers 503/404, never an empty
@@ -693,30 +768,11 @@ class StateEngineAdapter:
             except Exception:  # noqa: BLE001 - probe-only hook like legacy
                 return False
 
-        result = self._run_shared_operation(
-            session, segment, target, base_timeout,
-            timeout_probe=probe_once,
-        )
-        return bool(result)
-
-    def restart_at_locked(self, key, entry, hash_str: str, file_index: int,
-                          target_segment: int, seconds: float) -> bool:
-        hash_value = key[0] if isinstance(key, tuple) and key else hash_str
-        index_value = key[1] if isinstance(key, tuple) and len(key) > 1 else file_index
-        session = self.session_key(hash_value, index_value)
-        segment = "restart:" + session
-        target = {
-            "kind": "restart",
-            "key": key,
-            "entry": entry,
-            "hash": hash_str,
-            "index": int(file_index),
-            "target": int(target_segment),
-            "seconds": float(seconds),
-        }
-        result = self._run_operation(
-            session, segment, target, DEFAULT_OPERATION_TIMEOUT
-        )
+        with self._session_scope(session) as generation:
+            result = self._run_shared_operation(
+                session, segment, target, base_timeout,
+                timeout_probe=probe_once, generation=generation,
+            )
         return bool(result)
 
     def sync_throttle(self, key, entry) -> dict | None:
@@ -737,61 +793,83 @@ class StateEngineAdapter:
         else:
             session = str(key)
         segment = "throttle:" + session
-        with self._cond:
-            self._register_key_locked(session, segment)
-            self._state_gen += 1
-            self._cond.notify_all()
-        state = self._state_value(segment)
-        if state in ("idle", "cancelled", "failed"):
-            with self._cond:
-                self._targets[segment] = {"kind": "throttle"}
-                self._state_gen += 1
-                self._cond.notify_all()
-            with self._submit_lock:
-                self._bridge.submit(
-                    {"type": "REQUEST", "payload": {"segment": segment}}
-                )
-            state = self._wait_for_state(
-                segment,
-                frozenset({"producing.running", "producing.throttled"}),
-                time.monotonic() + 1.0,
-            )
-            if state not in ("producing.running", "producing.throttled"):
+        with self._session_scope(session) as generation:
+            if self._session_stopped(session, generation):
                 return None
-        paused = bool(getattr(entry, "throttled", False))
-        if state == "producing.running" and paused:
-            return self._bridge.submit(
-                {"type": "THROTTLE_PAUSE", "payload": {"segment": segment}}
-            )
-        if state == "producing.throttled" and not paused:
-            return self._bridge.submit(
-                {"type": "THROTTLE_RESUME", "payload": {"segment": segment}}
-            )
-        return None
+            wait_for_state = False
+            with self._submit_lock:
+                if self._session_stopped(session, generation):
+                    return None
+                with self._cond:
+                    self._register_key_locked(session, segment)
+                    self._state_gen += 1
+                    self._cond.notify_all()
+                state = self._bridge.get_state(segment).get("value")
+                if state in ("idle", "cancelled", "failed"):
+                    with self._cond:
+                        self._targets[segment] = {"kind": "throttle"}
+                        self._state_gen += 1
+                        self._cond.notify_all()
+                    self._bridge.submit(
+                        {"type": "REQUEST", "payload": {"segment": segment}}
+                    )
+                    wait_for_state = True
+            if wait_for_state:
+                state = self._wait_for_state(
+                    segment,
+                    frozenset({"producing.running", "producing.throttled"}),
+                    time.monotonic() + 1.0,
+                )
+                if state not in ("producing.running", "producing.throttled"):
+                    return None
+            if self._session_stopped(session, generation):
+                return None
+            paused = bool(getattr(entry, "throttled", False))
+            if not ((state == "producing.running" and paused) or
+                    (state == "producing.throttled" and not paused)):
+                return None
+            with self._submit_lock:
+                if self._session_stopped(session, generation):
+                    return None
+                if state == "producing.running":
+                    return self._bridge.submit(
+                        {"type": "THROTTLE_PAUSE", "payload": {"segment": segment}}
+                    )
+                return self._bridge.submit(
+                    {"type": "THROTTLE_RESUME", "payload": {"segment": segment}}
+                )
 
     def stop_session(self, hash_str: str, file_index: int) -> bool:
         session = self.session_key(hash_str, file_index)
-        with self._cond:
-            keys = sorted(self._session_keys.get(session, ()))
-        for segment in keys:
-            state = self._bridge.get_state(segment).get("value")
-            if state in ACTIVE_OPERATION_STATES or (
-                isinstance(state, str) and state.startswith("producing")
-            ):
-                self.cancel(segment)
-            self._cleanup_segment(session, segment)
-        with self._cond:
-            self._session_keys.pop(session, None)
-            self._state_gen += 1
-            self._cond.notify_all()
+        with self._submit_lock:
+            with self._cond:
+                if self._session_refs.get(session, 0) > 0:
+                    self._session_gen[session] = (
+                        self._session_gen.get(session, 0) + 1)
+                keys = sorted(self._session_keys.get(session, ()))
+                self._state_gen += 1
+                self._cond.notify_all()
+            for segment in keys:
+                state = self._bridge.get_state(segment).get("value")
+                if state in ACTIVE_OPERATION_STATES or (
+                    isinstance(state, str) and state.startswith("producing")
+                ):
+                    self.cancel(segment)
+                self._bridge.forget(segment)
+                self._cleanup_segment(session, segment)
+            with self._cond:
+                self._session_keys.pop(session, None)
+                self._state_gen += 1
+                self._cond.notify_all()
         if self._engine is None:
             return False
         return bool(self._call_legacy("_stop_session_impl", hash_str, int(file_index)))
 
     def close(self) -> None:
-        if self._closed:
-            return
-        self._closed = True
+        with self._cond:
+            if self._closed:
+                return
+            self._closed = True
         self._bridge.close()
         with self._cond:
             for shared in self._shared_ops.values():
@@ -805,5 +883,7 @@ class StateEngineAdapter:
             self._terminal.clear()
             self._emitted.clear()
             self._session_keys.clear()
+            self._session_gen.clear()
+            self._session_refs.clear()
             self._state_gen += 1
             self._cond.notify_all()

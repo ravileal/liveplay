@@ -628,25 +628,16 @@
     },
     "expect": {
       "state": {
-        "value": "error",
+        "value": "loading.buffering",
         "context": {},
         "epochId": 0
       },
       "effects": [
         {
-          "op": "cancel",
+          "op": "start-load",
           "channel": "manifest",
           "key": "manifest",
           "args": {},
-          "epochId": 0
-        },
-        {
-          "op": "refresh-loading",
-          "channel": "playback",
-          "key": "loading",
-          "args": {
-            "visible": false
-          },
           "epochId": 0
         }
       ]
@@ -1006,25 +997,16 @@
     },
     "expect": {
       "state": {
-        "value": "error",
+        "value": "loading.buffering",
         "context": {},
         "epochId": 0
       },
       "effects": [
         {
-          "op": "cancel",
+          "op": "start-load",
           "channel": "manifest",
           "key": "manifest",
           "args": {},
-          "epochId": 0
-        },
-        {
-          "op": "refresh-loading",
-          "channel": "playback",
-          "key": "loading",
-          "args": {
-            "visible": false
-          },
           "epochId": 0
         }
       ]
@@ -1384,25 +1366,16 @@
     },
     "expect": {
       "state": {
-        "value": "error",
+        "value": "loading.buffering",
         "context": {},
         "epochId": 0
       },
       "effects": [
         {
-          "op": "cancel",
+          "op": "start-load",
           "channel": "manifest",
           "key": "manifest",
           "args": {},
-          "epochId": 0
-        },
-        {
-          "op": "refresh-loading",
-          "channel": "playback",
-          "key": "loading",
-          "args": {
-            "visible": false
-          },
           "epochId": 0
         }
       ]

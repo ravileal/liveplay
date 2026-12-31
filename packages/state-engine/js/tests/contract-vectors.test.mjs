@@ -15,7 +15,7 @@ const CONTRACT_DIR = path.join(MODULE_ROOT, "contract");
 const MATRIX_FILE = path.join(CONTRACT_DIR, "vectors", "reducer-matrix.json");
 const COVERAGE_SCRIPT = path.join(MODULE_ROOT, "scripts", "check-coverage.mjs");
 const JOURNEY_LINE =
-  "journeys: scenarios=33 transitions_required=34 transitions_covered=34 missing=0";
+  "journeys: scenarios=33 transitions_required=35 transitions_covered=35 missing=0";
 
 const definition = loadDefinition(CONTRACT_DIR);
 const vectors = JSON.parse(readFileSync(MATRIX_FILE, "utf8"));

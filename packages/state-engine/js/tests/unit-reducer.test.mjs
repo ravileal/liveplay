@@ -252,16 +252,33 @@ test("FAILED selects the first passing guard: transient retries, terminal and mi
     assert.equal("rejected" in terminal, false);
   }
 
-  // While loading, FAILED has an unguarded transition and wins regardless of payload.
-  const loadingFailed = reducer(makeState("loading.manifest"), {
+  // While loading, a transient FAILED retries inside loading; a terminal one errors.
+  const loadingTransient = reducer(makeState("loading.manifest"), {
     type: "FAILED",
     payload: { transient: true },
   });
-  assert.deepEqual(loadingFailed.state, makeState("error"));
-  assert.deepEqual(
-    loadingFailed.effects.map((effect) => effect.op),
-    ["cancel", "refresh-loading"],
-  );
+  assert.deepEqual(loadingTransient.state, makeState("loading.buffering"));
+  assert.deepEqual(loadingTransient.effects, [
+    {
+      op: "start-load",
+      channel: "manifest",
+      key: "manifest",
+      args: {},
+      epochId: 0,
+    },
+  ]);
+  assert.equal("rejected" in loadingTransient, false);
+  for (const payload of [{ transient: false }, {}, { transient: "true" }]) {
+    const loadingTerminal = reducer(makeState("loading.manifest"), {
+      type: "FAILED",
+      payload,
+    });
+    assert.deepEqual(loadingTerminal.state, makeState("error"));
+    assert.deepEqual(
+      loadingTerminal.effects.map((effect) => effect.op),
+      ["cancel", "refresh-loading"],
+    );
+  }
 });
 
 test("declarative guards eq, ne, exists and in evaluate against payload and context", () => {

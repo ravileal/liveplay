@@ -293,8 +293,8 @@
 ### Task 5.1 — Adapter servidor e empacotamento na imagem
 **Arquivos:** `app/state_engine_adapter.py` (criar), `app/stream.py` (pontos de delegação mínimos), `app/Dockerfile` (copiar `packages/state-engine/python/state_engine` e `packages/state-engine/contract` para a imagem), `test/test_state_engine_adapter.py`.
 **Interfaces:**
-- `StateEngineAdapter` traduz operações existentes para eventos/efeitos/estados do chart `serverDelivery`: `ensure_hls`, `hls_seek_demand`, `_restart_at_locked`, `_update_throttle_locked`, `_coalesce`/wait de segmento, `stop_session`/cancelamento, `hls_ready_file`/503; workers chamam as funções reais de `app/stream.py` (dono único das decisões de remux/HLS; adapter não reimplementa ffmpeg/playlist).
-- `StreamEngine` mantém assinaturas públicas e rotas; com flag `1`, métodos delegam ao adapter; com `0`, caminho atual permanece byte-a-byte funcional.
+- `StateEngineAdapter` traduz operações existentes para eventos/efeitos/estados do chart `serverDelivery`: `ensure_hls`, `hls_seek_demand` (o restart de seek roda dentro desse worker via `_restart_at_locked_impl`), `_update_throttle_locked` (observação), `_coalesce`/wait de segmento, `stop_session`/cancelamento, `hls_ready_file`/503; workers chamam as funções reais de `app/stream.py` (dono único das decisões de remux/HLS; adapter não reimplementa ffmpeg/playlist).
+- `StreamEngine` mantém assinaturas públicas e rotas; com flag `1`, métodos delegam ao adapter; com `0`, o caminho legado permanece funcional (ressalva: o bugfix incondicional `_gap_duration` vale nos dois caminhos; ver notas de rulings).
 - `GET /api/health` continua reportando `version`/`contract` sem mudança; `CONTRACT` não sobe por adição interna.
 
 - [ ] **Step 1 (RED):** `test/test_state_engine_adapter.py` com cenários unitários do adapter (mapeamento evento→efeito, cancelamento, throttle, restart, erro) e um teste que força flag `1` e falha se adapter não estiver conectado; teste de imagem/Dockerfile confirma presença do módulo/contrato no contexto.
@@ -319,7 +319,7 @@
 
 ### Task 5.4 — Docs/contrato servidor + review
 **Arquivos:** `CONTRACT.md` (seção StreamEngine/flag/pontos de delegação), `README.md` (arquitetura/fluxo), `docs/hls-seek-and-remux.md` (cross-link), `docs/state-engine/integration-liveplay.md`, `TODO.md`.
-- [ ] **Step 1:** documentar flag, rollback (desligar flag volta ao caminho atual), mapeamento estado↔remux/HLS, limites (sem fila de prioridade/worker pool ainda).
+- [ ] **Step 1:** documentar flag, rollback (desligar flag volta ao caminho legado do engine; `_gap_duration` é bugfix incondicional do legado, então o rollback não é byte-a-byte), mapeamento estado↔remux/HLS, limites (sem fila de prioridade/worker pool ainda).
 - [ ] **Step 2:** rodar `bash scripts/gate.sh` verde (`GATE: PASS`), `pytest` completo; reviewer separado read-only por item; corrigir achados; commit `docs(server): document state-engine integration and rollback`.
 
 **Gate da Onda 5:** paridade + E2E servidor + `GATE: PASS` + reviewer PASS; flag default off.
@@ -370,3 +370,29 @@
 - [ ] **Step 3:** limpar worktrees/branches temporárias; registrar status/provas no TODO.
 
 **Critério final:** ondas 0–4 entregues como módulo isolado testado/extraível; ondas 5–6 integradas com paridade e E2E real; qualquer release/deploy só com ok explícito e pipeline do hub.
+
+---
+
+## Notas de rulings (revisão final whole-branch)
+
+- **Falha HLS transitória em `loading`**: o chart `clientPlayer` agora tem transições guardadas
+  `loading + FAILED` (transitório → `loading.buffering` com efeito `start-load`/`scheduleRetry`;
+  terminal → `error`), em paridade com o auto-retry legado; a matriz/vetores/cobertura e os testes
+  JS↔Python foram regenerados.
+- **`_gap_duration`**: absorção do drift (segmento real curto no GAP seguinte) é bugfix de
+  corretude aplicado incondicionalmente nos dois caminhos (flag on/off); rollback = flag off volta
+  ao comportamento do engine legado, exceto esse bugfix. Não é gateada pela flag.
+- **Restart de seek**: `_restart_at_locked` não é ponto de delegação do adapter; o caminho morto
+  (`restart_at_locked`/`kind: "restart"`/deferred branch) foi removido. Restarts rodam dentro do
+  worker de `hls_seek_demand` via `_restart_at_locked_impl` (dono único, sob `StreamEngine._lock`),
+  com checagem de cancelamento antes de `_spawn_locked`.
+- **Limpeza/bridge**: `ServerBridge.forget(key)` faz cancelamento dos tickets + `RESET` + remoção
+  de `_states`; operações são esquecidas no `finally`, timeout cancela worker/ticket antes do
+  cleanup, `stop_session` incrementa geração de sessão (followers não tomam posse/re-submetem) e
+  `StreamEngine.close()` é o teardown de produção.
+- **J11/prefetch**: permanece capacidade genérica do módulo com charts mínimos de teste
+  (`clientPrefetch`/`serverPrefetch`); a produção v1 não tem path de prefetch e não há alegação de
+  prefetch em produção.
+- **`chrome.setLoading(false)`**: limpa `is-unknown` do anel oculto também com a flag desligada;
+  correção de paridade/determinismo no DOM observável, sem mudança visual/layout.
+- **`_worker_check`**: captura `Exception` (não `BaseException`).

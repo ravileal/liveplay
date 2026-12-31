@@ -138,7 +138,7 @@ read-only → commit.
   steps (ou equivalente) e afirma `from`/`target` em `expect` (trios
   before/during/after ou checkpoints nomeados; `UNVERIFIED_TRANSITION` caso
   contrário). Imprime a linha estável
-  `journeys: scenarios=33 transitions_required=34 transitions_covered=34 missing=0`.
+  `journeys: scenarios=33 transitions_required=35 transitions_covered=35 missing=0`.
   J11 usa charts mínimos de teste (`test_charts: clientPrefetch/serverPrefetch`)
   e `transitions: []`, explicitamente fora da cobertura de produção (follow-up
   no TODO). Remover transição/step/asserção/cenário/jornada falha nomeando o ID
@@ -276,7 +276,7 @@ bash packages/state-engine/scripts/verify-isolation.sh
 
 A partir da onda 1/3: `node packages/state-engine/scripts/check-coverage.mjs`
 imprime as duas linhas estáveis (`coverage: ... missing=0` e
-`journeys: scenarios=33 transitions_required=34 transitions_covered=34 missing=0`);
+`journeys: scenarios=33 transitions_required=35 transitions_covered=35 missing=0`);
 os testes negativos em `js/tests/contract-coverage.test.mjs` e
 `python/tests/test_coverage.py` provam `missing>0` com ID nomeado ao remover
 transição/cenário/jornada de um fixture. A partir da onda 4, `bash

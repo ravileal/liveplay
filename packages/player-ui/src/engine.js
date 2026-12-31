@@ -67,6 +67,7 @@ export function localName(ref) {
 export function createEngine(ctx) {
   const api = ctx.api;
   const opts = ctx.opts;
+  const HlsImpl = (opts && opts.__hls) || Hls;
   const target = ctx.target;
   const video = ctx.nodes.video;
   const isLocal = target.kind === 'local';
@@ -840,7 +841,7 @@ export function createEngine(ctx) {
   /* A library file has no torrent UI, but its real duration still has to come
      from the probe: `video.duration` grows with an EVENT playlist. */
   function startHls(token) {
-    const supported = Hls && typeof Hls.isSupported === 'function' && Hls.isSupported();
+    const supported = HlsImpl && typeof HlsImpl.isSupported === 'function' && HlsImpl.isSupported();
     if (!supported) {
       if (isLocal) {
         ctx.ui.setHint('este navegador não reproduz HLS.');
@@ -850,7 +851,7 @@ export function createEngine(ctx) {
       return;
     }
     const url = api.url(streamPath());
-    const hls = new Hls({
+    const hls = new HlsImpl({
       enableWorker: true,
       lowLatencyMode: false,
       // With a token every playlist and segment needs it: hls.js resolves the
@@ -867,7 +868,7 @@ export function createEngine(ctx) {
     });
     state.hls = hls;
 
-    hls.on(Hls.Events.ERROR, (_evt, data) => {
+    hls.on(HlsImpl.Events.ERROR, (_evt, data) => {
       if (token !== state.gen) return;
       if (!data || !data.fatal) return;
       // A broken subtitle rendition must never take the video down.
@@ -885,7 +886,7 @@ export function createEngine(ctx) {
       }
       scheduleRetry(token);
     });
-    hls.on(Hls.Events.MANIFEST_PARSED, () => {
+    hls.on(HlsImpl.Events.MANIFEST_PARSED, () => {
       if (token !== state.gen) return;
       ctx.ui.setHint('');
       const goal = guard.target();
@@ -895,7 +896,7 @@ export function createEngine(ctx) {
       emitEngine('MANIFEST_READY', { position: Number(video.currentTime) || 0 }, currentEpoch());
       tryPlay();
     });
-    hls.on(Hls.Events.FRAG_LOADED, () => {
+    hls.on(HlsImpl.Events.FRAG_LOADED, () => {
       if (token !== state.gen) return;
       ctx.ui.setHint('');
       emitEngine('BUFFER_READY');
@@ -1113,7 +1114,10 @@ export function createEngine(ctx) {
           });
         },
         startLoad(effect, context) {
-          if (stateEngine && stateEngine.getState().value === 'stalled') {
+          const current = stateEngine ? stateEngine.getState().value : '';
+          const retryingLoading = typeof current === 'string' &&
+            current.indexOf('loading') === 0;
+          if (current === 'stalled' || retryingLoading) {
             scheduleRetry(state.gen);
           } else {
             const hls = state.hls;
