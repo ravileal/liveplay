@@ -19,6 +19,8 @@ import os
 import sys
 import threading
 import time
+from collections import deque
+from contextlib import contextmanager
 
 log = logging.getLogger(__name__)
 
@@ -27,6 +29,7 @@ _APP_ROOT = os.path.dirname(_APP_DIR)
 CHART_ID = "serverDelivery"
 DEFAULT_OPERATION_TIMEOUT = 300.0
 WAIT_MARGIN = 60.0
+EMITTED_HISTORY_MAX = 128
 ACTIVE_OPERATION_STATES = frozenset(
     {"checking", "producing", "producing.running", "producing.throttled", "serving"}
 )
@@ -79,12 +82,15 @@ class StateEngineAdapter:
         self._workers = workers if workers is not None else self._default_workers()
         self._cond = threading.Condition()
         self._submit_lock = threading.RLock()
+        self._segment_gate_lock = threading.Lock()
+        self._segment_locks: dict[str, tuple[threading.Lock, int]] = {}
         self._targets: dict[str, dict] = {}
         self._results: dict[str, object] = {}
         self._errors: dict[str, BaseException] = {}
         self._terminal: dict[str, dict] = {}
-        self._emitted: list[dict] = []
+        self._emitted: deque[dict] = deque(maxlen=EMITTED_HISTORY_MAX)
         self._session_keys: dict[str, set[str]] = {}
+        self._state_gen = 0
         self._closed = False
         self._bridge = ServerBridge(
             self._definition,
@@ -97,6 +103,18 @@ class StateEngineAdapter:
     @staticmethod
     def session_key(hash_str: str, file_index: int) -> str:
         return "%s:%d" % (str(hash_str).lower(), int(file_index))
+
+    @staticmethod
+    def _session_from_key(key) -> str:
+        if (
+            isinstance(key, tuple)
+            and len(key) >= 3
+            and isinstance(key[1], str)
+            and isinstance(key[2], int)
+            and not isinstance(key[2], bool)
+        ):
+            return StateEngineAdapter.session_key(key[1], key[2])
+        return ""
 
     def _register_key_locked(self, session: str, segment: str) -> None:
         if session:
@@ -111,6 +129,8 @@ class StateEngineAdapter:
             "resume-worker": self._worker_control,
         }
 
+    # Lock order: bridge -> adapter._cond is allowed (ServerBridge callbacks
+    # call _on_emit).  Never call any bridge method while holding _cond.
     def _on_emit(self, event: dict) -> None:
         copied = copy.deepcopy(event)
         segment = copied.get("payload", {}).get("segment")
@@ -121,6 +141,7 @@ class StateEngineAdapter:
                 and copied.get("type") in ("SEGMENT_READY", "SEGMENT_FAILED")
             ):
                 self._terminal[segment] = copied
+            self._state_gen += 1
             self._cond.notify_all()
 
     def _call_legacy(self, method_name: str, *args, **kwargs):
@@ -131,6 +152,68 @@ class StateEngineAdapter:
     def _target(self, segment: str) -> dict | None:
         with self._cond:
             return self._targets.get(segment)
+
+    @contextmanager
+    def _segment_serialized(self, segment: str):
+        """Serialize high-level operations on one segment key without growing locks."""
+        with self._segment_gate_lock:
+            entry = self._segment_locks.get(segment)
+            if entry is None:
+                lock = threading.Lock()
+                self._segment_locks[segment] = (lock, 1)
+            else:
+                lock, count = entry
+                self._segment_locks[segment] = (lock, count + 1)
+        lock.acquire()
+        try:
+            yield
+        finally:
+            lock.release()
+            with self._segment_gate_lock:
+                entry = self._segment_locks.get(segment)
+                if entry is not None:
+                    current_lock, count = entry
+                    if count <= 1:
+                        self._segment_locks.pop(segment, None)
+                    else:
+                        self._segment_locks[segment] = (current_lock, count - 1)
+
+    def _cleanup_segment(self, session: str, segment: str) -> None:
+        with self._cond:
+            self._targets.pop(segment, None)
+            self._results.pop(segment, None)
+            self._errors.pop(segment, None)
+            self._terminal.pop(segment, None)
+            if session:
+                keys = self._session_keys.get(session)
+                if keys is not None:
+                    keys.discard(segment)
+                    if not keys:
+                        self._session_keys.pop(session, None)
+            self._state_gen += 1
+            self._cond.notify_all()
+
+    def _state_value(self, segment: str) -> str | None:
+        # Always called with _cond NOT held.
+        return self._bridge.get_state(segment).get("value")
+
+    def _wait_for_state(self, segment: str, wanted: frozenset[str],
+                        deadline: float) -> str | None:
+        while True:
+            with self._cond:
+                gen = self._state_gen
+            state = self._state_value(segment)  # bridge lock outside _cond
+            if state in wanted:
+                return state
+            if state in ("failed", "cancelled"):
+                return state
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return state
+            with self._cond:
+                if self._state_gen != gen:
+                    continue
+                self._cond.wait(remaining)
 
     # ---------------------------------------------------------- bridge workers
     def _worker_check(self, effect: dict, signal: threading.Event) -> dict:
@@ -169,17 +252,23 @@ class StateEngineAdapter:
                     on_lead=target["on_lead"], abort=target["abort"],
                 )
             elif kind == "restart":
-                result = self._call_legacy(
-                    "_restart_at_locked_impl",
-                    target["key"], target["entry"], target["hash"],
-                    target["index"], target["target"], target["seconds"],
-                )
+                # _restart_at_locked_impl is a *_locked function: the worker
+                # owns StreamEngine._lock and the caller waits without it.
+                with self._engine._lock:
+                    result = self._call_legacy(
+                        "_restart_at_locked_impl",
+                        target["key"], target["entry"], target["hash"],
+                        target["index"], target["target"], target["seconds"],
+                    )
             else:  # pragma: no cover - internal invariant
                 raise RuntimeError("unknown operation kind %r" % (kind,))
         except BaseException as exc:  # noqa: BLE001 - returned as FAIL event
             with self._cond:
-                self._errors[segment] = exc
-                self._results.pop(segment, None)
+                if self._targets.get(segment) is target:
+                    self._errors[segment] = exc
+                    self._results.pop(segment, None)
+                    self._state_gen += 1
+                    self._cond.notify_all()
             return {
                 "type": "FAIL",
                 "payload": {
@@ -188,8 +277,11 @@ class StateEngineAdapter:
                 },
             }
         with self._cond:
-            self._results[segment] = result
-            self._errors.pop(segment, None)
+            if self._targets.get(segment) is target:
+                self._results[segment] = result
+                self._errors.pop(segment, None)
+                self._state_gen += 1
+                self._cond.notify_all()
         if kind in ("restart", "throttle"):
             return {"type": "CHECK_MISSING", "payload": {"segment": segment}}
         return {"type": "CHECK_READY", "payload": {"segment": segment}}
@@ -201,6 +293,7 @@ class StateEngineAdapter:
             # Enter producing.running and stay there: a None result leaves the
             # chart state untouched (pause/resume events move it later).
             with self._cond:
+                self._state_gen += 1
                 self._cond.notify_all()
             return None
         return {"type": "SEGMENT_READY", "payload": {"segment": segment}}
@@ -238,6 +331,8 @@ class StateEngineAdapter:
         ):
             with self._cond:
                 self._terminal.pop(event["payload"]["segment"], None)
+                self._state_gen += 1
+                self._cond.notify_all()
         return self._bridge.submit(event)
 
     def get_state(self, segment: str) -> dict:
@@ -246,9 +341,23 @@ class StateEngineAdapter:
     def stats(self) -> dict:
         return self._bridge.stats()
 
+    def resource_counts(self) -> dict[str, int]:
+        """Bounded-state test hook: adapter-owned maps must not grow forever."""
+        with self._cond:
+            return {
+                "targets": len(self._targets),
+                "results": len(self._results),
+                "errors": len(self._errors),
+                "terminal": len(self._terminal),
+                "emitted": len(self._emitted),
+                "sessions": len(self._session_keys),
+                "session_keys": sum(len(keys) for keys in self._session_keys.values()),
+                "segment_locks": len(self._segment_locks),
+            }
+
     def emitted_events(self) -> list[dict]:
         with self._cond:
-            return copy.deepcopy(self._emitted)
+            return [copy.deepcopy(event) for event in self._emitted]
 
     def wait_terminal(self, segment: str, timeout: float | None = None) -> dict:
         deadline = None if timeout is None else time.monotonic() + max(0.0, float(timeout))
@@ -265,50 +374,80 @@ class StateEngineAdapter:
     def _await_operation(self, segment: str, epoch: int,
                          timeout: float) -> dict | None:
         deadline = time.monotonic() + max(0.0, float(timeout))
-        with self._cond:
-            while True:
-                event = self._terminal.get(segment)
-                if event is not None and int(event.get("epochId") or 0) >= epoch:
-                    return event
-                state = self._bridge.get_state(segment)
-                if state.get("value") == "cancelled":
+        while True:
+            with self._cond:
+                if self._closed:
                     return None
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise TimeoutError(
-                        "state-engine operation timed out for %s" % segment
-                    )
+                event = self._terminal.get(segment)
+                if event is not None and int(event.get("epochId") or 0) == epoch:
+                    return copy.deepcopy(event)
+                gen = self._state_gen
+            # Lock order: snapshot bridge state only while _cond is released.
+            state = self._bridge.get_state(segment)
+            state_value = state.get("value")
+            state_epoch = int(state.get("epochId") or 0)
+            if state_value == "cancelled" and state_epoch == epoch:
+                return None
+            if state_epoch > epoch:
+                with self._cond:
+                    event = self._terminal.get(segment)
+                    if (
+                        event is not None
+                        and int(event.get("epochId") or 0) == epoch
+                    ):
+                        return copy.deepcopy(event)
+                return None
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError(
+                    "state-engine operation timed out for %s" % segment
+                )
+            with self._cond:
+                if self._closed:
+                    return None
+                event = self._terminal.get(segment)
+                if event is not None and int(event.get("epochId") or 0) == epoch:
+                    return copy.deepcopy(event)
+                if self._state_gen != gen:
+                    continue
                 self._cond.wait(remaining)
 
     def _run_operation(self, session: str, segment: str, target: dict,
                        timeout: float):
-        with self._cond:
-            self._targets[segment] = target
-            self._errors.pop(segment, None)
-            self._results.pop(segment, None)
-            self._register_key_locked(session, segment)
-        with self._submit_lock:
-            decision = self._bridge.submit(
-                {"type": "REQUEST", "payload": {"segment": segment}}
-            )
-        if decision.get("rejected"):
-            raise RuntimeError(
-                "state-engine rejected REQUEST: %s"
-                % decision["rejected"].get("code")
-            )
-        epoch = int(decision["state"]["epochId"])
-        event = self._await_operation(segment, epoch, timeout)
-        if event is None:
-            return None
-        if event.get("type") == "SEGMENT_FAILED":
-            with self._cond:
-                error = self._errors.pop(segment, None)
-            if isinstance(error, BaseException):
-                raise error
-            raise RuntimeError(
-                event.get("payload", {}).get("error", "state-engine operation failed")
-            )
-        return event.get("payload", {}).get("result")
+        with self._segment_serialized(segment):
+            try:
+                with self._cond:
+                    self._targets[segment] = target
+                    self._errors.pop(segment, None)
+                    self._results.pop(segment, None)
+                    self._terminal.pop(segment, None)
+                    self._register_key_locked(session, segment)
+                    self._state_gen += 1
+                    self._cond.notify_all()
+                with self._submit_lock:
+                    decision = self._bridge.submit(
+                        {"type": "REQUEST", "payload": {"segment": segment}}
+                    )
+                if decision.get("rejected"):
+                    raise RuntimeError(
+                        "state-engine rejected REQUEST: %s"
+                        % decision["rejected"].get("code")
+                    )
+                epoch = int(decision["state"]["epochId"])
+                event = self._await_operation(segment, epoch, timeout)
+                if event is None:
+                    return None
+                if event.get("type") == "SEGMENT_FAILED":
+                    with self._cond:
+                        error = self._errors.pop(segment, None)
+                    if isinstance(error, BaseException):
+                        raise error
+                    raise RuntimeError(
+                        event.get("payload", {}).get("error", "state-engine operation failed")
+                    )
+                return event.get("payload", {}).get("result")
+            finally:
+                self._cleanup_segment(session, segment)
 
     def cancel(self, segment: str) -> dict:
         with self._submit_lock:
@@ -331,6 +470,7 @@ class StateEngineAdapter:
                     },
                 }
         with self._cond:
+            self._state_gen += 1
             self._cond.notify_all()
         return decision
 
@@ -351,7 +491,9 @@ class StateEngineAdapter:
     def hls_seek_demand(self, hash_str: str, file_index: int, seconds) -> bool:
         value = self._engine._validate_seek_seconds(seconds)
         session = self.session_key(hash_str, file_index)
-        segment = "seek:%s:%r" % (session, value)
+        # Stable per-session key keeps ServerBridge states bounded; the
+        # per-segment operation lock serializes overlapping seek demands.
+        segment = "seek:" + session
         target = {
             "kind": "seek",
             "hash": hash_str,
@@ -396,8 +538,9 @@ class StateEngineAdapter:
             "abort": abort,
         }
         base_timeout = max(0.0, float(timeout))
+        session = self._session_from_key(key)
         result = self._run_operation(
-            "", segment, target, base_timeout + WAIT_MARGIN
+            session, segment, target, base_timeout + WAIT_MARGIN
         )
         return bool(result)
 
@@ -406,9 +549,7 @@ class StateEngineAdapter:
         hash_value = key[0] if isinstance(key, tuple) and key else hash_str
         index_value = key[1] if isinstance(key, tuple) and len(key) > 1 else file_index
         session = self.session_key(hash_value, index_value)
-        segment = "restart:%s:%d:%r" % (
-            session, int(target_segment), float(seconds)
-        )
+        segment = "restart:" + session
         target = {
             "kind": "restart",
             "key": key,
@@ -431,6 +572,8 @@ class StateEngineAdapter:
         observation with a live producer opens the tracking key in
         ``producing.running`` (REQUEST -> CHECK_MISSING -> produce holds the
         state); later observations submit only the pause/resume transition.
+        Callers invoke this outside StreamEngine._lock so bridge waits never
+        block the remux/HLS lock.
         """
         if getattr(entry, "proc", None) is None:
             return None
@@ -441,25 +584,25 @@ class StateEngineAdapter:
         segment = "throttle:" + session
         with self._cond:
             self._register_key_locked(session, segment)
-        state = self._bridge.get_state(segment).get("value")
+            self._state_gen += 1
+            self._cond.notify_all()
+        state = self._state_value(segment)
         if state in ("idle", "cancelled", "failed"):
             with self._cond:
                 self._targets[segment] = {"kind": "throttle"}
-            self._bridge.submit(
-                {"type": "REQUEST", "payload": {"segment": segment}}
+                self._state_gen += 1
+                self._cond.notify_all()
+            with self._submit_lock:
+                self._bridge.submit(
+                    {"type": "REQUEST", "payload": {"segment": segment}}
+                )
+            state = self._wait_for_state(
+                segment,
+                frozenset({"producing.running", "producing.throttled"}),
+                time.monotonic() + 1.0,
             )
-            deadline = time.monotonic() + 1.0
-            with self._cond:
-                while True:
-                    state = self._bridge.get_state(segment).get("value")
-                    if state in ("producing.running", "producing.throttled"):
-                        break
-                    if state in ("failed", "cancelled"):
-                        return None
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
-                        return None
-                    self._cond.wait(remaining)
+            if state not in ("producing.running", "producing.throttled"):
+                return None
         paused = bool(getattr(entry, "throttled", False))
         if state == "producing.running" and paused:
             return self._bridge.submit(
@@ -481,7 +624,10 @@ class StateEngineAdapter:
                 isinstance(state, str) and state.startswith("producing")
             ):
                 self.cancel(segment)
+            self._cleanup_segment(session, segment)
         with self._cond:
+            self._session_keys.pop(session, None)
+            self._state_gen += 1
             self._cond.notify_all()
         if self._engine is None:
             return False
@@ -493,4 +639,11 @@ class StateEngineAdapter:
         self._closed = True
         self._bridge.close()
         with self._cond:
+            self._targets.clear()
+            self._results.clear()
+            self._errors.clear()
+            self._terminal.clear()
+            self._emitted.clear()
+            self._session_keys.clear()
+            self._state_gen += 1
             self._cond.notify_all()

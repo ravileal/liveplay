@@ -1404,6 +1404,7 @@ class StreamEngine:
     def _reap_loop(self) -> None:
         while not self._stop.wait(REAPER_INTERVAL):
             now = time.monotonic()
+            throttle_entries = []
             with self._lock:
                 for key, entry in list(self._hls.items()):
                     if now - entry.last_access <= HLS_IDLE_TIMEOUT:
@@ -1431,6 +1432,10 @@ class StreamEngine:
                 # between requests (incl. a warm-up nobody asked for yet):
                 # freeze/resume the survivors on this same tick.
                 self._throttle_tick_locked()
+                throttle_entries = list(self._hls.items())
+            # State-engine observation runs after _lock is released.
+            for key, entry in throttle_entries:
+                self._sync_state_engine_throttle(key, entry)
 
     @staticmethod
     def _ready_segment_count(out_dir: str) -> int:
@@ -1698,13 +1703,18 @@ class StreamEngine:
 
     def _update_throttle_locked(self, key: tuple[str, int], entry: "_HlsProc") -> None:
         self._update_throttle_locked_impl(key, entry)
+
+    def _sync_state_engine_throttle(self, key: tuple[str, int],
+                                    entry: "_HlsProc") -> None:
+        """Map an observed throttle state outside StreamEngine._lock."""
         adapter = getattr(self, "_state_engine_adapter", None)
         bypass = getattr(self, "_state_engine_bypass", None)
-        if adapter is not None and getattr(bypass, "depth", 0) == 0:
-            try:
-                adapter.sync_throttle(key, entry)
-            except Exception as exc:  # noqa: BLE001 - bookkeeping must not break playback
-                log.debug("state-engine throttle sync for %s/%s: %s", *key, exc)
+        if adapter is None or getattr(bypass, "depth", 0) > 0:
+            return
+        try:
+            adapter.sync_throttle(key, entry)
+        except Exception as exc:  # noqa: BLE001 - bookkeeping must not break playback
+            log.debug("state-engine throttle sync for %s/%s: %s", *key, exc)
 
     def _update_throttle_locked_impl(self, key: tuple[str, int],
                                      entry: "_HlsProc") -> None:
@@ -3428,6 +3438,9 @@ class StreamEngine:
                     entry = self._hls.get(key)
             if entry is None:
                 return False
+        sync_entry = None
+        result = False
+        deferred_restart = False
         with self._lock:
             entry = self._hls.get(key)
             if entry is None:
@@ -3447,23 +3460,41 @@ class StreamEngine:
             if _file_ready(ready_path):
                 entry.requested_segment = target
                 self._update_throttle_locked(key, entry)
-                return alive
-            # A dead (or absent) process cannot produce the missing target:
-            # restart ffmpeg at the target, preserving runs/segments/frontier.
-            if not alive:
-                return self._restart_at_locked(key, entry, hash_str, file_index,
-                                               target, value)
-            # 3. The current run covers the target (small forward seek, or the
-            # repeated demand while the new run has not produced yet).
-            produced = self._current_run_produced(entry)
-            run_next = entry.run_start + produced
-            if entry.run_start <= target <= run_next + HLS_RESTART_AHEAD:
-                entry.requested_segment = target
-                self._update_throttle_locked(key, entry)
-                return True
-            # 4. Far ahead or a gap behind: restart ffmpeg at the target.
+                sync_entry = entry
+                result = alive
+            elif not alive:
+                # A dead (or absent) process cannot produce the missing target:
+                # restart ffmpeg at the target, preserving runs/segments/frontier.
+                # Under the adapter the restart waits outside _lock (worker owns
+                # the lock); legacy/bypass keeps the historical locked call.
+                if self._state_engine_active() is not None:
+                    deferred_restart = True
+                else:
+                    result = self._restart_at_locked(
+                        key, entry, hash_str, file_index, target, value)
+            else:
+                # 3. The current run covers the target (small forward seek, or
+                # the repeated demand while the new run has not produced yet).
+                produced = self._current_run_produced(entry)
+                run_next = entry.run_start + produced
+                if entry.run_start <= target <= run_next + HLS_RESTART_AHEAD:
+                    entry.requested_segment = target
+                    self._update_throttle_locked(key, entry)
+                    sync_entry = entry
+                    result = True
+                else:
+                    # 4. Far ahead or a gap behind: restart ffmpeg at target.
+                    if self._state_engine_active() is not None:
+                        deferred_restart = True
+                    else:
+                        result = self._restart_at_locked(
+                            key, entry, hash_str, file_index, target, value)
+        if deferred_restart:
             return self._restart_at_locked(key, entry, hash_str, file_index,
                                            target, value)
+        if sync_entry is not None:
+            self._sync_state_engine_throttle(key, sync_entry)
+        return result
 
     def hls_path(self, hash_str: str, file_index: int, name: str) -> str:
         """Absolute path an HLS artefact would have; FileNotFoundError if unusable.
@@ -3475,6 +3506,7 @@ class StreamEngine:
         if not clean or clean != os.path.basename(clean) or clean in (".", ".."):
             raise FileNotFoundError(name)
         key = (str(hash_str).lower(), int(file_index))
+        sync_entry = None
         with self._lock:
             entry = self._hls.get(key)
             if entry is not None:
@@ -3489,8 +3521,11 @@ class StreamEngine:
                     entry.requested_segment = max(entry.requested_segment,
                                                   int(match.group(1)))
                 self._update_throttle_locked(key, entry)
+                sync_entry = entry
             else:
                 out_dir = self._hls_out_dir(hash_str, file_index)
+        if sync_entry is not None:
+            self._sync_state_engine_throttle(key, sync_entry)
         return os.path.join(out_dir, clean)
 
     def hls_file(self, hash_str: str, file_index: int, name: str) -> str:
