@@ -210,7 +210,7 @@ class SingleFlight:
             if self._entries.get(entry.key) is entry:
                 del self._entries[entry.key]
             entry.done = True
-            if not entry.cancelled:
+            if not entry.cancelled and not self._closed:
                 entry.result = result
                 entry.error = error
                 for ticket in entry.waiters.values():
@@ -245,23 +245,40 @@ class SingleFlight:
             }
 
     def close(self, timeout: float = 1.0) -> None:
+        callbacks: list[tuple[Callable[[Ticket], None], Ticket]] = []
         with self._lock:
             if self._closed:
                 return
             self._closed = True
-            tickets = [
-                ticket
-                for entry in self._entries.values()
-                for ticket in list(entry.waiters.values())
-            ]
-        for ticket in tickets:
-            self.cancel(ticket)
-        with self._lock:
+            entries = list(self._entries.values())
             threads = [
                 entry.thread
-                for entry in list(self._entries.values()) + list(self._draining)
+                for entry in entries + list(self._draining)
                 if entry.thread is not None
             ]
+            for entry in entries:
+                if self._entries.get(entry.key) is entry:
+                    del self._entries[entry.key]
+                for ticket in list(entry.waiters.values()):
+                    entry.waiters.pop(ticket.id, None)
+                    ticket.cancelled = True
+                    ticket._done = True
+                    ticket._done_event.set()
+                    entry.cancelled_waiters += 1
+                    for callback in ticket._callbacks:
+                        callbacks.append((callback, ticket))
+                    ticket._callbacks = []
+                if not entry.done:
+                    entry.cancelled = True
+                    self._draining.add(entry)
+                entry.signal.set()
+            self._cond.notify_all()
+
+        for callback, ticket in callbacks:
+            try:
+                callback(ticket)
+            except Exception:
+                pass
         current = threading.current_thread()
         for thread in threads:
             if thread is not current:

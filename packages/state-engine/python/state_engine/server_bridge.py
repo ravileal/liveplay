@@ -1,8 +1,8 @@
 """Server bridge: chart reducer + single-flight workers + active cancellation.
 
 Per-key delivery state is driven by the ``serverDelivery`` chart. Effects run
-in workers tracked by single-flight and cancellation tokens; responses are
-emitted only while the originating key/epoch is still current.
+in workers tracked by single-flight and active per-waiter records; responses
+are emitted only while the originating key/epoch is still current.
 """
 
 from __future__ import annotations
@@ -11,7 +11,6 @@ import copy
 import threading
 from typing import Any, Callable
 
-from .cancellation import CancellationRegistry, create_cancellation_registry
 from .definition import StatechartError, resolve_effect_key
 from .reducer import create_reducer, initial_state
 from .single_flight import SingleFlight, SingleFlightClosed
@@ -21,7 +20,7 @@ CONTROL_CANCEL_OPS = frozenset({"cancel", "cancel-worker"})
 
 
 class _ActiveRecord:
-    __slots__ = ("channel", "key", "op", "epoch_id", "ticket", "token")
+    __slots__ = ("channel", "key", "op", "epoch_id", "ticket")
 
     def __init__(self, channel: str, key: str, op: str, epoch_id: int) -> None:
         self.channel = channel
@@ -29,7 +28,6 @@ class _ActiveRecord:
         self.op = op
         self.epoch_id = epoch_id
         self.ticket: Any = None
-        self.token: Any = None
 
 
 class ServerBridge:
@@ -65,7 +63,6 @@ class ServerBridge:
         self._key_channel = self._pick_key_channel(self._channels)
         self._lock = threading.RLock()
         self._single_flight = SingleFlight()
-        self._cancellation: CancellationRegistry = create_cancellation_registry()
         self._states: dict[str, dict] = {}
         self._active: set[_ActiveRecord] = set()
         self._closed = False
@@ -216,8 +213,6 @@ class ServerBridge:
             if old_record is not record:
                 self._cancel_record_locked(old_record)
 
-        token = self._cancellation.register(channel, key=key, epoch_id=epoch_id)
-        record.token = token
         self._active.add(record)
         ticket.add_done_callback(
             lambda finished, _record=record: self._on_ticket_done(_record, finished)
@@ -229,9 +224,6 @@ class ServerBridge:
         self._active.discard(record)
         if record.ticket is not None:
             self._single_flight.cancel(record.ticket)
-        if record.token is not None:
-            self._cancellation.cancel_token(record.token)
-            record.token = None
         return True
 
     def _cancel_records_locked(
@@ -288,11 +280,6 @@ class ServerBridge:
                 )
             return len(targets)
 
-    def _release_token_locked(self, record: _ActiveRecord) -> None:
-        if record.token is not None:
-            self._cancellation.release(record.token)
-            record.token = None
-
     def _on_ticket_done(self, record: _ActiveRecord, ticket: Any) -> None:
         with self._lock:
             if ticket.cancelled:
@@ -302,7 +289,6 @@ class ServerBridge:
             if record not in self._active:
                 return
             self._active.discard(record)
-            self._release_token_locked(record)
 
             state = self._states.get(record.key)
             if state is None or state.get("epochId") != record.epoch_id:
@@ -398,12 +384,8 @@ class ServerBridge:
             records = list(self._active)
             self._active.clear()
             for record in records:
-                if record.token is not None:
-                    self._cancellation.cancel_token(record.token)
-                    record.token = None
                 if record.ticket is not None:
                     self._single_flight.cancel(record.ticket)
-            self._cancellation.cancel_all()
             self._states.clear()
             flight = self._single_flight
         flight.close()

@@ -213,6 +213,51 @@ def test_ticket_wait_timeout_does_not_deadlock_or_cancel_the_waiter() -> None:
     assert flight.stats() == ZERO
 
 
+def test_close_atomically_cancels_before_worker_can_commit_result() -> None:
+    flight = SingleFlight()
+    started = threading.Event()
+    allow_result = threading.Event()
+    cancel_entered = threading.Event()
+    allow_cancel = threading.Event()
+
+    def factory(_signal: threading.Event) -> str:
+        started.set()
+        assert allow_result.wait(2.0) is True
+        return "late-result"
+
+    ticket = flight.submit("seg1", "w", factory)
+    wait_event(started)
+    original_cancel = flight.cancel
+
+    def delayed_cancel(target):
+        cancel_entered.set()
+        assert allow_cancel.wait(2.0) is True
+        return original_cancel(target)
+
+    flight.cancel = delayed_cancel  # type: ignore[method-assign]
+    closer = threading.Thread(target=lambda: flight.close(timeout=0.2))
+    closer.start()
+
+    if cancel_entered.wait(0.1):
+        # The unlocked check-then-cancel path lets the worker commit first.
+        allow_result.set()
+        assert ticket.wait(2.0) == "late-result"
+        allow_cancel.set()
+    else:
+        # Atomic close already cancelled the ticket under the lock.
+        allow_result.set()
+
+    closer.join(2.0)
+    assert closer.is_alive() is False
+    assert ticket.cancelled is True
+    assert ticket.result is None
+    assert ticket.error is None
+    with pytest.raises(SingleFlightCancelled):
+        ticket.wait(1.0)
+    assert flight.stats() == ZERO
+    flight.close()
+
+
 def test_close_cancels_every_key_joins_workers_and_rejects_new_submit() -> None:
     flight = SingleFlight()
     started_a = threading.Event()

@@ -115,6 +115,49 @@ def test_cancel_all_signals_every_token_and_empties_registry() -> None:
     assert registry.cancel_all() == 0
 
 
+def test_tokens_are_scoped_by_channel_op_and_key() -> None:
+    registry = create_cancellation_registry()
+    produce = registry.register(
+        "produce", key="seg1", epoch_id=1, op="produce-segment"
+    )
+    pause = registry.register("produce", key="seg1", epoch_id=1, op="pause-worker")
+
+    # Different ops on the same channel/key coexist without cancelling each other.
+    assert produce.op == "produce-segment"
+    assert pause.op == "pause-worker"
+    assert produce.is_set() is False
+    assert pause.is_set() is False
+    assert set(registry.active_tokens("produce")) == {produce, pause}
+
+    resume = registry.register(
+        "produce", key="seg1", epoch_id=1, op="resume-worker"
+    )
+    assert resume.is_set() is False
+    assert produce.is_set() is False
+    assert pause.is_set() is False
+    assert set(registry.active_tokens("produce")) == {produce, pause, resume}
+
+    # Re-registering one op scope cancels only that op's previous token.
+    produce_two = registry.register(
+        "produce", key="seg1", epoch_id=2, op="produce-segment"
+    )
+    assert produce.is_set() is True
+    assert produce_two.is_set() is False
+    assert pause.is_set() is False
+    assert resume.is_set() is False
+
+    # Op-scoped cancel leaves the other ops untouched.
+    assert registry.cancel("produce", key="seg1", op="pause-worker") is True
+    assert pause.is_set() is True
+    assert produce_two.is_set() is False
+    assert resume.is_set() is False
+
+    assert registry.cancel("produce") is True
+    assert produce_two.is_set() is True
+    assert resume.is_set() is True
+    assert registry.active_channels() == []
+
+
 def test_start_runs_with_active_signal_and_releases_on_success_or_throw() -> None:
     registry = create_cancellation_registry()
     seen: list[tuple[str, str, int, bool]] = []
@@ -186,6 +229,10 @@ def test_invalid_arguments_are_rejected_explicitly() -> None:
         registry.register("check", epoch_id=True)
     with pytest.raises(ValueError):
         registry.register("check", epoch_id=-1)
+    with pytest.raises(TypeError):
+        registry.register("produce", op=5)
+    with pytest.raises(ValueError):
+        registry.register("produce", op="")
     with pytest.raises(TypeError):
         registry.start("check", "not-callable")
     assert registry.cancel("") is False

@@ -482,9 +482,13 @@ def test_per_key_state_isolation_and_throttle_pause_resume_flow() -> None:
 
     paused = bridge.submit({"type": "THROTTLE_PAUSE", "payload": {"segment": "seg1"}})
     assert paused["state"]["value"] == "producing.throttled"
+    # THROTTLE_PAUSE neither cancels nor replaces the produce worker.
     assert produced_signal_still_clear(produce_gate) is True
+    assert table.call_count("produce-segment") == 1
     resumed = bridge.submit({"type": "THROTTLE_RESUME", "payload": {"segment": "seg1"}})
     assert resumed["state"]["value"] == "producing.running"
+    assert produced_signal_still_clear(produce_gate) is True
+    assert table.call_count("produce-segment") == 1
     assert emitted == []
 
     produce_gate["release"].set()
@@ -510,6 +514,61 @@ def test_per_key_state_isolation_and_throttle_pause_resume_flow() -> None:
 def produced_signal_still_clear(gate: dict) -> bool:
     signal = gate.get("signal")
     return signal is not None and signal.is_set() is False
+
+
+def test_throttle_pause_resume_keeps_produce_worker_and_real_produce_cancel_signals_it() -> None:
+    table = WorkerTable()
+    table.register("check-segment", {"type": "CHECK_MISSING", "payload": {"segment": "seg1"}})
+    table.register("produce-segment", {"type": "SEGMENT_READY", "payload": {"segment": "seg1"}})
+    table.register("serve-segment", {"type": "SEGMENT_READY", "payload": {"segment": "seg1"}})
+    table.register("pause-worker", None)
+    table.register("resume-worker", None)
+    check_gate = table.gate("check-segment", "seg1")
+    produce_gate = table.gate("produce-segment", "seg1")
+    pause_gate = table.gate("pause-worker", "seg1")
+    resume_gate = table.gate("resume-worker", "seg1")
+    for gate in (pause_gate, resume_gate):
+        gate["release"].set()
+    emitted, _event, emit = make_emitter()
+    bridge = ServerBridge(DEFINITION, table.workers(), emit)
+
+    bridge.submit({"type": "REQUEST", "payload": {"segment": "seg1"}})
+    wait_event(check_gate["started"])
+    check_gate["release"].set()
+    wait_event(produce_gate["started"])
+    assert bridge.get_state("seg1")["value"] == "producing.running"
+    assert produced_signal_still_clear(produce_gate) is True
+
+    # BEFORE cancel: pause/resume run as separate side-effect records only.
+    pause = bridge.submit({"type": "THROTTLE_PAUSE", "payload": {"segment": "seg1"}})
+    assert pause["state"]["value"] == "producing.throttled"
+    wait_event(pause_gate["started"])
+    assert produce_gate["signal"].is_set() is False
+    assert table.call_count("produce-segment") == 1
+
+    resume = bridge.submit({"type": "THROTTLE_RESUME", "payload": {"segment": "seg1"}})
+    assert resume["state"]["value"] == "producing.running"
+    wait_event(resume_gate["started"])
+    assert produce_gate["signal"].is_set() is False
+    assert table.call_count("produce-segment") == 1
+    assert bridge.get_state("seg1")["value"] == "producing.running"
+    assert emitted == []
+
+    # DURING real produce cancel: worker signal is set and state becomes cancelled.
+    cancelled = bridge.cancel("produce")
+    assert cancelled >= 1
+    assert produce_gate["signal"].is_set() is True
+    assert bridge.get_state("seg1") == {"value": "cancelled", "context": {}, "epochId": 1}
+    assert bridge.stats()["active_keys"] == 0
+    assert bridge.stats()["waiters"] == 0
+
+    # AFTER: late produce result is suppressed; close joins and stats clear.
+    produce_gate["release"].set()
+    bridge.close()
+    assert emitted == []
+    assert bridge.stats() == ZERO
+    assert table.call_count("produce-segment") == 1
+    assert table.call_count("serve-segment") == 0
 
 
 def test_close_cancels_all_keys_clears_maps_and_rejects_further_work() -> None:

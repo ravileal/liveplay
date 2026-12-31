@@ -38,6 +38,16 @@ def _validate_epoch(epoch_id: object) -> int | None:
     return epoch_id
 
 
+def _validate_op(op: object) -> str | None:
+    if op is None:
+        return None
+    if not isinstance(op, str):
+        raise TypeError("Cancellation op must be a string when provided")
+    if len(op) == 0:
+        raise ValueError("Cancellation op must be a non-empty string")
+    return op
+
+
 class CancellationToken:
     """Handle for one active cancellation scope."""
 
@@ -47,11 +57,13 @@ class CancellationToken:
         channel: str,
         key: str | None = None,
         epoch_id: int | None = None,
+        op: str | None = None,
     ) -> None:
         self._registry = registry
         self.channel = channel
         self.key = key
         self.epoch_id = epoch_id
+        self.op = op
         self.signal = threading.Event()
 
     @property
@@ -69,8 +81,8 @@ class CancellationToken:
 
     def __repr__(self) -> str:
         return (
-            f"CancellationToken(channel={self.channel!r}, key={self.key!r}, "
-            f"epoch_id={self.epoch_id!r}, cancelled={self.is_set()})"
+            f"CancellationToken(channel={self.channel!r}, op={self.op!r}, "
+            f"key={self.key!r}, epoch_id={self.epoch_id!r}, cancelled={self.is_set()})"
         )
 
 
@@ -85,22 +97,26 @@ class CancellationRegistry:
         token.signal.set()
 
     def register(
-        self, channel: str, key: str | None = None, epoch_id: int | None = None
+        self,
+        channel: str,
+        key: str | None = None,
+        epoch_id: int | None = None,
+        op: str | None = None,
     ) -> CancellationToken:
         channel = _validate_channel(channel)
         key = _validate_key(key)
         epoch_id = _validate_epoch(epoch_id)
+        op = _validate_op(op)
         with self._lock:
             kept: list[CancellationToken] = []
             for existing in self._tokens:
-                same_scope = existing.channel == channel and (
-                    key is None or existing.key is None or existing.key == key
-                )
-                if same_scope:
+                same_op = op is None or existing.op is None or existing.op == op
+                same_key = key is None or existing.key is None or existing.key == key
+                if existing.channel == channel and same_op and same_key:
                     self._cancel_locked(existing)
                 else:
                     kept.append(existing)
-            token = CancellationToken(self, channel, key, epoch_id)
+            token = CancellationToken(self, channel, key, epoch_id, op)
             kept.append(token)
             self._tokens = kept
             return token
@@ -112,16 +128,18 @@ class CancellationRegistry:
         *,
         key: str | None = None,
         epoch_id: int | None = None,
+        op: str | None = None,
     ) -> Any:
         if run is not None and not callable(run):
             raise TypeError("Cancellation run must be callable")
-        token = self.register(channel, key=key, epoch_id=epoch_id)
+        token = self.register(channel, key=key, epoch_id=epoch_id, op=op)
         if run is None:
             return token
         context = {
             "signal": token.signal,
             "token": token,
             "channel": token.channel,
+            "op": token.op,
             "key": token.key,
             "epoch_id": token.epoch_id,
         }
@@ -157,6 +175,7 @@ class CancellationRegistry:
         epoch_id: int | None = None,
         *,
         key: str | None = None,
+        op: str | None = None,
     ) -> bool:
         if not isinstance(channel, str) or len(channel) == 0:
             return False
@@ -166,6 +185,8 @@ class CancellationRegistry:
             return False
         if key is not None and (not isinstance(key, str) or len(key) == 0):
             return False
+        if op is not None and (not isinstance(op, str) or len(op) == 0):
+            return False
         cancelled = False
         with self._lock:
             kept: list[CancellationToken] = []
@@ -173,6 +194,8 @@ class CancellationRegistry:
                 matches = token.channel == channel
                 if matches and key is not None:
                     matches = token.key == key
+                if matches and op is not None:
+                    matches = token.op == op
                 if matches and epoch_id is not None:
                     matches = token.epoch_id == epoch_id
                 if matches:
