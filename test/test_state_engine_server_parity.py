@@ -310,8 +310,43 @@ def _adapter_cleanup(adapter, *, include_emitted=False):
         "stats": stats,
         "resources_zero": resources_ok,
         "resources": counts,
-        "shared_zero": not shared and not getattr(adapter, "_shared", {}),
+        "shared_zero": not shared,
     }
+
+
+def _observe_legacy_waiters():
+    """Patch _WaitSlot so a follower's Event.wait signals waiter-entered."""
+    entered = threading.Event()
+
+    class _ObservedEvent(threading.Event):
+        def wait(self, timeout=None):
+            entered.set()
+            return super().wait(timeout)
+
+    class _ObservedSlot(stream_mod._WaitSlot):
+        __slots__ = ()
+
+        def __init__(self):
+            super().__init__()
+            self.event = _ObservedEvent()
+
+    return entered, mock.patch.object(stream_mod, "_WaitSlot", _ObservedSlot)
+
+
+def _wait_shared_follower(adapter, segment, timeout=2.0):
+    """Block until the adapter has a follower waiting on *segment*."""
+    deadline = time.monotonic() + timeout
+    with adapter._cond:
+        while True:
+            shared = adapter._shared_ops.get(segment)
+            if shared is not None and shared.get("followers", 0) > 0:
+                return
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise AssertionError(
+                    "follower did not join shared operation %s" % segment
+                )
+            adapter._cond.wait(remaining)
 
 
 class ParityBase(unittest.TestCase):
@@ -344,12 +379,11 @@ class ParityBase(unittest.TestCase):
             return None
         return adapter.session_key(HASH, 0)
 
-    @staticmethod
-    def assert_clean(extra):
-        self_clean = extra["cleanup"]
-        assert self_clean["stats"] == ZERO_STATS, self_clean
-        assert self_clean["resources_zero"] is True, self_clean
-        assert self_clean["shared_zero"] is True, self_clean
+    def assert_clean(self, extra):
+        cleanup = extra["cleanup"]
+        self.assertEqual(cleanup["stats"], ZERO_STATS, cleanup)
+        self.assertTrue(cleanup["resources_zero"], cleanup)
+        self.assertTrue(cleanup["shared_zero"], cleanup)
 
 
 class SeekDemandParityTest(ParityBase):
@@ -394,15 +428,19 @@ class SeekDemandParityTest(ParityBase):
             before = _entry_snapshot(entry, proc)
             result = engine.hls_seek_demand(HASH, 0, 40.0)
             after = _entry_snapshot(entry, proc)
+            extra = {}
+            adapter = getattr(engine, "_state_engine_adapter", None)
+            if adapter is not None:
+                extra["cleanup"] = _adapter_cleanup(adapter)
             return {
                 "before": before,
                 "result": result,
                 "after": after,
                 "spawns": _spawn_snapshot(calls),
                 "files": _files(out_dir),
-            }, {}
+            }, extra
 
-        common, _extras = self.run_both(scenario)
+        common, extras = self.run_both(scenario)
         result = common["legacy"]
         self.assertTrue(result["result"])
         self.assertEqual(result["spawns"][0]["start_segment"], 10)
@@ -419,6 +457,7 @@ class SeekDemandParityTest(ParityBase):
         self.assertNotIn("seg00010.m4s", result["files"])
         for index in (0, 5, 20, 21):
             self.assertIn("seg%05d.m4s" % index, result["files"])
+        self.assert_clean(extras["engine"])
 
     def test_beyond_frontier_restarts_throttled_proc_with_sigcont_first(self):
         def scenario(_tmp, engine, _mode):
@@ -427,15 +466,19 @@ class SeekDemandParityTest(ParityBase):
             before = _entry_snapshot(entry, proc)
             result = engine.hls_seek_demand(HASH, 0, 80.0)
             after = _entry_snapshot(entry, proc)
+            extra = {}
+            adapter = getattr(engine, "_state_engine_adapter", None)
+            if adapter is not None:
+                extra["cleanup"] = _adapter_cleanup(adapter)
             return {
                 "before": before,
                 "result": result,
                 "after": after,
                 "spawns": _spawn_snapshot(calls),
                 "files": _files(out_dir),
-            }, {}
+            }, extra
 
-        common, _extras = self.run_both(scenario)
+        common, extras = self.run_both(scenario)
         result = common["legacy"]
         self.assertTrue(result["before"]["throttled"])
         self.assertTrue(result["result"])
@@ -457,6 +500,7 @@ class SeekDemandParityTest(ParityBase):
         self.assertEqual(len(result["spawns"]), 1)
         self.assertEqual(result["after"]["old_proc_events"].count(
             ("terminate",)), 1)
+        self.assert_clean(extras["engine"])
 
     def test_invalid_seconds_and_missing_session(self):
         invalid = (-1, -0.5, float("nan"), float("inf"), True, "30", None)
@@ -490,16 +534,21 @@ class SeekDemandParityTest(ParityBase):
 
         def missing(_tmp, engine, _mode):
             result = engine.hls_seek_demand(HASH, 0, 30.0)
+            extra = {}
+            adapter = getattr(engine, "_state_engine_adapter", None)
+            if adapter is not None:
+                extra["cleanup"] = _adapter_cleanup(adapter)
             return {
                 "result": result,
                 "sessions": sorted(engine._hls),
                 "files": _files(engine._hls_out_dir(HASH, 0)),
-            }, {}
+            }, extra
 
-        common_missing, _extras_missing = self.run_both(missing)
+        common_missing, extras_missing = self.run_both(missing)
         self.assertFalse(common_missing["legacy"]["result"])
         self.assertEqual(common_missing["legacy"]["sessions"], [])
         self.assertEqual(common_missing["legacy"]["files"], [])
+        self.assert_clean(extras_missing["engine"])
 
 
 class ThrottleParityTest(ParityBase):
@@ -588,6 +637,11 @@ class ThrottleParityTest(ParityBase):
                 before = _entry_snapshot(entry, proc)
                 stopped = engine.stop_session(HASH, 0)
                 after = _entry_snapshot(entry, proc)
+            extra = {}
+            adapter = getattr(engine, "_state_engine_adapter", None)
+            if adapter is not None:
+                wait_until(lambda: adapter.stats() == ZERO_STATS, timeout=2.0)
+                extra["cleanup"] = _adapter_cleanup(adapter)
             return {
                 "before": before,
                 "stopped": stopped,
@@ -595,9 +649,9 @@ class ThrottleParityTest(ParityBase):
                 "in_memory": list(engine._hls),
                 "proc_events": _proc_events(proc),
                 "throttled_after": entry.throttled,
-            }, {}
+            }, extra
 
-        common, _extras = self.run_both(scenario)
+        common, extras = self.run_both(scenario)
         result = common["legacy"]
         self.assertTrue(result["before"]["throttled"])
         self.assertTrue(result["stopped"])
@@ -610,6 +664,7 @@ class ThrottleParityTest(ParityBase):
                         events.index(("terminate",)))
         self.assertNotIn(("signal", "SIGCONT"),
                          events[:events.index(("signal", "SIGCONT"))])
+        self.assert_clean(extras["engine"])
 
 
 class WaitParityTest(ParityBase):
@@ -617,6 +672,15 @@ class WaitParityTest(ParityBase):
         def scenario(_tmp, engine, _mode):
             out_dir, entry, proc = _seed_run(engine, produced=1)
             before = _entry_snapshot(entry, proc)
+            during = []
+            original_gone = engine._remuxer_gone
+
+            def wrapped_gone(hash_str, index):
+                if not during:
+                    during.append(_entry_snapshot(entry, proc))
+                return original_gone(hash_str, index)
+
+            engine._remuxer_gone = wrapped_gone
             started = time.monotonic()
             status, headers, body = _hls_http(
                 engine, "seg00042.m4s", timeout_override=0.15)
@@ -628,6 +692,7 @@ class WaitParityTest(ParityBase):
                 extra["cleanup"] = _adapter_cleanup(adapter)
             return {
                 "before": before,
+                "during": during[0] if during else None,
                 "status": status,
                 "headers": headers,
                 "body": body,
@@ -646,6 +711,11 @@ class WaitParityTest(ParityBase):
         self.assertIn(b"segment not ready", result["body"])
         self.assertTrue(result["waited"])
         self.assertTrue(result["bounded"])
+        # DURING: wait active, marker set, process alive and untouched.
+        self.assertIsNotNone(result["during"])
+        self.assertEqual(result["during"]["requested_segment"], 42)
+        self.assertTrue(result["during"]["proc_is_old"])
+        self.assertEqual(result["during"]["current_proc_events"], [])
         # The request marker advances to the requested segment; the process
         # stays alive and untouched (no restart/kill/throttle side effect).
         self.assertEqual(result["after"]["requested_segment"], 42)
@@ -660,11 +730,15 @@ class WaitParityTest(ParityBase):
         def scenario(_tmp, engine, _mode):
             out_dir, entry, proc = _seed_run(engine, produced=1)
             before = _entry_snapshot(entry, proc)
+            before_files = _files(out_dir)
             started = threading.Event()
             wrote = threading.Event()
+            during = []
             original_gone = engine._remuxer_gone
 
             def wrapped_gone(hash_str, index):
+                if not during:
+                    during.append(_entry_snapshot(entry, proc))
                 started.set()
                 return original_gone(hash_str, index)
 
@@ -687,6 +761,8 @@ class WaitParityTest(ParityBase):
                 extra["cleanup"] = _adapter_cleanup(adapter)
             return {
                 "before": before,
+                "before_files": before_files,
+                "during": during[0] if during else None,
                 "status": status,
                 "headers": headers,
                 "body": body,
@@ -703,6 +779,10 @@ class WaitParityTest(ParityBase):
         self.assertIn("video/mp4", result["headers"].get("content-type", ""))
         self.assertTrue(result["wrote"])
         self.assertFalse(result["worker_alive"])
+        # DURING: wait active with no segment yet; AFTER: segment present.
+        self.assertIsNotNone(result["during"])
+        self.assertEqual(result["during"]["requested_segment"], 42)
+        self.assertNotIn("seg00042.m4s", result["before_files"])
         self.assertEqual(result["after"]["requested_segment"], 42)
         self.assertTrue(result["after"]["proc_is_old"])
         self.assertFalse(result["after"]["throttled"])
@@ -713,6 +793,7 @@ class WaitParityTest(ParityBase):
     def test_nowait_request_is_not_blocked_by_active_wait(self):
         def scenario(tmp, engine, _mode):
             out_dir, entry, proc = _seed_run(engine, produced=1)
+            before = _entry_snapshot(entry, proc)
             started = threading.Event()
             original_nudge = engine._nudge_for_hls
 
@@ -735,6 +816,7 @@ class WaitParityTest(ParityBase):
                 waiter = threading.Thread(target=run_wait, daemon=True)
                 waiter.start()
                 wait_event(started)
+                during = _entry_snapshot(entry, proc)
                 started_at = time.monotonic()
                 try:
                     engine.hls_ready_file(HASH, 0, "seg00042.m4s", wait=False)
@@ -748,11 +830,15 @@ class WaitParityTest(ParityBase):
                 _touch(out_dir, "seg00042.m4s", b"late")
                 waiter.join(2.0)
                 alive = waiter.is_alive()
+            after = _entry_snapshot(entry, proc)
             extra = {}
             adapter = getattr(engine, "_state_engine_adapter", None)
             if adapter is not None:
                 extra["cleanup"] = _adapter_cleanup(adapter)
             return {
+                "before": before,
+                "during": during,
+                "after": after,
                 "nowait": nowait,
                 "nowait_fast": elapsed < 0.5,
                 "wait_outcome": wait_outcome,
@@ -762,6 +848,12 @@ class WaitParityTest(ParityBase):
 
         common, extras = self.run_both(scenario)
         result = common["legacy"]
+        self.assertEqual(result["before"]["requested_segment"], -1)
+        self.assertEqual(result["during"]["requested_segment"], 42)
+        self.assertTrue(result["during"]["proc_is_old"])
+        self.assertEqual(result["during"]["current_proc_events"], [])
+        self.assertEqual(result["after"]["requested_segment"], 42)
+        self.assertTrue(result["after"]["proc_is_old"])
         self.assertEqual(result["nowait"][0], "error")
         self.assertEqual(result["nowait"][1], "FileNotFoundError")
         self.assertTrue(result["nowait"][2].endswith(
@@ -783,6 +875,11 @@ class WaitParityTest(ParityBase):
             lead_calls = []
             results = []
             errors = []
+            adapter = getattr(engine, "_state_engine_adapter", None)
+            legacy_entered = None
+            slot_patch = None
+            if adapter is None:
+                legacy_entered, slot_patch = _observe_legacy_waiters()
 
             def probe():
                 probe_calls.append(1)
@@ -801,17 +898,27 @@ class WaitParityTest(ParityBase):
 
             first = threading.Thread(target=run_wait, daemon=True)
             second = threading.Thread(target=run_wait, daemon=True)
-            first.start()
-            wait_event(entered)
-            second.start()
-            # Give the second waiter time to enter the shared wait / segment
-            # gate while the first probe is still blocked.
-            time.sleep(0.05)
-            release.set()
-            first.join(2.0)
-            second.join(2.0)
+            if slot_patch is not None:
+                slot_patch.start()
+            try:
+                first.start()
+                wait_event(entered)
+                second.start()
+                # Deterministic waiter-entered signal: legacy follower waits
+                # on the observed _WaitSlot event; engine follower joins the
+                # adapter shared operation.
+                if adapter is None:
+                    wait_event(legacy_entered)
+                else:
+                    _wait_shared_follower(adapter, "wait:" + repr(key))
+                during_wait_slots = len(engine._waits)
+                release.set()
+                first.join(2.0)
+                second.join(2.0)
+            finally:
+                if slot_patch is not None:
+                    slot_patch.stop()
             extra = {}
-            adapter = getattr(engine, "_state_engine_adapter", None)
             if adapter is not None:
                 extra["cleanup"] = _adapter_cleanup(adapter)
             return {
@@ -819,6 +926,7 @@ class WaitParityTest(ParityBase):
                 "errors": errors,
                 "probe_calls": len(probe_calls),
                 "lead_calls": len(lead_calls),
+                "during_wait_slots": during_wait_slots,
                 "alive": [first.is_alive(), second.is_alive()],
                 "wait_slots": len(engine._waits),
             }, extra
@@ -829,8 +937,262 @@ class WaitParityTest(ParityBase):
         self.assertEqual(result["errors"], [])
         self.assertEqual(result["probe_calls"], 1)
         self.assertEqual(result["lead_calls"], 1)
+        self.assertEqual(result["during_wait_slots"], 1)
         self.assertEqual(result["alive"], [False, False])
         self.assertEqual(result["wait_slots"], 0)
+        self.assert_clean(extras["engine"])
+
+    def test_follower_takes_over_after_leader_timeout_with_own_budget(self):
+        def scenario(_tmp, engine, _mode):
+            key = ("hls", HASH, 0, "seg00042.m4s")
+            leader_timeout = 0.25
+            follower_timeout = 0.6
+            leader_entered = threading.Event()
+            leader_probe_calls = []
+            follower_probe_calls = []
+            adapter = getattr(engine, "_state_engine_adapter", None)
+            legacy_entered = None
+            slot_patch = None
+            if adapter is None:
+                legacy_entered, slot_patch = _observe_legacy_waiters()
+
+            def leader_probe():
+                leader_probe_calls.append(1)
+                leader_entered.set()
+                return False
+
+            def follower_probe():
+                follower_probe_calls.append(1)
+                return False
+
+            results = {}
+            elapsed = {}
+
+            def run(name, probe, timeout):
+                started_at = time.monotonic()
+                results[name] = engine._coalesce(key, probe, timeout)
+                elapsed[name] = time.monotonic() - started_at
+
+            with mock.patch.object(stream_mod, "SEGMENT_POLL_INTERVAL", 0.02):
+                if slot_patch is not None:
+                    slot_patch.start()
+                try:
+                    leader = threading.Thread(
+                        target=run,
+                        args=("leader", leader_probe, leader_timeout),
+                        daemon=True,
+                    )
+                    follower = threading.Thread(
+                        target=run,
+                        args=("follower", follower_probe, follower_timeout),
+                        daemon=True,
+                    )
+                    leader.start()
+                    wait_event(leader_entered)
+                    follower.start()
+                    if adapter is None:
+                        wait_event(legacy_entered)
+                    else:
+                        _wait_shared_follower(adapter, "wait:" + repr(key))
+                    during_wait_slots = len(engine._waits)
+                    leader.join(2.0)
+                    follower.join(2.0)
+                finally:
+                    if slot_patch is not None:
+                        slot_patch.stop()
+            extra = {}
+            if adapter is not None:
+                extra["cleanup"] = _adapter_cleanup(adapter)
+            return {
+                "results": results,
+                "alive": [leader.is_alive(), follower.is_alive()],
+                "during_wait_slots": during_wait_slots,
+                "leader_band": 0.15 <= elapsed["leader"] < 0.5,
+                "follower_band": 0.45 <= elapsed["follower"] < 1.5,
+                "leader_probe_positive": len(leader_probe_calls) >= 1,
+                "follower_probe_positive": len(follower_probe_calls) >= 1,
+                "wait_slots": len(engine._waits),
+            }, extra
+
+        common, extras = self.run_both(scenario)
+        result = common["legacy"]
+        self.assertEqual(result["results"], {"leader": False, "follower": False})
+        self.assertEqual(result["alive"], [False, False])
+        self.assertEqual(result["during_wait_slots"], 1)
+        self.assertTrue(result["leader_band"])
+        # Follower keeps its own budget: not the leader's early timeout.
+        self.assertTrue(result["follower_band"])
+        self.assertTrue(result["leader_probe_positive"])
+        self.assertTrue(result["follower_probe_positive"])
+        self.assertEqual(result["wait_slots"], 0)
+        self.assert_clean(extras["engine"])
+
+    def test_ready_follower_reprobes_after_leader_timeout(self):
+        def scenario(tmp, engine, _mode):
+            out_dir, entry, proc = _seed_run(engine, produced=1)
+            started = threading.Event()
+            original_nudge = engine._nudge_for_hls
+
+            def wrapped_nudge(hash_str, index):
+                started.set()
+                return original_nudge(hash_str, index)
+
+            engine._nudge_for_hls = wrapped_nudge
+            outcomes = {}
+            adapter = getattr(engine, "_state_engine_adapter", None)
+            legacy_entered = None
+            slot_patch = None
+            if adapter is None:
+                legacy_entered, slot_patch = _observe_legacy_waiters()
+
+            def run(name, timeout):
+                try:
+                    path = engine.hls_ready_file(
+                        HASH, 0, "seg00042.m4s", timeout=timeout)
+                    outcomes[name] = ("ok", os.path.basename(path))
+                except Exception as exc:  # noqa: BLE001 - parity observation
+                    outcomes[name] = (
+                        "error", type(exc).__name__,
+                        str(exc).replace(tmp, "<tmp>"),
+                    )
+
+            with mock.patch.object(stream_mod, "SEGMENT_POLL_INTERVAL", 0.02):
+                if slot_patch is not None:
+                    slot_patch.start()
+                try:
+                    leader = threading.Thread(
+                        target=run, args=("leader", 0.25), daemon=True)
+                    follower = threading.Thread(
+                        target=run, args=("follower", 0.8), daemon=True)
+                    leader.start()
+                    wait_event(started)
+                    follower.start()
+                    if adapter is None:
+                        wait_event(legacy_entered)
+                    else:
+                        _wait_shared_follower(
+                            adapter,
+                            "ready:%s:seg00042.m4s" % self.session(engine),
+                        )
+                    leader.join(2.0)
+                    leader_finished = not leader.is_alive()
+                    follower_alive_at_leader_done = follower.is_alive()
+                    _touch(out_dir, "seg00042.m4s", b"late")
+                    follower.join(2.0)
+                finally:
+                    if slot_patch is not None:
+                        slot_patch.stop()
+            extra = {}
+            if adapter is not None:
+                extra["cleanup"] = _adapter_cleanup(adapter)
+            return {
+                "outcomes": outcomes,
+                "leader_finished": leader_finished,
+                "follower_alive_at_leader_done": follower_alive_at_leader_done,
+                "alive": [leader.is_alive(), follower.is_alive()],
+                "files": _files(out_dir),
+            }, extra
+
+        common, extras = self.run_both(scenario)
+        result = common["legacy"]
+        self.assertEqual(result["outcomes"]["leader"][0], "error")
+        self.assertEqual(result["outcomes"]["leader"][1], "FileNotFoundError")
+        self.assertEqual(result["outcomes"]["follower"],
+                         ("ok", "seg00042.m4s"))
+        self.assertTrue(result["leader_finished"])
+        # POSITIVE: follower was still alive after leader timed out and
+        # re-probed/took over until the segment appeared.
+        self.assertTrue(result["follower_alive_at_leader_done"])
+        self.assertEqual(result["alive"], [False, False])
+        self.assertIn("seg00042.m4s", result["files"])
+        self.assert_clean(extras["engine"])
+
+    def test_ready_follower_short_timeout_errors_before_leader(self):
+        def scenario(tmp, engine, _mode):
+            out_dir, entry, proc = _seed_run(engine, produced=1)
+            started = threading.Event()
+            original_nudge = engine._nudge_for_hls
+
+            def wrapped_nudge(hash_str, index):
+                started.set()
+                return original_nudge(hash_str, index)
+
+            engine._nudge_for_hls = wrapped_nudge
+            outcomes = {}
+            follower_elapsed = []
+            adapter = getattr(engine, "_state_engine_adapter", None)
+            legacy_entered = None
+            slot_patch = None
+            if adapter is None:
+                legacy_entered, slot_patch = _observe_legacy_waiters()
+
+            def run(name, timeout):
+                try:
+                    path = engine.hls_ready_file(
+                        HASH, 0, "seg00042.m4s", timeout=timeout)
+                    outcomes[name] = ("ok", os.path.basename(path))
+                except Exception as exc:  # noqa: BLE001 - parity observation
+                    outcomes[name] = (
+                        "error", type(exc).__name__,
+                        str(exc).replace(tmp, "<tmp>"),
+                    )
+
+            with mock.patch.object(stream_mod, "SEGMENT_POLL_INTERVAL", 0.02):
+                if slot_patch is not None:
+                    slot_patch.start()
+                try:
+                    leader = threading.Thread(
+                        target=run, args=("leader", 0.8), daemon=True)
+                    leader.start()
+                    wait_event(started)
+                    follower_started = time.monotonic()
+
+                    def run_follower():
+                        run("follower", 0.2)
+                        follower_elapsed.append(
+                            time.monotonic() - follower_started)
+
+                    follower = threading.Thread(
+                        target=run_follower, daemon=True)
+                    follower.start()
+                    if adapter is None:
+                        wait_event(legacy_entered)
+                    else:
+                        _wait_shared_follower(
+                            adapter,
+                            "ready:%s:seg00042.m4s" % self.session(engine),
+                        )
+                    follower.join(2.0)
+                    leader_alive_when_follower_done = leader.is_alive()
+                    _touch(out_dir, "seg00042.m4s", b"late")
+                    leader.join(2.0)
+                finally:
+                    if slot_patch is not None:
+                        slot_patch.stop()
+            extra = {}
+            if adapter is not None:
+                extra["cleanup"] = _adapter_cleanup(adapter)
+            return {
+                "outcomes": outcomes,
+                "follower_band": (bool(follower_elapsed)
+                                  and 0.12 <= follower_elapsed[0] < 0.5),
+                "leader_alive_when_follower_done":
+                    leader_alive_when_follower_done,
+                "alive": [leader.is_alive(), follower.is_alive()],
+                "files": _files(out_dir),
+            }, extra
+
+        common, extras = self.run_both(scenario)
+        result = common["legacy"]
+        self.assertEqual(result["outcomes"]["follower"][0], "error")
+        self.assertEqual(result["outcomes"]["follower"][1], "FileNotFoundError")
+        self.assertEqual(result["outcomes"]["leader"],
+                         ("ok", "seg00042.m4s"))
+        # Shorter follower times out at its own bound, not the leader's.
+        self.assertTrue(result["follower_band"])
+        self.assertTrue(result["leader_alive_when_follower_done"])
+        self.assertEqual(result["alive"], [False, False])
+        self.assertIn("seg00042.m4s", result["files"])
         self.assert_clean(extras["engine"])
 
 
@@ -919,19 +1281,24 @@ class SessionStopParityTest(ParityBase):
             before = _entry_snapshot(entry, proc)
             result = engine.stop_session(OTHER_HASH, 0)
             after = _entry_snapshot(entry, proc)
+            extra = {}
+            adapter = getattr(engine, "_state_engine_adapter", None)
+            if adapter is not None:
+                extra["cleanup"] = _adapter_cleanup(adapter)
             return {
                 "result": result,
                 "before": before,
                 "after": after,
                 "in_memory": list(engine._hls),
-            }, {}
+            }, extra
 
-        common, _extras = self.run_both(scenario)
+        common, extras = self.run_both(scenario)
         result = common["legacy"]
         self.assertFalse(result["result"])
         self.assertEqual(result["before"], result["after"])
         self.assertEqual(result["in_memory"], [KEY])
         self.assertEqual(result["after"]["current_proc_events"], [])
+        self.assert_clean(extras["engine"])
 
 
 class RestartBackoffParityTest(ParityBase):
@@ -952,21 +1319,26 @@ class RestartBackoffParityTest(ParityBase):
             before = _entry_snapshot(entry, dead)
             playlist = engine.ensure_hls(HASH, 0)
             after = _entry_snapshot(entry, dead)
+            extra = {}
+            adapter = getattr(engine, "_state_engine_adapter", None)
+            if adapter is not None:
+                extra["cleanup"] = _adapter_cleanup(adapter)
             return {
                 "playlist": os.path.basename(playlist),
                 "before": before,
                 "after": after,
                 "spawns": _spawn_snapshot(calls),
                 "still_in_memory": list(engine._hls),
-            }, {}
+            }, extra
 
-        common, _extras = self.run_both(scenario)
+        common, extras = self.run_both(scenario)
         result = common["legacy"]
         self.assertEqual(result["before"], result["after"])
         self.assertEqual(result["spawns"], [])
         self.assertEqual(result["still_in_memory"], [KEY])
         self.assertFalse(result["after"]["proc_is_none"])
         self.assertNotIn(("terminate",), result["after"]["current_proc_events"])
+        self.assert_clean(extras["engine"])
 
     def test_backoff_elapsed_spawns_new_run_with_expected_delay(self):
         def scenario(tmp, engine, _mode):
@@ -983,19 +1355,27 @@ class RestartBackoffParityTest(ParityBase):
                 "name": "episode.mkv", "length": 4096, "bytesCompleted": 0}
             calls = _spawn_recorder(engine)
             now = time.monotonic()
+            before = _entry_snapshot(entry, dead)
             playlist = engine.ensure_hls(HASH, 0)
             fresh = engine._hls[KEY]
+            after = _entry_snapshot(fresh, dead)
             delay = round(fresh.next_try - now, 1)
+            extra = {}
+            adapter = getattr(engine, "_state_engine_adapter", None)
+            if adapter is not None:
+                extra["cleanup"] = _adapter_cleanup(adapter)
             return {
                 "playlist": os.path.basename(playlist),
+                "before": before,
+                "after": after,
                 "spawns": _spawn_snapshot(calls),
                 "delay": delay,
                 "fresh_proc_alive": fresh.proc.poll() is None,
                 "fresh_restarts": fresh.restarts,
                 "entry_replaced": fresh is not entry,
-            }, {}
+            }, extra
 
-        common, _extras = self.run_both(scenario)
+        common, extras = self.run_both(scenario)
         result = common["legacy"]
         self.assertEqual(len(result["spawns"]), 1)
         self.assertEqual(result["spawns"][0]["start_segment"], 0)
@@ -1004,6 +1384,9 @@ class RestartBackoffParityTest(ParityBase):
         self.assertTrue(result["fresh_proc_alive"])
         self.assertTrue(result["entry_replaced"])
         self.assertAlmostEqual(result["delay"], 12.0, delta=0.5)
+        self.assertFalse(result["before"]["proc_is_none"])
+        self.assertFalse(result["after"]["proc_is_old"])
+        self.assert_clean(extras["engine"])
 
 
 class SpawnErrorParityTest(ParityBase):

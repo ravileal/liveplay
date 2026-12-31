@@ -27,11 +27,17 @@ delegação: o adapter não reimplementa argv de ffmpeg, composição de playlis
 histerese de throttle ou restart. Esperas concorrentes na mesma chave
 (`_coalesce` e `hls_ready_file` com `wait=True`) compartilham a operação líder
 (líder no `ServerBridge`, seguidores no mesmo resultado/erro/cancelamento), em
-vez de rodar N loops sequenciais; cancelar a sessão cancela a chave e acorda
-todos os seguidores (o cancelamento vira `FileNotFoundError`, como no legado).
-`hls_ready_file(wait=False)` usa chave própria e responde na hora, sem ficar
-atrás de uma espera ativa no mesmo arquivo. Operações de escrita por segmento
-(`ensure`, `seek`, `restart`) continuam serializadas por chave.
+vez de rodar N loops sequenciais; cada follower mantém o próprio deadline e,
+se o líder termina ou dá timeout antes, re-proba e assume o loop com o budget
+que sobrou (como no `_coalesce_impl` legado). Cancelar a sessão cancela a
+chave e acorda todos os seguidores: `hls_ready_file` levanta
+`FileNotFoundError` (rota 503/404) e `_coalesce` retorna `False`, como no
+caminho legado. `hls_ready_file(wait=False)` usa chave própria (`ready-now:`)
+e responde na hora, sem ficar atrás de uma espera ativa no mesmo arquivo; o
+bridge mantém o estado dessas chaves no mapa interno `_states` até o
+`close()`, enquanto os mapas do adapter são limpos a cada operação. Operações
+de escrita por segmento (`ensure`, `seek`, `restart`) continuam serializadas
+por chave.
 
 Paridade exigida entre flag `0` e flag `1` (ver
 `test/test_state_engine_server_parity.py`): mesmo resultado/HTTP
