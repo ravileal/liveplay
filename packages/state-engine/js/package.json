@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.js"
   },
+  "contractVersion": 1,
   "engines": {
     "node": ">=18"
   },

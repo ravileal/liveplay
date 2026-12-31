@@ -209,6 +209,10 @@ REQUEST(channel, key, payload)
 
 ## Documentos relacionados
 
+- `docs/state-engine/api.md` — superfície pública congelada, assinaturas, erros,
+  garantias e fronteiras por camada.
+- `docs/state-engine/decisions.md` — duas linguagens + contrato JSON, opções
+  descartadas e decisões de empacotamento/extração.
 - `docs/state-engine/protocol.md` — formato do chart, evento, efeito, decisão,
   envelopes de transporte, rejeições e serialização JSON.
 - `docs/state-engine/runtime-and-bridge.md` — fluxo cliente↔servidor, protocolo
