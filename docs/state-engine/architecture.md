@@ -16,9 +16,9 @@ contrato JSON v1 vive em `packages/state-engine/contract/`.
 - Integração no liveplay só existe nas ondas 5 (servidor) e 6 (player), atrás
   de flag com default desligado; até o fim da onda 4 o módulo é autocontido.
 - Estado atual da implementação: ondas 0 e 1 concluídas e camadas 3 (runtime
-  cliente, fase 2.1), 4 (ponte servidor, fase 2.2), 5 (strategies, fase 2.3) e
-  protocolo/serialização + integração fake cliente↔servidor (fase 2.4)
-  implementados.
+  cliente, fase 2.1), 4 (ponte servidor, fase 2.2), 5 (strategies, fase 2.3),
+  protocolo/serialização + integração fake cliente↔servidor (fase 2.4) e
+  jornadas cliente J1–J11 (fase 3.2) implementados.
 
 ## Camadas
 
@@ -96,6 +96,9 @@ contrato JSON v1 vive em `packages/state-engine/contract/`.
   assinante é isolada e reportada (`onError` opcional e retorno de `emit`) sem
   derrubar o motor nem os demais assinantes. `createObserver().size` é o número
   de assinaturas ativas.
+- `ENDED` aceito que leva o estado a `ended` cancela todos os canais ativos e
+  limpa entradas/assinaturas do observer depois de notificar o evento; o
+  runtime continua utilizável (novo `LOAD` + nova assinatura).
 - `dispose` cancela primeiro os canais pré-existentes (`cancelAll`) e só então
   despacha o evento `DISPOSE` quando não está em drain; os efeitos gerados pelo
   `DISPOSE` (ex.: `stop-session`) executam com um signal novo, não rastreado e

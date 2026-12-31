@@ -1,30 +1,33 @@
 # Jornadas de domínio — catálogo, formato de cenário e harness determinístico
 
-Documento inicial da Onda 3 (task 3.1). O harness e o catálogo vivem em
+Documento da Onda 3. O harness e o catálogo vivem em
 `packages/state-engine/test-harness/`; os cenários J1–J11 são preenchidos nas
-tasks 3.2 (cliente), 3.3 (servidor), 3.4 (loopback) e 3.5 (cobertura).
+tasks 3.2 (cliente, concluída), 3.3 (servidor), 3.4 (loopback) e 3.5
+(cobertura).
 
 ## Catálogo J1–J11
 
 Fonte única: `packages/state-engine/test-harness/scenarios/catalog.json`
 (`version: 1`). Cada jornada tem `id`, `title`, `sides` (superfícies onde
 precisa ser coberta), `scenarios` (ids de cenários que a cobrem) e
-`transitions` (transições cobertas). Na task 3.1 `scenarios` e `transitions`
-estão vazios; as tasks seguintes adicionam cenários e transições.
+`transitions` (transições cobertas). Na task 3.2 `scenarios` já lista os
+cenários cliente `client-*.json`; `transitions` permanece vazio até a task 3.5
+(que calcula a matriz de cobertura) e os cenários de servidor/loopback entram
+nas tasks 3.3/3.4.
 
-| ID | Cenário | Lados obrigatórios | Status 3.1 |
+| ID | Cenário | Lados obrigatórios | Cliente (3.2) |
 |---|---|---|---|
-| J1 | Cold start → load → manifest → playing | cliente, loopback | cenário pendente |
-| J2 | Seek dentro do buffer pousa direto | cliente, servidor | cenário pendente |
-| J3 | Seek além da fronteira → waiting → ready | cliente, servidor | cenário pendente |
-| J4 | Seek para trás em gap (regressão): pede segmento alvo, não mantém pedido antigo, pousa no alvo | cliente, servidor, loopback | cenário pendente |
-| J5 | Rajada/arraste de seek (40 movimentos → 1 commit); último alvo vence | cliente, servidor, loopback | cenário pendente |
-| J6 | Resposta atrasada de epoch antigo não muda estado/UI | cliente, servidor, loopback | cenário pendente |
-| J7 | Pausa/retoma e throttle (`running`/`throttled`) sem estado inconsistente | cliente, servidor | cenário pendente |
-| J8 | Falha transitória → retry → ready; falha terminal → error | cliente, servidor | cenário pendente |
-| J9 | Cancelamento/desconexão libera canal e cancela worker/waiter | cliente, servidor | cenário pendente |
-| J10 | `ENDED`/`DISPOSE`/`close` cancela tudo e zera tokens/timers/observers/stats | cliente, servidor, loopback | cenário pendente |
-| J11 | Prefetch em canal separado é cancelado/preemptado por seek atual | cliente, servidor | cenário pendente |
+| J1 | Cold start → load → manifest → playing | cliente, loopback | `client-j1-cold-start.json` |
+| J2 | Seek dentro do buffer pousa direto | cliente, servidor | `client-j2-seek-in-buffer.json` |
+| J3 | Seek além da fronteira → waiting → ready | cliente, servidor | `client-j3-seek-beyond-frontier.json` |
+| J4 | Seek para trás em gap (regressão): pede segmento alvo, não mantém pedido antigo, pousa no alvo | cliente, servidor, loopback | `client-j4-backward-seek-gap.json` |
+| J5 | Rajada/arraste de seek (40 movimentos → 1 commit); último alvo vence | cliente, servidor, loopback | `client-j5-drag-seek-storm.json` |
+| J6 | Resposta atrasada de epoch antigo não muda estado/UI | cliente, servidor, loopback | `client-j6-stale-epoch-response.json` |
+| J7 | Pausa/retoma e throttle (`running`/`throttled`) sem estado inconsistente | cliente, servidor | `client-j7-pause-resume.json`, `client-j7-buffer-stall.json` |
+| J8 | Falha transitória → retry → ready; falha terminal → error | cliente, servidor | `client-j8-transient-retry.json`, `client-j8-terminal-error.json` |
+| J9 | Cancelamento/desconexão libera canal e cancela worker/waiter | cliente, servidor | `client-j9-cancel-disconnect.json` |
+| J10 | `ENDED`/`DISPOSE`/`close` cancela tudo e zera tokens/timers/observers/stats | cliente, servidor, loopback | `client-j10-ended-dispose.json` |
+| J11 | Prefetch em canal separado é cancelado/preemptado por seek atual | cliente, servidor | `client-j11-prefetch-preempted.json` |
 
 Transições no catálogo usam o objeto `{ "chart", "from", "event", "target" }`
 (mesmos nomes do statechart). A task 3.5 calcula a cobertura
@@ -160,7 +163,12 @@ padrão:
 
 Helpers prontos: `createClientSnapshot({ runtime, transport, observer, clock, server })`
 em JS e `create_server_snapshot(bridge, client, worker_table, keys, clock)` em
-Python.
+Python. `createClientSnapshot` exige conexões explícitas: `observer` com
+`entries[]`, `transport` com `send()` mais `calls[]` e `pending()` (ou
+`server` com `requests[]`, `pending()` e `stats()`), e `clock` com `now()` e
+`pending()`. Qualquer peça ausente ou malformada lança `TypeError` em vez de
+cair em observer/effects/workers vazios; `workers.pending` do transporte fake
+conta apenas chamadas ativas (não liquidadas e não abortadas).
 
 ## Determinismo, tempo virtual e barreiras
 
@@ -200,6 +208,102 @@ Python.
   o mesmo (`dict` ou objeto). `snapshot` é obrigatório; `dispose` roda no
   `finally` mesmo quando uma ação ou expectativa falha.
 
-A cobertura completa e o preenchimento de J1–J11 ficam nas tasks 3.2–3.5; este
-documento é a referência de formato para todos os arquivos `client-*.json`,
-`server-*.json` e `loopback-*.json`.
+## Jornadas cliente J1–J11 (task 3.2)
+
+`js/tests/journey-client.test.mjs` carrega somente `client-*.json`
+(`loadScenarios(..., { prefix: "client-" })`), exige os 13 cenários cobrindo
+J1–J11, valida que cada cenário tem snapshots `before`/`during`/`after` e
+listas `positive`/`negative` não vazias, e roda cada cenário com
+`runScenarioRepeated(..., { runs: 5 })` no mesmo processo, comparando o
+resultado inteiro (snapshots + steps) entre as 5 execuções.
+
+O adaptador do teste usa `clientPlayer` do contrato para J1–J10 e o runtime
+real com `FakeTransport` (índices explícitos de resposta/falha), `FakeClock`
+(sem sleep real) e `RecordingObserver`. Ações do adaptador:
+
+- `dispatch` — despacha `args.event` no runtime;
+- `respond` — resolve a chamada `args.index` com `args.event`;
+- `fail` — rejeita a chamada `args.index` simulando desconexão/falha de
+  transporte;
+- `disposeRuntime` — chama `runtime.dispose()` e devolve `activeChannels()`;
+- `dragMove` / `dragCommit` — prévia local do arraste (não despacha nada);
+  só o commit despacha um único `SEEK` com a última posição (J5).
+
+Além das chaves padrão do snapshot, o adaptador expõe `events` (tipos do
+observer), `view` (`strategies.render`), `drag` (`{moves, preview, commits}`),
+`seek_requests`/`prefetch_requests` (`{index, op, key, epochId, aborted,
+settled}`), `pending_effects` (`{channel, key, epochId, op}` ativos) e
+`disposed`.
+
+Cobertura cliente:
+
+- **J1** — antes `idle`/sem tokens; durante `loading.manifest` com tokens
+  `manifest`/`playback`, efeito `load-source`, spinner ligado; depois
+  responder ao manifesto leva a `ready.playing`, cancela o `load-source`
+  anterior, inicia `start-load`/`refresh-loading` visível=false e o observer
+  tem 2 entradas. Negativos: sem `seek`, sem spinner/controles em `idle`,
+  contagem errada de efeitos/observer falha.
+- **J2** — seek dentro do buffer pede alvo `10` no canal `seek` (epoch 2);
+  durante `seeking.requesting`; `SEGMENT_READY` leva direto a `ready.playing`
+  sem `SEGMENT_PENDING`/`seeking.waiting`; token `seek` liberado.
+- **J3** — seek além da fronteira pede `120`; `SEGMENT_PENDING` leva a
+  `seeking.waiting` com spinner e sem token `seek` (resposta liberou o
+  pedido); `SEGMENT_READY` empurrado depois (tempo virtual 1,5 s → 2,5 s) leva
+  a `ready.playing`; zero timers pendentes.
+- **J4 (regressão)** — seek para 120 e depois para 30: a chamada antiga fica
+  `aborted=true`, só o alvo `30` fica ativo no canal `seek` (epoch 3),
+  `SEGMENT_READY` tardio do epoch 2 é rejeitado sem observer/efeito/estado e o
+  alvo `30` pousa em `ready.playing`; o observer termina com 5 entradas (sem
+  duplicata).
+- **J5** — 40 `dragMove` (10..400) só atualizam `drag.moves=40/preview=400`;
+  durante: zero `seek_requests`, 4 efeitos, 2 entradas de observer; um
+  `dragCommit` gera exatamente 1 `send-seek-demand` com chave `400` (epoch 2)
+  e o último alvo pousa; negativos provam ausência de requests 10/390 e de
+  mais de um commit.
+- **J6** — dois SEEKs (10→epoch 2, 20→epoch 3) abortam o primeiro; resposta
+  atrasada `SEGMENT_READY` epoch 2 não altera estado (`seeking.requesting`
+  epoch 3), view/UI, observer (4 entradas), efeitos (8) nem tokens; somente o
+  epoch 3 pousa e gera a 5ª entrada.
+- **J7** — `client-j7-pause-resume`: `PAUSE` leva a `ready.paused`
+  (`canPlay=true`, `canPause=false`, sem spinner); `PAUSE` duplicado e `PLAY`
+  duplicado são rejeitados sem observer/efeito/estado; `PLAY` volta a
+  `ready.playing`. `client-j7-buffer-stall`: `BUFFER_EMPTY` → `stalled` com
+  spinner e `refresh-loading` visível=true; `BUFFER_READY` → `ready.playing`
+  com dois `refresh-loading` visível=false (saída + transição) e um único token
+  por canal. O estado `producing.throttled` do servidor é coberto na task 3.3.
+- **J8** — `client-j8-transient-retry`: `FAILED(transient=true)` → `stalled`
+  com `start-load`/`refresh-loading`; segundo `FAILED` transitório substitui o
+  pedido de manifesto (anterior `aborted=true`) sem duplicar tokens;
+  `BUFFER_READY` → `ready.playing`. `client-j8-terminal-error`:
+  `FAILED(transient=false)` → `error` (`failed=true`, `canRetry=true`, spinner
+  off) sem `start-load`; `SEEK` em `error` é rejeitado sem efeito/observer.
+- **J9** — seek 50 (epoch 2) é abortado pelo seek 60 (epoch 3); rejeitar o
+  transporte do seek 60 (desconexão) libera o token `seek` sem mudar estado,
+  view ou observer; novo seek 70 (epoch 4) reabre o canal e pousa; negativos
+  provam um único token `seek` durante o pedido e canal liberado na
+  desconexão.
+- **J10** — seek pendente + `ENDED` cancela todos os canais ativos
+  (`activeChannels()` zera), aborta efeitos pendentes e limpa entradas e
+  assinaturas do observer; `disposeRuntime` emite `stop-session` no canal
+  `session` com signal novo não abortado, estado volta a `idle` e tokens,
+  workers, `pending_effects` e timers (`clock.pending`) ficam zerados.
+- **J11** — usa o chart mínimo de teste `clientPrefetch` (o `clientPlayer` v1
+  declara o canal `prefetch` com `keyFrom: payload.segment`, mas ainda não tem
+  evento/efeito de prefetch). `PREFETCH(segment=seg002)` abre o canal
+  `prefetch`; `SEEK(position=30)` incrementa epoch, cancela/preempta o
+  prefetch (`aborted=true`, token `prefetch` some) e abre `seek`; a resposta
+  atrasada `PREFETCH_READY` epoch 0 é rejeitada (`STALE_EPOCH`) sem mudar
+  estado/UI/observer; `SEGMENT_READY` epoch 1 pousa. Sem fila de prioridade:
+  um pedido ativo por canal.
+
+Também há um teste direto no mesmo arquivo provando que `ENDED` limpa canais e
+assinaturas do observer sem descartar o runtime: um `LOAD` posterior não
+notifica o assinante antigo, uma assinatura nova volta a receber eventos e o
+`dispose()` continua idempotente. Cada cenário audita o snapshot pós-`dispose`
+do harness: `tokens=[]`, `observer=[]`, `events=[]`, `clock.pending=0` e apenas
+o pedido de limpeza `stop-session` pode ficar ativo como worker (nenhum em J10,
+onde é respondido).
+
+A cobertura completa (transições × jornadas) e o preenchimento servidor/
+loopback ficam nas tasks 3.3–3.5; este documento é a referência de formato para
+todos os arquivos `client-*.json`, `server-*.json` e `loopback-*.json`.

@@ -8,7 +8,9 @@
         "client",
         "loopback"
       ],
-      "scenarios": [],
+      "scenarios": [
+        "client-j1-cold-start"
+      ],
       "transitions": []
     },
     {
@@ -18,7 +20,9 @@
         "client",
         "server"
       ],
-      "scenarios": [],
+      "scenarios": [
+        "client-j2-seek-in-buffer"
+      ],
       "transitions": []
     },
     {
@@ -28,7 +32,9 @@
         "client",
         "server"
       ],
-      "scenarios": [],
+      "scenarios": [
+        "client-j3-seek-beyond-frontier"
+      ],
       "transitions": []
     },
     {
@@ -39,7 +45,9 @@
         "server",
         "loopback"
       ],
-      "scenarios": [],
+      "scenarios": [
+        "client-j4-backward-seek-gap"
+      ],
       "transitions": []
     },
     {
@@ -50,7 +58,9 @@
         "server",
         "loopback"
       ],
-      "scenarios": [],
+      "scenarios": [
+        "client-j5-drag-seek-storm"
+      ],
       "transitions": []
     },
     {
@@ -61,7 +71,9 @@
         "server",
         "loopback"
       ],
-      "scenarios": [],
+      "scenarios": [
+        "client-j6-stale-epoch-response"
+      ],
       "transitions": []
     },
     {
@@ -71,7 +83,10 @@
         "client",
         "server"
       ],
-      "scenarios": [],
+      "scenarios": [
+        "client-j7-pause-resume",
+        "client-j7-buffer-stall"
+      ],
       "transitions": []
     },
     {
@@ -81,7 +96,10 @@
         "client",
         "server"
       ],
-      "scenarios": [],
+      "scenarios": [
+        "client-j8-transient-retry",
+        "client-j8-terminal-error"
+      ],
       "transitions": []
     },
     {
@@ -91,7 +109,9 @@
         "client",
         "server"
       ],
-      "scenarios": [],
+      "scenarios": [
+        "client-j9-cancel-disconnect"
+      ],
       "transitions": []
     },
     {
@@ -102,7 +122,9 @@
         "server",
         "loopback"
       ],
-      "scenarios": [],
+      "scenarios": [
+        "client-j10-ended-dispose"
+      ],
       "transitions": []
     },
     {
@@ -112,7 +134,9 @@
         "client",
         "server"
       ],
-      "scenarios": [],
+      "scenarios": [
+        "client-j11-prefetch-preempted"
+      ],
       "transitions": []
     }
   ]

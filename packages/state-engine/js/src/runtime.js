@@ -75,6 +75,21 @@ export function createRuntime(options = {}) {
     }
   }
 
+  function clearObservers() {
+    try {
+      hub.clear();
+    } catch {
+      // Clearing a custom observer must not block teardown.
+    }
+    if (mirror !== null && typeof mirror.clear === "function") {
+      try {
+        mirror.clear();
+      } catch {
+        // Clearing a recording observer must not block teardown.
+      }
+    }
+  }
+
   function scheduleResponse(responseEvent) {
     if (disposed) return;
     // Two microtask hops let the cancellation token release before the
@@ -138,12 +153,19 @@ export function createRuntime(options = {}) {
     }
     state = decision.state;
     executeEffects(decision.effects);
+    const ended =
+      event !== null &&
+      typeof event === "object" &&
+      event.type === "ENDED" &&
+      state.value === "ended";
+    if (ended) cancellation.cancelAll();
     notify({
       previousState: cloneJsonValue(previousState),
       state: cloneJsonValue(state),
       event: cloneJsonValue(event),
       effects: cloneJsonValue(decision.effects),
     });
+    if (ended) clearObservers();
   }
 
   function drain() {
@@ -191,18 +213,7 @@ export function createRuntime(options = {}) {
     disposing = false;
     cancellation.cancelAll();
     queue = [];
-    try {
-      hub.clear();
-    } catch {
-      // Clearing a custom observer must not block teardown.
-    }
-    if (mirror !== null && typeof mirror.clear === "function") {
-      try {
-        mirror.clear();
-      } catch {
-        // Clearing a recording observer must not block teardown.
-      }
-    }
+    clearObservers();
   }
 
   return { dispatch, getState, subscribe, activeChannels, dispose };

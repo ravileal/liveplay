@@ -1,0 +1,87 @@
+{
+  "id": "client-j7-pause-resume",
+  "side": "client",
+  "domain": "playback",
+  "journey": "J7",
+  "title": "J7 pause/resume consistency (duplicate intents rejected)",
+  "description": "PAUSE moves playing → paused and PLAY moves paused → playing. Duplicate PAUSE while paused and PLAY while playing are rejected with no observer, effect or state change; strategy flags stay consistent.",
+  "tags": ["journey", "J7"],
+  "steps": [
+    { "action": "dispatch", "at": 0, "args": { "event": { "type": "LOAD" } } },
+    { "action": "respond", "at": 0, "args": { "index": 0, "event": { "type": "MANIFEST_READY", "epochId": 1 } } },
+    { "action": "dispatch", "at": 500, "args": { "event": { "type": "PAUSE" } } },
+    { "action": "checkpoint", "at": 500, "args": { "label": "during" } },
+    { "action": "dispatch", "at": 600, "args": { "event": { "type": "PAUSE" } } },
+    { "action": "checkpoint", "at": 600, "args": { "label": "rejected_pause" } },
+    { "action": "dispatch", "at": 700, "args": { "event": { "type": "PLAY" } } },
+    { "action": "dispatch", "at": 800, "args": { "event": { "type": "PLAY" } } },
+    { "action": "checkpoint", "at": 800, "args": { "label": "rejected_play" } }
+  ],
+  "expect": {
+    "before": {
+      "state": { "value": "idle", "context": {}, "epochId": 0 },
+      "effects": [],
+      "observer": [],
+      "tokens": [],
+      "workers": { "pending": 0 },
+      "events": [],
+      "clock": { "now": 0, "pending": 0 }
+    },
+    "during": {
+      "state": { "value": "ready.paused", "context": {}, "epochId": 1 },
+      "observer": [
+        { "event": { "type": "LOAD" } },
+        { "event": { "type": "MANIFEST_READY" } },
+        { "event": { "type": "PAUSE" } }
+      ],
+      "tokens": ["manifest", "playback"],
+      "workers": { "pending": 2 },
+      "events": ["LOAD", "MANIFEST_READY", "PAUSE"],
+      "view": { "status": "paused", "spinner": false, "controls": true, "canPlay": true, "canPause": false, "canSeek": true },
+      "clock": { "now": 500, "pending": 0 }
+    },
+    "after": {
+      "state": { "value": "ready.playing", "context": {}, "epochId": 1 },
+      "observer": [
+        { "event": { "type": "LOAD" } },
+        { "event": { "type": "MANIFEST_READY" } },
+        { "event": { "type": "PAUSE" } },
+        { "event": { "type": "PLAY" } }
+      ],
+      "tokens": ["manifest", "playback"],
+      "workers": { "pending": 2 },
+      "events": ["LOAD", "MANIFEST_READY", "PAUSE", "PLAY"],
+      "view": { "status": "playing", "spinner": false, "controls": true, "canPlay": false, "canPause": true, "canSeek": true },
+      "clock": { "now": 800, "pending": 0 }
+    },
+    "positive": [
+      { "phase": "before", "path": "state.value", "equals": "idle" },
+      { "phase": "during", "path": "state.value", "equals": "ready.paused" },
+      { "phase": "during", "path": "view.status", "equals": "paused" },
+      { "phase": "during", "path": "view.canPlay", "equals": true },
+      { "phase": "during", "path": "view.canPause", "equals": false },
+      { "phase": "during", "path": "view.canSeek", "equals": true },
+      { "phase": "during", "path": "effects", "length": 4 },
+      { "phase": "during", "path": "observer", "length": 3 },
+      { "phase": "after", "path": "state.value", "equals": "ready.playing" },
+      { "phase": "after", "path": "view.status", "equals": "playing" },
+      { "phase": "after", "path": "view.canPause", "equals": true },
+      { "phase": "after", "path": "view.canPlay", "equals": false },
+      { "phase": "after", "path": "effects", "length": 4 },
+      { "phase": "after", "path": "events", "length": 4 },
+      { "phase": "after", "path": "observer", "length": 4 }
+    ],
+    "negative": [
+      { "phase": "before", "path": "state.value", "equals": "ready.playing" },
+      { "phase": "during", "path": "state.value", "equals": "ready.playing" },
+      { "phase": "during", "path": "view.spinner", "equals": true },
+      { "phase": "during", "path": "events", "contains": "PLAY" },
+      { "phase": "after", "path": "state.value", "equals": "ready.paused" },
+      { "phase": "after", "path": "events", "length": 6 },
+      { "phase": "after", "path": "observer", "length": 6 },
+      { "phase": "after", "path": "effects", "length": 5 },
+      { "phase": "after", "path": "view.spinner", "equals": true },
+      { "phase": "after", "path": "tokens", "contains": "seek" }
+    ]
+  }
+}

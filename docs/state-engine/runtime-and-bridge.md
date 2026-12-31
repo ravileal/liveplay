@@ -83,9 +83,13 @@ reentregaria ao reducer; `cancel` usa `channel`/`epochId` como o
    de epoch antigo é rejeitada com `STALE_EPOCH`, sem mudar estado nem gerar
    efeito/observer (dupla barreira: cancelamento ativo + epoch).
 
-`dispose()` cancela todos os canais antes de aplicar o evento `DISPOSE`; os
-efeitos de teardown saem com signal novo não abortado e respostas tardias são
-ignoradas. `clock` é aceito/validado, mas o runtime atual não agenda timers.
+`ENDED` aceito que leva o estado a `ended` cancela todos os canais ativos
+(`cancelAll`), notifica o observer e em seguida limpa entradas e assinaturas do
+observer; o runtime não é descartado e um `LOAD` posterior pode abrir nova
+sessão e novas assinaturas. `dispose()` cancela todos os canais antes de
+aplicar o evento `DISPOSE`; os efeitos de teardown saem com signal novo não
+abortado e respostas tardias são ignoradas. `clock` é aceito/validado, mas o
+runtime atual não agenda timers.
 
 ## Fluxo servidor (bridge) e single-flight
 
@@ -151,6 +155,14 @@ Cobertura (task 2.4):
   proibida sem I/O, `SEEK → request → pending → ready`, stale epoch descartado,
   cancelamento de um canal sem afetar outro, roundtrip JSON preservando campos
   e repetição determinística).
+- `js/tests/journey-client.test.mjs` + `test-harness/scenarios/client-*.json`
+  (task 3.2): J1–J11 no runtime cliente, cada cenário repetido 5× no mesmo
+  processo, com antes/durante/depois e regras positivas/negativas. Cobre cold
+  start, seek no buffer/fronteira/para trás em gap (regressão), arraste 40×→1
+  commit, epoch antigo descartado, pausa/retomada + stall, falha
+  transitória/terminal, cancelamento/desconexão, `ENDED`/`DISPOSE` sem
+  vazamento e prefetch preemptado por seek. `createClientSnapshot` agora exige
+  runtime/transport/observer/clock explícitos e conta apenas workers ativos.
 - Comandos: `bash packages/state-engine/scripts/test-all.sh`,
   `bash packages/state-engine/scripts/verify-isolation.sh`,
   `node packages/state-engine/scripts/check-contract.mjs` e

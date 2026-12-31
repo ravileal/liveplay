@@ -169,7 +169,12 @@ ausência de vazamento.
 | J10 | `ENDED`/`DISPOSE`/`close` cancela tudo e zera tokens/timers/observers/stats |
 | J11 | Prefetch em canal separado é cancelado/preemptado por seek atual |
 
-- **Cliente (J1–J11):** task 3.2.
+- **Cliente (J1–J11):** task 3.2 — 13 cenários `client-*.json` dirigidos por
+  `js/tests/journey-client.test.mjs`, adaptador com `FakeTransport`/`FakeClock`/
+  `RecordingObserver`, repetição N=5 no mesmo processo e 13 jornadas cobertas
+  (J5 arraste 40 movimentos → 1 commit; J7 pausa/retoma + stall; J8 transitório
+  + terminal; J10 `ENDED`/`DISPOSE` zerando tokens/timers/observers; J11
+  prefetch preemptado por seek).
 - **Servidor:** J2/J3/J4/J5/J6/J7/J8/J9/J10/J11 no módulo isolado (task 3.3),
   com worker fake bloqueado/atrasado e verificação negativa de `emit`.
 - **Loopback cruzado:** J1/J4/J5/J6/J10 via `server_stdio.py` (task 3.4), com
@@ -184,7 +189,10 @@ ausência de vazamento.
   `recording-observer.js`, `scripted-server.js` (fake server protocolado com
   single-flight, latência/out-of-order e cancel por canal/epoch),
   `journey-harness.js` (validação/runner de cenários, snapshots
-  `state/effects/observer/tokens/workers`, checkpoints e expectativas).
+  `state/effects/observer/tokens/workers`, checkpoints e expectativas;
+  `createClientSnapshot` exige runtime, transport, observer com `entries[]` e
+  clock explícitos, sem fallback silencioso). Jornadas cliente em
+  `js/tests/journey-client.test.mjs` + `test-harness/scenarios/client-*.json`.
   Futuro: `stdio-transport.js`.
 - **Python:** `test-harness/python/fake_clock.py` (tempo virtual em ms, ordem
   por tempo e id), `fake_worker.py` (`FakeWorkerTable` com gates/barreiras por

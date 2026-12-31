@@ -1,0 +1,140 @@
+{
+  "id": "client-j9-cancel-disconnect",
+  "side": "client",
+  "domain": "lifecycle",
+  "journey": "J9",
+  "title": "J9 cancel/disconnect releases the seek channel",
+  "description": "A new SEEK aborts the previous seek request, a transport rejection (disconnect) releases the seek token without changing state, and a later SEEK reopens the channel and lands.",
+  "tags": ["journey", "J9"],
+  "steps": [
+    { "action": "dispatch", "at": 0, "args": { "event": { "type": "LOAD" } } },
+    { "action": "respond", "at": 0, "args": { "index": 0, "event": { "type": "MANIFEST_READY", "epochId": 1 } } },
+    { "action": "dispatch", "at": 1000, "args": { "event": { "type": "SEEK", "payload": { "position": 50 } } } },
+    { "action": "dispatch", "at": 1100, "args": { "event": { "type": "SEEK", "payload": { "position": 60 } } } },
+    { "action": "fail", "at": 1200, "args": { "index": 6, "message": "disconnect" } },
+    { "action": "checkpoint", "at": 1200, "args": { "label": "during" } },
+    { "action": "dispatch", "at": 1300, "args": { "event": { "type": "SEEK", "payload": { "position": 70 } } } },
+    { "action": "respond", "at": 1400, "args": { "index": 8, "event": { "type": "SEGMENT_READY", "epochId": 4, "payload": { "position": 70 } } } }
+  ],
+  "expect": {
+    "before": {
+      "state": { "value": "idle", "context": {}, "epochId": 0 },
+      "effects": [],
+      "observer": [],
+      "tokens": [],
+      "workers": { "pending": 0 },
+      "events": [],
+      "seek_requests": [],
+      "clock": { "now": 0, "pending": 0 }
+    },
+    "during": {
+      "state": { "value": "seeking.requesting", "context": {}, "epochId": 3 },
+      "observer": [
+        { "event": { "type": "LOAD" } },
+        { "event": { "type": "MANIFEST_READY" } },
+        { "event": { "type": "SEEK", "payload": { "position": 50 } } },
+        { "event": { "type": "SEEK", "payload": { "position": 60 } } }
+      ],
+      "tokens": ["manifest", "playback"],
+      "workers": { "pending": 2 },
+      "events": ["LOAD", "MANIFEST_READY", "SEEK", "SEEK"],
+      "seek_requests": [
+        {
+          "index": 4,
+          "op": "send-seek-demand",
+          "key": "50",
+          "epochId": 2,
+          "aborted": true,
+          "settled": false
+        },
+        {
+          "index": 6,
+          "op": "send-seek-demand",
+          "key": "60",
+          "epochId": 3,
+          "aborted": false,
+          "settled": true
+        }
+      ],
+      "view": { "status": "seeking", "spinner": true, "canSeek": true },
+      "clock": { "now": 1200, "pending": 0 }
+    },
+    "after": {
+      "state": { "value": "ready.playing", "context": {}, "epochId": 4 },
+      "observer": [
+        { "event": { "type": "LOAD" } },
+        { "event": { "type": "MANIFEST_READY" } },
+        { "event": { "type": "SEEK", "payload": { "position": 50 } } },
+        { "event": { "type": "SEEK", "payload": { "position": 60 } } },
+        { "event": { "type": "SEEK", "payload": { "position": 70 } } },
+        { "event": { "type": "SEGMENT_READY", "epochId": 4, "payload": { "position": 70 } } }
+      ],
+      "tokens": ["manifest", "playback"],
+      "workers": { "pending": 2 },
+      "events": ["LOAD", "MANIFEST_READY", "SEEK", "SEEK", "SEEK", "SEGMENT_READY"],
+      "seek_requests": [
+        {
+          "index": 4,
+          "op": "send-seek-demand",
+          "key": "50",
+          "epochId": 2,
+          "aborted": true,
+          "settled": false
+        },
+        {
+          "index": 6,
+          "op": "send-seek-demand",
+          "key": "60",
+          "epochId": 3,
+          "aborted": false,
+          "settled": true
+        },
+        {
+          "index": 8,
+          "op": "send-seek-demand",
+          "key": "70",
+          "epochId": 4,
+          "aborted": false,
+          "settled": true
+        }
+      ],
+      "view": { "status": "playing", "spinner": false, "controls": true, "canPause": true },
+      "clock": { "now": 1400, "pending": 0 }
+    },
+    "positive": [
+      { "phase": "before", "path": "state.value", "equals": "idle" },
+      { "phase": "during", "path": "effects.4.aborted", "equals": true },
+      { "phase": "during", "path": "effects.4.settled", "equals": false },
+      { "phase": "during", "path": "effects.6.settled", "equals": true },
+      { "phase": "during", "path": "seek_requests", "length": 2 },
+      { "phase": "during", "path": "seek_requests.0.aborted", "equals": true },
+      { "phase": "during", "path": "seek_requests.1.settled", "equals": true },
+      { "phase": "during", "path": "tokens", "contains": "manifest" },
+      { "phase": "during", "path": "tokens", "contains": "playback" },
+      { "phase": "during", "path": "observer", "length": 4 },
+      { "phase": "during", "path": "view.status", "equals": "seeking" },
+      { "phase": "after", "path": "state.epochId", "equals": 4 },
+      { "phase": "after", "path": "state.value", "equals": "ready.playing" },
+      { "phase": "after", "path": "seek_requests", "length": 3 },
+      { "phase": "after", "path": "seek_requests.2.key", "equals": "70" },
+      { "phase": "after", "path": "seek_requests.2.settled", "equals": true },
+      { "phase": "after", "path": "effects", "length": 11 },
+      { "phase": "after", "path": "observer", "length": 6 },
+      { "phase": "after", "path": "events", "length": 6 },
+      { "phase": "after", "path": "view.status", "equals": "playing" }
+    ],
+    "negative": [
+      { "phase": "before", "path": "tokens", "contains": "seek" },
+      { "phase": "during", "path": "tokens", "contains": "seek" },
+      { "phase": "during", "path": "seek_requests.0.aborted", "equals": false },
+      { "phase": "during", "path": "seek_requests.1.settled", "equals": false },
+      { "phase": "during", "path": "effects", "length": 9 },
+      { "phase": "during", "path": "observer", "length": 5 },
+      { "phase": "during", "path": "view.status", "equals": "playing" },
+      { "phase": "after", "path": "tokens", "contains": "seek" },
+      { "phase": "after", "path": "seek_requests", "length": 2 },
+      { "phase": "after", "path": "events", "length": 7 },
+      { "phase": "after", "path": "view.spinner", "equals": true }
+    ]
+  }
+}

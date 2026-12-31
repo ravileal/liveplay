@@ -7,6 +7,7 @@ import os from "node:os";
 
 import { createDefinition } from "../src/definition.js";
 import { createRuntime } from "../src/runtime.js";
+import { FakeClock } from "../../test-harness/js/fake-clock.js";
 import { FakeTransport } from "../../test-harness/js/fake-transport.js";
 import { RecordingObserver } from "../../test-harness/js/recording-observer.js";
 import {
@@ -472,6 +473,103 @@ test("journey harness wraps unknown actions and action errors explicitly", async
   );
 });
 
+test("createClientSnapshot requires explicit runtime, transport, observer and clock connections", () => {
+  const runtime = {
+    getState: () => ({ value: "idle", context: {}, epochId: 0 }),
+    activeChannels: () => [],
+  };
+  const transport = {
+    send() {},
+    calls: [],
+    pending() {
+      return [];
+    },
+  };
+  const observer = new RecordingObserver();
+  const clock = new FakeClock();
+
+  const baseline = createClientSnapshot({ runtime, transport, observer, clock });
+  assert.deepEqual(baseline.workers, { pending: 0 });
+  assert.deepEqual(baseline.observer, []);
+  assert.deepEqual(baseline.effects, []);
+  assert.deepEqual(baseline.clock, { now: 0, pending: 0 });
+
+  const cases = [
+    ["missing observer", () => createClientSnapshot({ runtime, transport, clock })],
+    [
+      "observer without entries",
+      () => createClientSnapshot({ runtime, transport, observer: {}, clock }),
+    ],
+    [
+      "observer entries not array",
+      () => createClientSnapshot({ runtime, transport, observer: { entries: null }, clock }),
+    ],
+    ["missing transport", () => createClientSnapshot({ runtime, observer, clock })],
+    [
+      "transport without calls/send",
+      () => createClientSnapshot({ runtime, transport: {}, observer, clock }),
+    ],
+    [
+      "transport without pending",
+      () => createClientSnapshot({ runtime, transport: { send() {}, calls: [] }, observer, clock }),
+    ],
+    [
+      "malformed server",
+      () => createClientSnapshot({ runtime, transport, observer, clock, server: {} }),
+    ],
+    ["missing clock", () => createClientSnapshot({ runtime, transport, observer })],
+    [
+      "clock without now/pending",
+      () => createClientSnapshot({ runtime, transport, observer, clock: {} }),
+    ],
+  ];
+  for (const [label, invoke] of cases) {
+    assert.throws(invoke, TypeError, `expected explicit failure for ${label}`);
+  }
+
+  // Aborted-but-unsettled transport calls are not active workers.
+  const controller = new AbortController();
+  const abortedCall = {
+    effect: { op: "send", channel: "seek", key: "1", epochId: 1, args: {} },
+    context: { signal: controller.signal },
+    deferred: { settled: false },
+  };
+  controller.abort();
+  const withAborted = createClientSnapshot({
+    runtime,
+    transport: { send() {}, calls: [abortedCall], pending: () => [abortedCall] },
+    observer,
+    clock,
+  });
+  assert.deepEqual(withAborted.workers, { pending: 0 });
+  assert.equal(withAborted.effects[0].aborted, true);
+  assert.equal(withAborted.effects[0].settled, false);
+
+  // Scripted server snapshots still require the server shape, and use its
+  // requests as effects when the transport has no calls array.
+  const server = {
+    requests: [
+      {
+        channel: "seek",
+        key: "10",
+        epochId: 1,
+        event: { type: "send-seek-demand", payload: { position: 10 } },
+      },
+    ],
+    pending: () => [],
+    stats: () => ({ requests: 1 }),
+  };
+  const scripted = createClientSnapshot({
+    runtime,
+    transport: { send() {} },
+    observer,
+    clock,
+    server,
+  });
+  assert.equal(scripted.effects.length, 1);
+  assert.deepEqual(scripted.workers, { pending: [], stats: { requests: 1 } });
+});
+
 test("scenario catalog maps J1-J11 and the loader validates scenario files", () => {
   const catalog = JSON.parse(
     readFileSync(path.join(SCENARIOS_DIR, "catalog.json"), "utf8"),
@@ -494,15 +592,24 @@ test("scenario catalog maps J1-J11 and the loader validates scenario files", () 
     J10: ["client", "server", "loopback"],
     J11: ["client", "server"],
   };
+  const clientScenarios = loadScenarios(SCENARIOS_DIR, { prefix: "client-" });
+  assert.ok(clientScenarios.length >= 11);
   for (const journey of catalog.journeys) {
     assert.equal(typeof journey.title, "string");
     assert.ok(journey.title.length > 0);
     assert.deepEqual(journey.sides, expectedSides[journey.id]);
-    assert.deepEqual(journey.scenarios, []);
+    assert.deepEqual(
+      [...journey.scenarios].sort(),
+      clientScenarios
+        .filter((scenario) => scenario.journey === journey.id)
+        .map((scenario) => scenario.id)
+        .sort(),
+    );
+    assert.ok(journey.scenarios.length > 0, `${journey.id} maps client scenarios`);
     assert.deepEqual(journey.transitions, []);
   }
 
-  assert.deepEqual(loadScenarios(SCENARIOS_DIR), []);
+  assert.equal(loadScenarios(SCENARIOS_DIR).length, clientScenarios.length);
 
   const minimal = {
     id: "valid-scenario",

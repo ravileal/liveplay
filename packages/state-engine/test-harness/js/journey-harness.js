@@ -776,11 +776,53 @@ export function createClientSnapshot({
   ) {
     throw new TypeError("createClientSnapshot requires a runtime");
   }
-  if (transport === null || typeof transport !== "object") {
-    throw new TypeError("createClientSnapshot requires a transport");
+  if (
+    observer === null ||
+    observer === undefined ||
+    typeof observer !== "object" ||
+    !Array.isArray(observer.entries)
+  ) {
+    throw new TypeError("createClientSnapshot requires an observer with an entries array");
+  }
+  if (
+    transport === null ||
+    transport === undefined ||
+    typeof transport !== "object" ||
+    typeof transport.send !== "function"
+  ) {
+    throw new TypeError("createClientSnapshot requires a transport with send()");
+  }
+  if (
+    clock === null ||
+    clock === undefined ||
+    typeof clock !== "object" ||
+    typeof clock.now !== "function" ||
+    typeof clock.pending !== "function"
+  ) {
+    throw new TypeError("createClientSnapshot requires a clock with now() and pending()");
+  }
+  const hasServer = server !== undefined && server !== null;
+  if (
+    hasServer &&
+    (typeof server.pending !== "function" ||
+      typeof server.stats !== "function" ||
+      !Array.isArray(server.requests))
+  ) {
+    throw new TypeError(
+      "createClientSnapshot server must expose requests[], pending() and stats()",
+    );
+  }
+  const hasCalls = Array.isArray(transport.calls);
+  if (!hasCalls && !hasServer) {
+    throw new TypeError("createClientSnapshot requires transport.calls or a server");
+  }
+  if (!hasServer && (!hasCalls || typeof transport.pending !== "function")) {
+    throw new TypeError(
+      "createClientSnapshot transport must expose calls[] and pending()",
+    );
   }
   let effects = [];
-  if (Array.isArray(transport.calls)) {
+  if (hasCalls && (transport.calls.length > 0 || !hasServer)) {
     effects = transport.calls.map((call, index) => ({
       index,
       op: call.effect?.op,
@@ -791,26 +833,20 @@ export function createClientSnapshot({
       aborted: call.context?.signal?.aborted === true,
       settled: call.deferred?.settled === true,
     }));
+  } else {
+    effects = server.requests.map((request, index) => ({
+      index,
+      op: request.event?.type,
+      channel: request.channel,
+      key: request.key,
+      epochId: request.epochId,
+      args: request.event?.payload ?? {},
+      aborted: null,
+      settled: null,
+    }));
   }
   let workers;
-  if (
-    server !== undefined &&
-    server !== null &&
-    typeof server.pending === "function" &&
-    typeof server.stats === "function"
-  ) {
-    if (effects.length === 0 && Array.isArray(server.requests)) {
-      effects = server.requests.map((request, index) => ({
-        index,
-        op: request.event?.type,
-        channel: request.channel,
-        key: request.key,
-        epochId: request.epochId,
-        args: request.event?.payload ?? {},
-        aborted: null,
-        settled: null,
-      }));
-    }
+  if (hasServer) {
     workers = {
       pending: server.pending().map((flight) => ({
         id: flight.id,
@@ -823,29 +859,25 @@ export function createClientSnapshot({
       })),
       stats: server.stats(),
     };
-  } else if (typeof transport.pending === "function") {
-    workers = { pending: transport.pending().length };
   } else {
-    workers = {};
+    const activeCalls = transport.calls.filter(
+      (call) =>
+        call.deferred?.settled !== true &&
+        call.context?.signal?.aborted !== true,
+    );
+    workers = { pending: activeCalls.length };
   }
   const snapshot = {
     state: runtime.getState(),
     effects,
-    observer:
-      observer !== undefined &&
-      observer !== null &&
-      Array.isArray(observer.entries)
-        ? observer.entries
-        : [],
+    observer: observer.entries,
     tokens: runtime.activeChannels(),
     workers,
-  };
-  if (clock !== undefined && clock !== null && typeof clock.now === "function") {
-    snapshot.clock = {
+    clock: {
       now: clock.now(),
-      pending: typeof clock.pending === "function" ? clock.pending() : 0,
-    };
-  }
+      pending: clock.pending(),
+    },
+  };
   return snapshot;
 }
 
