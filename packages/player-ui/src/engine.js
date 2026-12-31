@@ -9,6 +9,12 @@ import { waitingLabel, WAIT_MS, pct } from './waiting.js';
 import { sanitizeMarkers } from './markers.js';
 import { createSeekGuard, staleGapAt } from './seekguard.js';
 import { resolveTotal } from './clock.js';
+import { createStateEngineAdapter } from './state-engine-adapter.js';
+
+function stateEngineEnabled(value) {
+  return value === true || value === 1 || value === '1' || value === 'true' ||
+    value === 'on' || value === 'yes';
+}
 
 const RETRY_MS = 2000;
 const MAX_RETRIES = 60;
@@ -107,6 +113,48 @@ export function createEngine(ctx) {
 
   /* Keeps insisting on a seek the growing playlist has not covered yet. */
   const guard = createSeekGuard();
+
+  /* State-engine integration (flag `stateEngine`, default off): the isolated
+     chart owns playback transitions; effects delegate to the legacy engine
+     functions below. With the flag off no adapter exists and nothing changes. */
+  const useStateEngine = stateEngineEnabled(opts.stateEngine);
+  let stateEngine = null;
+  let pendingSeekIntent = null;
+  let stateEngineStoppedSession = false;
+
+  function emitEngine(type, payload, epochId) {
+    if (!stateEngine || state.destroyed) return;
+    const event = { type };
+    if (payload !== undefined) event.payload = payload;
+    if (epochId !== undefined) event.epochId = epochId;
+    stateEngine.dispatch(event);
+  }
+
+  function currentEpoch() {
+    return stateEngine ? stateEngine.getState().epochId : undefined;
+  }
+
+  function waitForAbort(signal, onAbort) {
+    return new Promise((resolve, reject) => {
+      const abort = () => {
+        try {
+          if (onAbort) onAbort();
+        } catch (e) { /* teardown hook never throws */ }
+        const error = new Error('state-engine channel aborted');
+        error.name = 'AbortError';
+        reject(error);
+      };
+      if (!signal) {
+        reject(new Error('state-engine effect has no signal'));
+        return;
+      }
+      if (signal.aborted) {
+        abort();
+        return;
+      }
+      signal.addEventListener('abort', abort, { once: true });
+    });
+  }
 
   /* Listeners are tracked so `destroy()` can take every one of them back. */
   const bound = [];
@@ -207,12 +255,13 @@ export function createEngine(ctx) {
     return !isBuffered(next);
   }
 
-  function sendSeekDemand(seconds) {
+  function sendSeekDemand(seconds, signal) {
     const next = Number(seconds);
     if (!Number.isFinite(next) || next < 0) return;
     state.seekDemandAt = Date.now();
     try {
-      const answer = api.post(seekDemandPath(), { seconds: next });
+      const options = signal ? { signal } : undefined;
+      const answer = api.post(seekDemandPath(), { seconds: next }, options);
       if (answer && typeof answer.catch === 'function') answer.catch(() => {});
     } catch (e) { /* best effort: a lost demand must never break playback */ }
   }
@@ -471,7 +520,12 @@ export function createEngine(ctx) {
       // frontier and reset the buffer, so the element is left alone and only
       // the ring says a seek is still in flight.
       state.seekPending = true;
-      maybeSeekDemand(guard.target(), now);
+      const target = guard.target();
+      maybeSeekDemand(target, now);
+      if (stateEngine && target !== null &&
+          stateEngine.getState().value === 'seeking.requesting') {
+        emitEngine('SEGMENT_PENDING', { position: target }, currentEpoch());
+      }
       refreshLoading();
       ctx.ui.paintProgress();
       return;
@@ -484,6 +538,9 @@ export function createEngine(ctx) {
       }
       state.seekPending = false;
       state.seekHold = false;
+      if (verdict === 'landed' && goal !== null) {
+        emitEngine('SEGMENT_READY', { position: goal }, currentEpoch());
+      }
       refreshLoading();
       ctx.ui.paintProgress();
       return;
@@ -647,6 +704,35 @@ export function createEngine(ctx) {
     ctx.ui.reveal();
   }
 
+  /* Apply a seek target and, when the produced playlist does not cover it,
+     send the production demand and restart hls loading. This is the legacy
+     body used directly when the flag is off and by the adapter's
+     `send-seek-demand` effect when the flag is on. */
+  function applySeekTarget(next, hold, signal) {
+    // The playlist may still be growing: remember where the user wants to be,
+    // so the periodic tick can insist on it while hls.js clamps to the
+    // frontier of what has already been produced. `now` and the position we
+    // are leaving are the guard's clock and its direction.
+    guard.arm(next, Date.now(), Number(video.currentTime) || 0, { hold });
+    state.seekHold = hold;
+    state.seekReloadAt = 0;
+    state.seekReloadGoal = null;
+    try { video.currentTime = next; } catch (e) { /* seek before metadata */ }
+    if (seekNeedsDemand(next)) {
+      sendSeekDemand(next, signal);
+      const hls = state.hls;
+      if (hls && typeof hls.startLoad === 'function') {
+        try { hls.startLoad(next); } catch (e) { /* keep seeking */ }
+      }
+    }
+    resetWaitingClock();
+    /* A seek the user asked for re-evaluates the ring on the spot: if the
+       element is already starved, the wait starts here and not on the next
+       event; the `seeking` listener arms the slow-seek grace either way. */
+    refreshLoading();
+    ctx.ui.paintProgress();
+  }
+
   /* `opts.hold` marks a committed jump (the opening pill): the target is a
      promise, so it is bounded by the probe's real length and not by what the
      playlist has produced so far. Clamping the TARGET to the produced prefix
@@ -664,28 +750,13 @@ export function createEngine(ctx) {
     // like a committed jump: arm the guard and demand the target so the playhead
     // is not trapped at the frontier or in a gap.
     const hold = requestedHold || (!isLocal && seekNeedsDemand(next));
-    // The playlist may still be growing: remember where the user wants to be,
-    // so the periodic tick can insist on it while hls.js clamps to the
-    // frontier of what has already been produced. `now` and the position we
-    // are leaving are the guard's clock and its direction.
-    guard.arm(next, Date.now(), Number(video.currentTime) || 0, { hold });
-    state.seekHold = hold;
-    state.seekReloadAt = 0;
-    state.seekReloadGoal = null;
-    try { video.currentTime = next; } catch (e) { /* seek before metadata */ }
-    if (seekNeedsDemand(next)) {
-      sendSeekDemand(next);
-      const hls = state.hls;
-      if (hls && typeof hls.startLoad === 'function') {
-        try { hls.startLoad(next); } catch (e) { /* keep seeking */ }
-      }
+    if (stateEngine) {
+      pendingSeekIntent = { key: String(next), position: next, hold };
+      stateEngine.dispatch({ type: 'SEEK', payload: { position: next } });
+      pendingSeekIntent = null;
+      return;
     }
-    resetWaitingClock();
-    /* A seek the user asked for re-evaluates the ring on the spot: if the
-       element is already starved, the wait starts here and not on the next
-       event; the `seeking` listener arms the slow-seek grace either way. */
-    refreshLoading();
-    ctx.ui.paintProgress();
+    applySeekTarget(next, hold);
   }
 
   /* What the pills need to know about a seek in flight: the guard's target,
@@ -802,6 +873,17 @@ export function createEngine(ctx) {
       if (!data || !data.fatal) return;
       // A broken subtitle rendition must never take the video down.
       if (String(data.details || '').toLowerCase().indexOf('subtitle') >= 0) return;
+      if (stateEngine) {
+        const transient = state.retries < MAX_RETRIES;
+        if (!transient) {
+          ctx.ui.setHint('não foi possível carregar o vídeo. toque em “Tentar de novo”.');
+        }
+        emitEngine('FAILED', {
+          transient,
+          position: Number(video.currentTime) || 0,
+        });
+        return;
+      }
       scheduleRetry(token);
     });
     hls.on(Hls.Events.MANIFEST_PARSED, () => {
@@ -811,11 +893,13 @@ export function createEngine(ctx) {
       if (goal !== null) {
         try { video.currentTime = goal; } catch (e) { /* seek before metadata */ }
       }
+      emitEngine('MANIFEST_READY', { position: Number(video.currentTime) || 0 }, currentEpoch());
       tryPlay();
     });
     hls.on(Hls.Events.FRAG_LOADED, () => {
       if (token !== state.gen) return;
       ctx.ui.setHint('');
+      emitEngine('BUFFER_READY');
       refreshLoading();
     });
 
@@ -829,6 +913,7 @@ export function createEngine(ctx) {
     ctx.ui.setHint('HLS não é suportado neste navegador — usando o fluxo direto.');
     video.src = api.url(streamFallbackPath());
     try { video.load(); } catch (e) { /* noop */ }
+    emitEngine('MANIFEST_READY', { position: 0 }, currentEpoch());
     tryPlay();
   }
 
@@ -878,6 +963,12 @@ export function createEngine(ctx) {
     const token = state.gen;
     destroyHls();
     ctx.ui.setHint('');
+    if (stateEngine) {
+      const before = stateEngine.getState().value;
+      stateEngine.dispatch({ type: 'LOAD' });
+      if (stateEngine.getState().value === before) startHls(token);
+      return;
+    }
     startHls(token);
   }
 
@@ -909,7 +1000,8 @@ export function createEngine(ctx) {
       ctx.subs.setProgress({ known: false, complete: false, percentDone: 0 });
     }
     ctx.subs.load();
-    startHls(token);
+    if (stateEngine) stateEngine.dispatch({ type: 'LOAD' });
+    else startHls(token);
   }
 
   /* Media wiring, once per mount. */
@@ -919,16 +1011,36 @@ export function createEngine(ctx) {
        showing the torrent overlay and returns early for a library file — so
        the ring never came up during a real buffer, and nothing on screen
        moved. The ring is refreshed from the event itself, no clock involved. */
-    const mediaGap = () => { state.mediaGap = true; tickWaiting(); refreshLoading(); };
+    const mediaGap = () => {
+      state.mediaGap = true;
+      emitEngine('BUFFER_EMPTY');
+      tickWaiting();
+      refreshLoading();
+    };
     listen(video, 'waiting', mediaGap);
     listen(video, 'stalled', mediaGap);
     /* Data is back: the ring goes with the same event. A seek in flight keeps
        its own slow-seek state; once the frame moves the latches are stale. */
-    const gapOver = () => { clearStaleLatches(); refreshLoading(); };
-    const seekOver = () => { clearSeekLatches(); refreshLoading(); };
+    const gapOver = () => {
+      clearStaleLatches();
+      emitEngine('BUFFER_READY');
+      refreshLoading();
+    };
+    const seekOver = () => {
+      const goal = guard.target();
+      clearSeekLatches();
+      refreshLoading();
+      const position = Number(video.currentTime) || 0;
+      if (stateEngine && goal !== null && Math.abs(position - goal) <= 0.5) {
+        emitEngine('SEGMENT_READY', { position: goal }, currentEpoch());
+      }
+    };
+    listen(video, 'play', () => emitEngine('PLAY'));
     listen(video, 'playing', () => {
       clearStaleLatches();
       resetWaitingClock();
+      emitEngine('PLAY');
+      emitEngine('BUFFER_READY');
       refreshLoading();
     });
     /* A seek is the other way into a wait, and it does not always announce
@@ -956,8 +1068,14 @@ export function createEngine(ctx) {
         ctx.ui.setDuration(live);
       }
     });
-    listen(video, 'pause', () => { savePosition(); reportSnapshot(); refreshLoading(); });
+    listen(video, 'pause', () => {
+      emitEngine('PAUSE');
+      savePosition();
+      reportSnapshot();
+      refreshLoading();
+    });
     listen(video, 'ended', () => {
+      emitEngine('ENDED', { position: Number(video.currentTime) || 0 });
       savePosition();
       reportSnapshot();
       refreshLoading();
@@ -972,7 +1090,72 @@ export function createEngine(ctx) {
     listen(video, 'error', () => {
       const err = video.error;
       const code = err && typeof err.code === 'number' ? err.code : 0;
-      if (code === 3 || code === 4) ctx.ui.setHint('erro ao carregar o stream.');
+      if (code === 3 || code === 4) {
+        ctx.ui.setHint('erro ao carregar o stream.');
+        emitEngine('FAILED', {
+          transient: false,
+          position: Number(video.currentTime) || 0,
+        });
+      }
+    });
+  }
+
+  function createEngineStateAdapter() {
+    return createStateEngineAdapter({
+      id: 'liveplay-player-' + key,
+      actions: {
+        loadSource(effect, context) {
+          startHls(state.gen);
+          return waitForAbort(context.signal, () => {
+            const hls = state.hls;
+            if (hls && typeof hls.stopLoad === 'function') {
+              try { hls.stopLoad(); } catch (e) { /* noop */ }
+            }
+          });
+        },
+        startLoad(effect, context) {
+          if (stateEngine && stateEngine.getState().value === 'stalled') {
+            scheduleRetry(state.gen);
+          } else {
+            const hls = state.hls;
+            const goal = guard.target();
+            if (hls && typeof hls.startLoad === 'function') {
+              try {
+                if (goal !== null) hls.startLoad(goal);
+                else hls.startLoad();
+              } catch (e) { /* keep going */ }
+            }
+          }
+          return waitForAbort(context.signal, () => {
+            const hls = state.hls;
+            if (hls && typeof hls.stopLoad === 'function') {
+              try { hls.stopLoad(); } catch (e) { /* noop */ }
+            }
+          });
+        },
+        sendSeekDemand(effect, context) {
+          const keyName = String(effect.key);
+          let next = Number(keyName);
+          let hold = false;
+          if (pendingSeekIntent && pendingSeekIntent.key === keyName) {
+            next = pendingSeekIntent.position;
+            hold = pendingSeekIntent.hold;
+            pendingSeekIntent = null;
+          }
+          if (!Number.isFinite(next)) return undefined;
+          applySeekTarget(next, hold, context.signal);
+          return waitForAbort(context.signal, () => { cancelSeek(); });
+        },
+        refreshLoading() {
+          refreshLoading();
+          return undefined;
+        },
+        stopSession() {
+          stateEngineStoppedSession = true;
+          stopSession();
+          return undefined;
+        },
+      },
     });
   }
 
@@ -985,7 +1168,13 @@ export function createEngine(ctx) {
     state.seekDemandAt = 0;
     savePosition();
     reportSnapshot();
-    stopSession();
+    if (stateEngine) {
+      stateEngineStoppedSession = false;
+      stateEngine.dispose();
+      if (!stateEngineStoppedSession) stopSession();
+    } else {
+      stopSession();
+    }
     clearTimers();
     destroyHls();
     unlistenAll();
@@ -996,10 +1185,11 @@ export function createEngine(ctx) {
     } catch (e) { /* noop */ }
   }
 
+  if (useStateEngine) stateEngine = createEngineStateAdapter();
   bindMedia();
 
   return {
-    state, thumbs, streamPath, markersPath, posKey, pctKey,
+    state, stateEngine, thumbs, streamPath, markersPath, posKey, pctKey,
     start, destroy, toggle, seekTo, seekBy, seekState, cancelSeek, retry, tryPlay, refreshLoading,
     downloadPct: () => state.downloadPct,
     setAutoplay: (value) => { state.autoplay = value !== false; },

@@ -14946,10 +14946,11 @@ function createApi(options = {}) {
       return res.text();
     });
   }
-  function post(path, body) {
-    const init = { method: "POST" };
+  function post(path, body, options2) {
+    const extra = options2 && typeof options2 === "object" ? options2 : {};
+    const init = Object.assign({}, extra, { method: "POST" });
     if (body !== void 0) {
-      init.headers = { "Content-Type": "application/json" };
+      init.headers = Object.assign({ "Content-Type": "application/json" }, extra.headers || {});
       init.body = JSON.stringify(body);
     }
     return json(path, init);
@@ -16222,7 +16223,2107 @@ function staleGapAt(detailsList, seconds) {
   return false;
 }
 
+// ../state-engine/contract/charts/client-player.json
+var client_player_default = {
+  id: "clientPlayer",
+  version: 1,
+  initial: "idle",
+  events: [
+    "LOAD",
+    "MANIFEST_READY",
+    "PLAY",
+    "PAUSE",
+    "SEEK",
+    "SEGMENT_PENDING",
+    "SEGMENT_READY",
+    "BUFFER_EMPTY",
+    "BUFFER_READY",
+    "FAILED",
+    "ENDED",
+    "DISPOSE"
+  ],
+  channels: {
+    manifest: {},
+    seek: {
+      keyFrom: "payload.position"
+    },
+    playback: {},
+    prefetch: {
+      keyFrom: "payload.segment"
+    },
+    session: {}
+  },
+  guards: {
+    hasSeekTarget: {
+      op: "exists",
+      path: "payload.position"
+    },
+    isTransientFailure: {
+      op: "eq",
+      path: "payload.transient",
+      value: true
+    },
+    isTerminalFailure: {
+      op: "ne",
+      path: "payload.transient",
+      value: true
+    }
+  },
+  states: {
+    idle: {},
+    loading: {
+      initial: "manifest",
+      entry: [
+        {
+          op: "load-source",
+          channel: "manifest",
+          key: "manifest",
+          args: {}
+        },
+        {
+          op: "refresh-loading",
+          channel: "playback",
+          key: "loading",
+          args: {
+            visible: true
+          }
+        }
+      ],
+      exit: [
+        {
+          op: "cancel",
+          channel: "manifest",
+          key: "manifest",
+          args: {}
+        }
+      ],
+      substates: {
+        manifest: {},
+        buffering: {}
+      }
+    },
+    ready: {
+      initial: "playing",
+      substates: {
+        playing: {},
+        paused: {}
+      }
+    },
+    seeking: {
+      initial: "requesting",
+      exit: [
+        {
+          op: "cancel",
+          channel: "seek",
+          args: {}
+        }
+      ],
+      substates: {
+        requesting: {},
+        waiting: {}
+      }
+    },
+    stalled: {
+      entry: [
+        {
+          op: "refresh-loading",
+          channel: "playback",
+          key: "loading",
+          args: {
+            visible: true
+          }
+        }
+      ],
+      exit: [
+        {
+          op: "refresh-loading",
+          channel: "playback",
+          key: "loading",
+          args: {
+            visible: false
+          }
+        }
+      ]
+    },
+    ended: {
+      entry: [
+        {
+          op: "refresh-loading",
+          channel: "playback",
+          key: "loading",
+          args: {
+            visible: false
+          }
+        }
+      ]
+    },
+    error: {
+      entry: [
+        {
+          op: "refresh-loading",
+          channel: "playback",
+          key: "loading",
+          args: {
+            visible: false
+          }
+        }
+      ]
+    }
+  },
+  transitions: [
+    {
+      from: "idle",
+      event: "LOAD",
+      target: "loading",
+      startsEpoch: true
+    },
+    {
+      from: "loading",
+      event: "MANIFEST_READY",
+      target: "ready.playing",
+      effects: [
+        {
+          op: "start-load",
+          channel: "manifest",
+          key: "manifest",
+          args: {}
+        },
+        {
+          op: "refresh-loading",
+          channel: "playback",
+          key: "loading",
+          args: {
+            visible: false
+          }
+        }
+      ]
+    },
+    {
+      from: "loading",
+      event: "FAILED",
+      target: "error"
+    },
+    {
+      from: "loading",
+      event: "ENDED",
+      target: "ended"
+    },
+    {
+      from: "loading",
+      event: "DISPOSE",
+      target: "idle",
+      effects: [
+        {
+          op: "stop-session",
+          channel: "session",
+          key: "session",
+          args: {}
+        }
+      ]
+    },
+    {
+      from: "ready.paused",
+      event: "PLAY",
+      target: "ready.playing"
+    },
+    {
+      from: "ready.playing",
+      event: "PAUSE",
+      target: "ready.paused"
+    },
+    {
+      from: "ready",
+      event: "SEEK",
+      guard: "hasSeekTarget",
+      target: "seeking.requesting",
+      startsEpoch: true,
+      effects: [
+        {
+          op: "cancel",
+          channel: "seek",
+          args: {}
+        },
+        {
+          op: "send-seek-demand",
+          channel: "seek",
+          args: {}
+        },
+        {
+          op: "refresh-loading",
+          channel: "playback",
+          key: "loading",
+          args: {
+            visible: true
+          }
+        }
+      ]
+    },
+    {
+      from: "seeking",
+      event: "SEEK",
+      guard: "hasSeekTarget",
+      target: "seeking.requesting",
+      startsEpoch: true,
+      effects: [
+        {
+          op: "cancel",
+          channel: "seek",
+          args: {}
+        },
+        {
+          op: "send-seek-demand",
+          channel: "seek",
+          args: {}
+        },
+        {
+          op: "refresh-loading",
+          channel: "playback",
+          key: "loading",
+          args: {
+            visible: true
+          }
+        }
+      ]
+    },
+    {
+      from: "stalled",
+      event: "SEEK",
+      guard: "hasSeekTarget",
+      target: "seeking.requesting",
+      startsEpoch: true,
+      effects: [
+        {
+          op: "cancel",
+          channel: "seek",
+          args: {}
+        },
+        {
+          op: "send-seek-demand",
+          channel: "seek",
+          args: {}
+        },
+        {
+          op: "refresh-loading",
+          channel: "playback",
+          key: "loading",
+          args: {
+            visible: true
+          }
+        }
+      ]
+    },
+    {
+      from: "seeking",
+      event: "SEGMENT_PENDING",
+      target: "seeking.waiting"
+    },
+    {
+      from: "seeking",
+      event: "SEGMENT_READY",
+      target: "ready.playing",
+      effects: [
+        {
+          op: "refresh-loading",
+          channel: "playback",
+          key: "loading",
+          args: {
+            visible: false
+          }
+        }
+      ]
+    },
+    {
+      from: "ready",
+      event: "BUFFER_EMPTY",
+      target: "stalled"
+    },
+    {
+      from: "stalled",
+      event: "BUFFER_READY",
+      target: "ready.playing",
+      effects: [
+        {
+          op: "refresh-loading",
+          channel: "playback",
+          key: "loading",
+          args: {
+            visible: false
+          }
+        }
+      ]
+    },
+    {
+      from: "ready",
+      event: "FAILED",
+      guard: "isTransientFailure",
+      target: "stalled",
+      effects: [
+        {
+          op: "start-load",
+          channel: "manifest",
+          key: "manifest",
+          args: {}
+        }
+      ]
+    },
+    {
+      from: "ready",
+      event: "FAILED",
+      guard: "isTerminalFailure",
+      target: "error"
+    },
+    {
+      from: "seeking",
+      event: "FAILED",
+      guard: "isTransientFailure",
+      target: "stalled",
+      effects: [
+        {
+          op: "start-load",
+          channel: "manifest",
+          key: "manifest",
+          args: {}
+        }
+      ]
+    },
+    {
+      from: "seeking",
+      event: "FAILED",
+      guard: "isTerminalFailure",
+      target: "error"
+    },
+    {
+      from: "stalled",
+      event: "FAILED",
+      guard: "isTransientFailure",
+      target: "stalled",
+      effects: [
+        {
+          op: "start-load",
+          channel: "manifest",
+          key: "manifest",
+          args: {}
+        }
+      ]
+    },
+    {
+      from: "stalled",
+      event: "FAILED",
+      guard: "isTerminalFailure",
+      target: "error"
+    },
+    {
+      from: "ready",
+      event: "ENDED",
+      target: "ended"
+    },
+    {
+      from: "seeking",
+      event: "ENDED",
+      target: "ended"
+    },
+    {
+      from: "stalled",
+      event: "ENDED",
+      target: "ended"
+    },
+    {
+      from: "ended",
+      event: "LOAD",
+      target: "loading",
+      startsEpoch: true
+    },
+    {
+      from: "error",
+      event: "LOAD",
+      target: "loading",
+      startsEpoch: true
+    },
+    {
+      from: "idle",
+      event: "DISPOSE",
+      target: "idle",
+      effects: [
+        {
+          op: "stop-session",
+          channel: "session",
+          key: "session",
+          args: {}
+        }
+      ]
+    },
+    {
+      from: "ready",
+      event: "DISPOSE",
+      target: "idle",
+      effects: [
+        {
+          op: "stop-session",
+          channel: "session",
+          key: "session",
+          args: {}
+        }
+      ]
+    },
+    {
+      from: "seeking",
+      event: "DISPOSE",
+      target: "idle",
+      effects: [
+        {
+          op: "stop-session",
+          channel: "session",
+          key: "session",
+          args: {}
+        }
+      ]
+    },
+    {
+      from: "stalled",
+      event: "DISPOSE",
+      target: "idle",
+      effects: [
+        {
+          op: "stop-session",
+          channel: "session",
+          key: "session",
+          args: {}
+        }
+      ]
+    },
+    {
+      from: "ended",
+      event: "DISPOSE",
+      target: "idle",
+      effects: [
+        {
+          op: "stop-session",
+          channel: "session",
+          key: "session",
+          args: {}
+        }
+      ]
+    },
+    {
+      from: "error",
+      event: "DISPOSE",
+      target: "idle",
+      effects: [
+        {
+          op: "stop-session",
+          channel: "session",
+          key: "session",
+          args: {}
+        }
+      ]
+    }
+  ]
+};
+
+// ../state-engine/js/src/definition.js
+var CHART_KEYS = /* @__PURE__ */ new Set([
+  "id",
+  "version",
+  "initial",
+  "events",
+  "channels",
+  "guards",
+  "states",
+  "transitions"
+]);
+var STATE_KEYS = /* @__PURE__ */ new Set(["initial", "history", "entry", "exit", "substates"]);
+var TRANSITION_KEYS = /* @__PURE__ */ new Set([
+  "from",
+  "event",
+  "guard",
+  "target",
+  "startsEpoch",
+  "effects"
+]);
+var EFFECT_KEYS = /* @__PURE__ */ new Set(["op", "channel", "key", "args"]);
+var GUARD_KEYS = /* @__PURE__ */ new Set(["op", "path", "value", "values"]);
+var GUARD_OPS = /* @__PURE__ */ new Set(["eq", "ne", "exists", "in"]);
+var SEGMENT_PATTERN = /^[A-Za-z0-9_]+$/;
+var StatechartError = class extends Error {
+  constructor(code, path, message) {
+    super(message || `Invalid statechart: ${code} at ${path}`);
+    this.name = "StatechartError";
+    this.code = code;
+    this.path = path;
+  }
+};
+function isObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function isNonEmptyString(value) {
+  return typeof value === "string" && value.length > 0;
+}
+function isPayloadPath(value) {
+  if (!isNonEmptyString(value)) return false;
+  const parts = value.split(".");
+  return parts.length >= 2 && parts[0] === "payload" && parts.slice(1).every((part) => SEGMENT_PATTERN.test(part));
+}
+function readPath(root, path) {
+  let current = root;
+  for (const part of path.split(".")) {
+    if (!isObject(current) || !Object.hasOwn(current, part)) return void 0;
+    current = current[part];
+  }
+  return current;
+}
+function resolveEffectKey(effect, channels, event) {
+  if (isObject(effect) && isNonEmptyString(effect.key)) return effect.key;
+  const channel = isObject(effect) && isNonEmptyString(effect.channel) && isObject(channels) && Object.hasOwn(channels, effect.channel) ? channels[effect.channel] : null;
+  if (!isObject(channel) || !isNonEmptyString(channel.keyFrom)) {
+    throw new StatechartError(
+      "MISSING_EFFECT_KEY",
+      "key",
+      "Effect has no key and its channel has no keyFrom"
+    );
+  }
+  const value = readPath(isObject(event) ? event : {}, channel.keyFrom);
+  if (typeof value === "string" && value.length > 0) return value;
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  throw new StatechartError(
+    "MISSING_EFFECT_KEY",
+    "key",
+    `Effect key could not be derived from ${channel.keyFrom}`
+  );
+}
+function checkGuard(guard, path, add) {
+  if (!isObject(guard)) {
+    add("INVALID_GUARD", path);
+    return;
+  }
+  for (const key of Object.keys(guard)) {
+    if (!GUARD_KEYS.has(key)) add("INVALID_GUARD", `${path}.${key}`);
+  }
+  if (!isNonEmptyString(guard.op) || !GUARD_OPS.has(guard.op)) {
+    add("INVALID_GUARD", `${path}.op`);
+    return;
+  }
+  if (!isNonEmptyString(guard.path)) {
+    add("INVALID_GUARD", `${path}.path`);
+  }
+  if (guard.op === "eq" || guard.op === "ne") {
+    if (!("value" in guard)) add("INVALID_GUARD", `${path}.value`);
+    if ("values" in guard) add("INVALID_GUARD", `${path}.values`);
+  } else if (guard.op === "exists") {
+    if ("value" in guard) add("INVALID_GUARD", `${path}.value`);
+    if ("values" in guard) add("INVALID_GUARD", `${path}.values`);
+  } else if (guard.op === "in") {
+    if (!Array.isArray(guard.values)) add("INVALID_GUARD", `${path}.values`);
+    if ("value" in guard) add("INVALID_GUARD", `${path}.value`);
+  }
+}
+function lintStatechart(chart) {
+  const issues = [];
+  const add = (code, path) => issues.push({ code, path });
+  if (!isObject(chart)) {
+    add("INVALID_CHART", "$");
+    return issues;
+  }
+  if (!isNonEmptyString(chart.id)) add("INVALID_CHART", "id");
+  if (chart.version !== 1) add("INVALID_CHART", "version");
+  for (const key of Object.keys(chart)) {
+    if (!CHART_KEYS.has(key)) add("INVALID_CHART", key);
+  }
+  const events = /* @__PURE__ */ new Set();
+  if (!Array.isArray(chart.events)) {
+    add("INVALID_CHART", "events");
+  } else if (chart.events.length === 0) {
+    add("INVALID_CHART", "events");
+  } else {
+    for (let index = 0; index < chart.events.length; index += 1) {
+      const eventName = chart.events[index];
+      if (!isNonEmptyString(eventName)) {
+        add("INVALID_CHART", `events[${index}]`);
+      } else if (events.has(eventName)) {
+        add("DUPLICATE_EVENT", `events[${index}]`);
+      } else {
+        events.add(eventName);
+      }
+    }
+  }
+  const channels = {};
+  if (!isObject(chart.channels)) {
+    add("INVALID_CHART", "channels");
+  } else {
+    for (const [name, definition] of Object.entries(chart.channels)) {
+      const channelPath = `channels.${name}`;
+      if (!isObject(definition)) {
+        add("INVALID_CHART", channelPath);
+        continue;
+      }
+      for (const key of Object.keys(definition)) {
+        if (key !== "keyFrom") add("INVALID_CHART", `${channelPath}.${key}`);
+      }
+      if ("keyFrom" in definition && !isPayloadPath(definition.keyFrom)) {
+        add("INVALID_CHART", `${channelPath}.keyFrom`);
+      }
+      channels[name] = definition;
+    }
+  }
+  const guardNames = /* @__PURE__ */ new Set();
+  if ("guards" in chart) {
+    if (!isObject(chart.guards)) {
+      add("INVALID_CHART", "guards");
+    } else {
+      for (const [name, guard] of Object.entries(chart.guards)) {
+        guardNames.add(name);
+        checkGuard(guard, `guards.${name}`, add);
+      }
+    }
+  }
+  const statePaths = /* @__PURE__ */ new Set();
+  const seenContainers = /* @__PURE__ */ new Set();
+  const validateEffect = (effect, effectPath) => {
+    if (!isObject(effect)) {
+      add("INVALID_CHART", effectPath);
+      return;
+    }
+    for (const key of Object.keys(effect)) {
+      if (!EFFECT_KEYS.has(key)) add("INVALID_CHART", `${effectPath}.${key}`);
+    }
+    if (!isNonEmptyString(effect.op)) add("MISSING_EFFECT_OP", `${effectPath}.op`);
+    if (!isNonEmptyString(effect.channel) || !Object.hasOwn(channels, effect.channel)) {
+      add("UNKNOWN_CHANNEL", `${effectPath}.channel`);
+    } else if ("key" in effect) {
+      if (!isNonEmptyString(effect.key)) add("INVALID_CHART", `${effectPath}.key`);
+    } else if (!isNonEmptyString(channels[effect.channel].keyFrom)) {
+      add("MISSING_EFFECT_KEY", `${effectPath}.key`);
+    }
+    if ("args" in effect && !isObject(effect.args)) {
+      add("INVALID_CHART", `${effectPath}.args`);
+    }
+  };
+  const validateEffects = (effects, effectsPath) => {
+    if (!Array.isArray(effects)) {
+      add("INVALID_CHART", effectsPath);
+      return;
+    }
+    for (let index = 0; index < effects.length; index += 1) {
+      validateEffect(effects[index], `${effectsPath}[${index}]`);
+    }
+  };
+  const walkStates = (states, valuePrefix, definitionPrefix, ancestorNames) => {
+    if (!isObject(states) || Object.keys(states).length === 0) {
+      add("INVALID_CHART", definitionPrefix);
+      return;
+    }
+    if (seenContainers.has(states)) {
+      add("HIERARCHY_CYCLE", definitionPrefix);
+      return;
+    }
+    seenContainers.add(states);
+    try {
+      for (const [name, state] of Object.entries(states)) {
+        const valuePath = valuePrefix ? `${valuePrefix}.${name}` : name;
+        const definitionPath = `${definitionPrefix}.${name}`;
+        if (!isNonEmptyString(name) || name.includes(".")) {
+          add("INVALID_CHART", definitionPath);
+          continue;
+        }
+        if (ancestorNames.has(name)) {
+          add("HIERARCHY_CYCLE", definitionPath);
+          continue;
+        }
+        statePaths.add(valuePath);
+        if (!isObject(state)) {
+          add("INVALID_CHART", definitionPath);
+          continue;
+        }
+        for (const key of Object.keys(state)) {
+          if (!STATE_KEYS.has(key)) add("INVALID_CHART", `${definitionPath}.${key}`);
+        }
+        if ("history" in state && typeof state.history !== "boolean") {
+          add("INVALID_CHART", `${definitionPath}.history`);
+        }
+        if ("entry" in state) {
+          validateEffects(state.entry, `${definitionPath}.entry`);
+        }
+        if ("exit" in state) {
+          validateEffects(state.exit, `${definitionPath}.exit`);
+        }
+        if ("initial" in state && !isNonEmptyString(state.initial)) {
+          add("INVALID_CHART", `${definitionPath}.initial`);
+        }
+        if ("substates" in state) {
+          if (!isObject(state.substates) || Object.keys(state.substates).length === 0) {
+            add("INVALID_CHART", `${definitionPath}.substates`);
+          } else {
+            if (!isNonEmptyString(state.initial)) {
+              add("MISSING_INITIAL", `${definitionPath}.initial`);
+            } else if (!Object.hasOwn(state.substates, state.initial)) {
+              add("UNKNOWN_STATE", `${definitionPath}.initial`);
+            }
+            const nextAncestors = new Set(ancestorNames);
+            nextAncestors.add(name);
+            walkStates(
+              state.substates,
+              valuePath,
+              `${definitionPath}.substates`,
+              nextAncestors
+            );
+          }
+        }
+      }
+    } finally {
+      seenContainers.delete(states);
+    }
+  };
+  if (!isObject(chart.states) || Object.keys(chart.states).length === 0) {
+    add("INVALID_CHART", "states");
+  } else {
+    walkStates(chart.states, "", "states", /* @__PURE__ */ new Set());
+  }
+  if (!("initial" in chart) || !isNonEmptyString(chart.initial)) {
+    add("MISSING_INITIAL", "initial");
+  } else if (!statePaths.has(chart.initial)) {
+    add("UNKNOWN_STATE", "initial");
+  }
+  if (!Array.isArray(chart.transitions)) {
+    add("INVALID_CHART", "transitions");
+  } else if (chart.transitions.length === 0) {
+    add("INVALID_CHART", "transitions");
+  } else {
+    const seenTransitions = /* @__PURE__ */ new Set();
+    for (let index = 0; index < chart.transitions.length; index += 1) {
+      const transition = chart.transitions[index];
+      const transitionPath = `transitions[${index}]`;
+      if (!isObject(transition)) {
+        add("INVALID_CHART", transitionPath);
+        continue;
+      }
+      for (const key of Object.keys(transition)) {
+        if (!TRANSITION_KEYS.has(key)) add("INVALID_CHART", `${transitionPath}.${key}`);
+      }
+      if (!isNonEmptyString(transition.from)) {
+        add("INVALID_CHART", `${transitionPath}.from`);
+      } else if (!statePaths.has(transition.from)) {
+        add("UNKNOWN_STATE", `${transitionPath}.from`);
+      }
+      if (!isNonEmptyString(transition.event)) {
+        add("INVALID_CHART", `${transitionPath}.event`);
+      } else if (!events.has(transition.event)) {
+        add("UNKNOWN_EVENT", `${transitionPath}.event`);
+      }
+      if (!isNonEmptyString(transition.target)) {
+        add("INVALID_CHART", `${transitionPath}.target`);
+      } else if (!statePaths.has(transition.target)) {
+        add("UNKNOWN_TARGET", `${transitionPath}.target`);
+      }
+      if ("guard" in transition) {
+        if (!isNonEmptyString(transition.guard) || !guardNames.has(transition.guard)) {
+          add("UNKNOWN_GUARD", `${transitionPath}.guard`);
+        }
+      }
+      if (isNonEmptyString(transition.from) && isNonEmptyString(transition.event)) {
+        const guardKey = "guard" in transition ? String(transition.guard) : "";
+        const transitionKey = `${transition.from}\0${transition.event}\0${guardKey}`;
+        if (seenTransitions.has(transitionKey)) {
+          add("DUPLICATE_TRANSITION", transitionPath);
+        } else {
+          seenTransitions.add(transitionKey);
+        }
+      }
+      if ("startsEpoch" in transition && typeof transition.startsEpoch !== "boolean") {
+        add("INVALID_CHART", `${transitionPath}.startsEpoch`);
+      }
+      if ("effects" in transition) {
+        validateEffects(transition.effects, `${transitionPath}.effects`);
+      }
+    }
+  }
+  return issues;
+}
+function validateStatechart(chart) {
+  const issues = lintStatechart(chart);
+  if (issues.length > 0) {
+    const [first] = issues;
+    throw new StatechartError(
+      first.code,
+      first.path,
+      `Invalid statechart: ${first.code} at ${first.path}`
+    );
+  }
+}
+function cloneValue(value, seen = /* @__PURE__ */ new WeakMap()) {
+  if (Array.isArray(value)) {
+    if (seen.has(value)) return seen.get(value);
+    const copy = [];
+    seen.set(value, copy);
+    for (const item of value) copy.push(cloneValue(item, seen));
+    return copy;
+  }
+  if (isObject(value)) {
+    if (seen.has(value)) return seen.get(value);
+    const copy = {};
+    seen.set(value, copy);
+    for (const [key, item] of Object.entries(value)) {
+      Object.defineProperty(copy, key, {
+        value: cloneValue(item, seen),
+        writable: true,
+        enumerable: true,
+        configurable: true
+      });
+    }
+    return copy;
+  }
+  return value;
+}
+function deepFreeze(value, seen = /* @__PURE__ */ new Set()) {
+  if (value === null || typeof value !== "object" || seen.has(value)) return value;
+  seen.add(value);
+  for (const key of Object.keys(value)) deepFreeze(value[key], seen);
+  return Object.freeze(value);
+}
+function createDefinition({ charts, guards } = {}) {
+  let rawCharts;
+  if (Array.isArray(charts)) {
+    rawCharts = charts;
+  } else if (isObject(charts)) {
+    rawCharts = Object.values(charts);
+  } else {
+    throw new StatechartError("INVALID_CHART", "charts", "Definition charts must be a list or map");
+  }
+  if (rawCharts.length === 0) {
+    throw new StatechartError("INVALID_CHART", "charts", "Definition requires at least one chart");
+  }
+  let guardsMap = {};
+  if (guards !== void 0) {
+    if (!isObject(guards)) {
+      throw new StatechartError("INVALID_CHART", "guards", "Definition guards must be an object");
+    }
+    const issues = [];
+    const add = (code, issuePath) => issues.push({ code, path: issuePath });
+    for (const [name, guard] of Object.entries(guards)) {
+      checkGuard(guard, `guards.${name}`, add);
+    }
+    if (issues.length > 0) {
+      const [first] = issues;
+      throw new StatechartError(first.code, first.path);
+    }
+    guardsMap = cloneValue(guards);
+  }
+  const chartsById = {};
+  for (const rawChart of rawCharts) {
+    if (!isObject(rawChart)) {
+      throw new StatechartError("INVALID_CHART", "$", "Chart must be an object");
+    }
+    const chart = cloneValue(rawChart);
+    if (Object.keys(guardsMap).length > 0) {
+      if (!("guards" in chart)) {
+        chart.guards = cloneValue(guardsMap);
+      } else if (isObject(chart.guards)) {
+        const merged = cloneValue(guardsMap);
+        Object.assign(merged, cloneValue(chart.guards));
+        chart.guards = merged;
+      }
+    }
+    validateStatechart(chart);
+    if (Object.hasOwn(chartsById, chart.id)) {
+      throw new StatechartError("DUPLICATE_CHART_ID", "id", `Duplicate chart id: ${chart.id}`);
+    }
+    chartsById[chart.id] = chart;
+  }
+  return deepFreeze({ contractVersion: 1, charts: chartsById, guards: guardsMap });
+}
+
+// ../state-engine/js/src/epoch.js
+function isObject2(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function cloneJsonValue(value, seen = /* @__PURE__ */ new WeakMap()) {
+  if (Array.isArray(value)) {
+    if (seen.has(value)) return seen.get(value);
+    const copy = [];
+    seen.set(value, copy);
+    for (const item of value) copy.push(cloneJsonValue(item, seen));
+    return copy;
+  }
+  if (isObject2(value)) {
+    if (seen.has(value)) return seen.get(value);
+    const copy = {};
+    seen.set(value, copy);
+    for (const [key, item] of Object.entries(value)) {
+      Object.defineProperty(copy, key, {
+        value: cloneJsonValue(item, seen),
+        writable: true,
+        enumerable: true,
+        configurable: true
+      });
+    }
+    return copy;
+  }
+  return value;
+}
+function normalizeEpochId(value) {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
+    return null;
+  }
+  return value === 0 ? 0 : value;
+}
+function epochsEqual(left, right) {
+  const leftEpoch = normalizeEpochId(left);
+  const rightEpoch = normalizeEpochId(right);
+  return leftEpoch !== null && rightEpoch !== null && leftEpoch === rightEpoch;
+}
+function isCurrentEpoch(state, event) {
+  if (!isObject2(event)) return true;
+  if (!Object.hasOwn(event, "epochId")) return true;
+  const stateEpoch = isObject2(state) ? state.epochId : void 0;
+  return epochsEqual(event.epochId, stateEpoch);
+}
+function bumpEpoch(state) {
+  if (!isObject2(state)) {
+    throw new TypeError("State must be an object");
+  }
+  const epoch = normalizeEpochId(state.epochId);
+  if (epoch === null) {
+    throw new TypeError("State epochId must be a non-negative integer");
+  }
+  return {
+    value: state.value,
+    context: isObject2(state.context) ? cloneJsonValue(state.context) : {},
+    epochId: epoch + 1
+  };
+}
+
+// ../state-engine/js/src/transition.js
+function isObject3(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function isNonEmptyString2(value) {
+  return typeof value === "string" && value.length > 0;
+}
+function stateAt(chart, statePath2) {
+  if (!isObject3(chart) || !isNonEmptyString2(statePath2)) return null;
+  let states = chart.states;
+  let state = null;
+  for (const name of statePath2.split(".")) {
+    if (!isObject3(states) || !Object.hasOwn(states, name) || !isObject3(states[name])) {
+      return null;
+    }
+    state = states[name];
+    states = state.substates;
+  }
+  return state;
+}
+function resolveLeaf(chart, startPath) {
+  if (!isNonEmptyString2(startPath)) return null;
+  let currentPath = startPath;
+  let state = stateAt(chart, currentPath);
+  if (!state) return null;
+  let steps = 0;
+  while (isObject3(state.substates) && Object.keys(state.substates).length > 0) {
+    const initial = state.initial;
+    if (!isNonEmptyString2(initial) || !Object.hasOwn(state.substates, initial) || !isObject3(state.substates[initial])) {
+      return null;
+    }
+    currentPath = `${currentPath}.${initial}`;
+    state = state.substates[initial];
+    steps += 1;
+    if (steps > 1024) return null;
+  }
+  return currentPath;
+}
+function deepEqual(left, right) {
+  if (left === right) return true;
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) {
+      return false;
+    }
+    return left.every((item, index) => deepEqual(item, right[index]));
+  }
+  if (isObject3(left) && isObject3(right)) {
+    const leftKeys = Object.keys(left);
+    const rightKeys = Object.keys(right);
+    if (leftKeys.length !== rightKeys.length) return false;
+    for (const key of leftKeys) {
+      if (!Object.hasOwn(right, key) || !deepEqual(left[key], right[key])) return false;
+    }
+    return true;
+  }
+  return false;
+}
+function readScopePath(event, context, dottedPath) {
+  if (!isNonEmptyString2(dottedPath)) return { found: false, value: void 0 };
+  const scope = {
+    type: event.type,
+    payload: isObject3(event.payload) ? event.payload : {},
+    context: isObject3(context) ? context : {}
+  };
+  if (Object.hasOwn(event, "epochId")) scope.epochId = event.epochId;
+  let current = scope;
+  for (const part of dottedPath.split(".")) {
+    if (!isObject3(current) || !Object.hasOwn(current, part)) {
+      return { found: false, value: void 0 };
+    }
+    current = current[part];
+  }
+  return { found: true, value: current };
+}
+function guardPasses(chart, guardName, event, context) {
+  const guards = isObject3(chart) ? chart.guards : null;
+  if (!isObject3(guards) || !isNonEmptyString2(guardName) || !Object.hasOwn(guards, guardName)) {
+    return false;
+  }
+  const guard = guards[guardName];
+  if (!isObject3(guard) || !isNonEmptyString2(guard.path)) return false;
+  const { found, value } = readScopePath(event, context, guard.path);
+  if (guard.op === "exists") {
+    return found && value !== null && value !== void 0;
+  }
+  if (guard.op === "eq") {
+    return found && Object.hasOwn(guard, "value") && deepEqual(value, guard.value);
+  }
+  if (guard.op === "ne") {
+    if (!Object.hasOwn(guard, "value")) return false;
+    return !found || !deepEqual(value, guard.value);
+  }
+  if (guard.op === "in") {
+    if (!found || !Array.isArray(guard.values)) return false;
+    return guard.values.some((item) => deepEqual(value, item));
+  }
+  return false;
+}
+function ancestorsOf(statePath2) {
+  const parts = statePath2.split(".");
+  const result = [];
+  for (let end = parts.length; end >= 1; end -= 1) {
+    result.push(parts.slice(0, end).join("."));
+  }
+  return result;
+}
+function chainOf(statePath2) {
+  const parts = statePath2.split(".");
+  return parts.map((_, index) => parts.slice(0, index + 1).join("."));
+}
+function findMatchingTransition(chart, statePath2, event, context) {
+  if (!isObject3(chart) || !Array.isArray(chart.transitions)) return null;
+  for (const fromPath of ancestorsOf(statePath2)) {
+    for (const transition of chart.transitions) {
+      if (!isObject3(transition)) continue;
+      if (transition.from !== fromPath || transition.event !== event.type) continue;
+      if (Object.hasOwn(transition, "guard") && !guardPasses(chart, transition.guard, event, context)) {
+        continue;
+      }
+      return transition;
+    }
+  }
+  return null;
+}
+function hasTransitionForEvent(chart, statePath2, eventType) {
+  if (!isObject3(chart) || !Array.isArray(chart.transitions)) return false;
+  const ancestors = ancestorsOf(statePath2);
+  return chart.transitions.some(
+    (transition) => isObject3(transition) && transition.event === eventType && ancestors.includes(transition.from)
+  );
+}
+function describeTransition(chart, statePath2, transition) {
+  if (!isObject3(chart) || !isObject3(transition)) return null;
+  const target = resolveLeaf(chart, transition.target);
+  if (target === null) return null;
+  const sourceChain = chainOf(statePath2);
+  const targetChain = chainOf(target);
+  let lca = 0;
+  while (lca < sourceChain.length && lca < targetChain.length && sourceChain[lca] === targetChain[lca]) {
+    lca += 1;
+  }
+  const exitPaths = [];
+  for (let index = sourceChain.length - 1; index >= lca; index -= 1) {
+    exitPaths.push(sourceChain[index]);
+  }
+  const entryPaths = [];
+  for (let index = lca; index < targetChain.length; index += 1) {
+    entryPaths.push(targetChain[index]);
+  }
+  return { transition, target, sourceChain, targetChain, lca, exitPaths, entryPaths };
+}
+
+// ../state-engine/js/src/reducer.js
+function isObject4(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function isNonEmptyString3(value) {
+  return typeof value === "string" && value.length > 0;
+}
+function chartsOf(definition) {
+  if (!isObject4(definition) || !isObject4(definition.charts)) {
+    throw new StatechartError("INVALID_CHART", "charts", "Definition charts must be a map");
+  }
+  if (Object.keys(definition.charts).length === 0) {
+    throw new StatechartError("INVALID_CHART", "charts", "Definition requires at least one chart");
+  }
+  return definition.charts;
+}
+function createInitialState(definition, chartId) {
+  const charts = chartsOf(definition);
+  if (!isNonEmptyString3(chartId) || !Object.hasOwn(charts, chartId)) {
+    throw new StatechartError(
+      "UNKNOWN_CHART",
+      String(chartId),
+      `Unknown chart: ${chartId}`
+    );
+  }
+  const chart = charts[chartId];
+  if (!isObject4(chart)) {
+    throw new StatechartError("INVALID_CHART", "charts", "Chart must be an object");
+  }
+  if (!isNonEmptyString3(chart.initial)) {
+    throw new StatechartError("MISSING_INITIAL", "initial", "Chart has no initial state");
+  }
+  const leaf = resolveLeaf(chart, chart.initial);
+  if (leaf === null) {
+    throw new StatechartError(
+      "UNKNOWN_STATE",
+      String(chart.initial),
+      `Unknown initial state: ${chart.initial}`
+    );
+  }
+  return { value: leaf, context: {}, epochId: 0 };
+}
+function validateState(state) {
+  if (!isObject4(state)) return null;
+  if (!isNonEmptyString3(state.value)) return null;
+  if (!isObject4(state.context)) return null;
+  const epochId = normalizeEpochId(state.epochId);
+  if (epochId === null) return null;
+  return { value: state.value, context: state.context, epochId };
+}
+function copyState(state) {
+  return cloneJsonValue(state);
+}
+function cloneEvent(event) {
+  return isObject4(event) ? cloneJsonValue(event) : { type: "" };
+}
+function reject(code, from, state, event) {
+  return {
+    state: copyState(state),
+    effects: [],
+    rejected: {
+      code,
+      from,
+      event: cloneEvent(event)
+    }
+  };
+}
+function buildEffect(chart, effect, event, epochId) {
+  if (!isObject4(effect) || !isNonEmptyString3(effect.op) || !isNonEmptyString3(effect.channel)) {
+    throw new StatechartError("MISSING_EFFECT_OP", "op", "Invalid effect declaration");
+  }
+  const key = resolveEffectKey(effect, chart.channels, event);
+  return {
+    op: effect.op,
+    channel: effect.channel,
+    key,
+    args: isObject4(effect.args) ? cloneJsonValue(effect.args) : {},
+    epochId
+  };
+}
+function createReducer(definition, chartId = null) {
+  const charts = chartsOf(definition);
+  let allowedIds;
+  if (chartId !== null && chartId !== void 0) {
+    if (!isNonEmptyString3(chartId) || !Object.hasOwn(charts, chartId)) {
+      throw new StatechartError(
+        "UNKNOWN_CHART",
+        String(chartId),
+        `Unknown chart: ${chartId}`
+      );
+    }
+    allowedIds = [chartId];
+  } else {
+    allowedIds = Object.keys(charts).sort();
+  }
+  return function reduce(state, event) {
+    const stateIsObject = isObject4(state);
+    const from = stateIsObject && typeof state.value === "string" ? state.value : "";
+    const validState = validateState(state);
+    if (validState === null) {
+      return reject("INVALID_STATE", from, state, event);
+    }
+    if (!isCurrentEpoch(validState, event)) {
+      return reject("STALE_EPOCH", from, state, event);
+    }
+    if (!isObject4(event) || !isNonEmptyString3(event.type)) {
+      return reject("INVALID_TRANSITION", from, state, event);
+    }
+    const stateValue = validState.value;
+    const candidates = allowedIds.filter((id) => stateAt(charts[id], stateValue) !== null);
+    if (candidates.length === 0) {
+      return reject("INVALID_TRANSITION", from, state, event);
+    }
+    let selected = null;
+    for (const id of candidates) {
+      const chart2 = charts[id];
+      const transition2 = findMatchingTransition(
+        chart2,
+        stateValue,
+        event,
+        validState.context
+      );
+      const anyMatch = transition2 !== null || hasTransitionForEvent(chart2, stateValue, event.type);
+      const declared = Array.isArray(chart2.events) && chart2.events.includes(event.type);
+      const score = (transition2 ? 8 : 0) + (anyMatch ? 4 : 0) + (declared ? 2 : 0);
+      if (selected === null || score > selected.score) {
+        selected = { chart: chart2, transition: transition2, score };
+      }
+    }
+    if (selected.transition === null) {
+      return reject("INVALID_TRANSITION", from, state, event);
+    }
+    const chart = selected.chart;
+    const transition = selected.transition;
+    try {
+      const epochState = transition.startsEpoch === true ? bumpEpoch(validState) : validState;
+      const newEpoch = epochState.epochId;
+      const plan = describeTransition(chart, stateValue, transition);
+      if (plan === null) {
+        return reject("INVALID_TRANSITION", from, state, event);
+      }
+      const effects = [];
+      for (const statePath2 of plan.exitPaths) {
+        const stateDef = stateAt(chart, statePath2);
+        if (stateDef && Array.isArray(stateDef.exit)) {
+          for (const effect of stateDef.exit) {
+            effects.push(buildEffect(chart, effect, event, newEpoch));
+          }
+        }
+      }
+      for (const statePath2 of plan.entryPaths) {
+        const stateDef = stateAt(chart, statePath2);
+        if (stateDef && Array.isArray(stateDef.entry)) {
+          for (const effect of stateDef.entry) {
+            effects.push(buildEffect(chart, effect, event, newEpoch));
+          }
+        }
+      }
+      if (Array.isArray(transition.effects)) {
+        for (const effect of transition.effects) {
+          effects.push(buildEffect(chart, effect, event, newEpoch));
+        }
+      }
+      const nextState = {
+        value: plan.target,
+        context: cloneJsonValue(validState.context),
+        epochId: newEpoch
+      };
+      return { state: nextState, effects };
+    } catch (error) {
+      if (error instanceof StatechartError) {
+        return reject("INVALID_TRANSITION", from, state, event);
+      }
+      throw error;
+    }
+  };
+}
+
+// ../state-engine/js/src/cancellation.js
+function isNonEmptyString4(value) {
+  return typeof value === "string" && value.length > 0;
+}
+function createCancellationRegistry() {
+  const active = /* @__PURE__ */ new Map();
+  function cancel(channel) {
+    const token = active.get(channel);
+    if (!token) return false;
+    active.delete(channel);
+    if (!token.controller.signal.aborted) {
+      token.controller.abort();
+    }
+    return true;
+  }
+  function cancelAll() {
+    let cancelled = 0;
+    for (const channel of Array.from(active.keys())) {
+      if (cancel(channel)) cancelled += 1;
+    }
+    return cancelled;
+  }
+  function start(channel, run) {
+    if (!isNonEmptyString4(channel)) {
+      throw new TypeError("Cancellation channel must be a non-empty string");
+    }
+    if (typeof run !== "function") {
+      throw new TypeError("Cancellation run must be a function");
+    }
+    while (active.has(channel)) {
+      cancel(channel);
+    }
+    const controller = new AbortController();
+    const token = { channel, controller };
+    active.set(channel, token);
+    const release = () => {
+      if (active.get(channel) === token) {
+        active.delete(channel);
+      }
+    };
+    let result;
+    try {
+      result = run({ signal: controller.signal });
+    } catch (error) {
+      release();
+      throw error;
+    }
+    if (result !== null && typeof result === "object" && typeof result.then === "function") {
+      result.then(release, release);
+    } else {
+      release();
+    }
+    return result;
+  }
+  function activeChannels() {
+    return Array.from(active.keys()).sort();
+  }
+  return { start, cancel, cancelAll, activeChannels };
+}
+
+// ../state-engine/js/src/observer.js
+function isBubblingFunction(value) {
+  return typeof value === "function";
+}
+function createObserver(options = {}) {
+  let onError = null;
+  if (isBubblingFunction(options)) {
+    onError = options;
+  } else if (options !== void 0 && options !== null) {
+    if (typeof options !== "object") {
+      throw new TypeError("Observer options must be an object or an error reporter function");
+    }
+    if (options.onError !== void 0) {
+      if (!isBubblingFunction(options.onError)) {
+        throw new TypeError("Observer onError must be a function");
+      }
+      onError = options.onError;
+    }
+  }
+  const subscribers = /* @__PURE__ */ new Map();
+  let nextId = 0;
+  function subscribe(fn) {
+    if (!isBubblingFunction(fn)) {
+      throw new TypeError("Observer subscriber must be a function");
+    }
+    const id = nextId += 1;
+    subscribers.set(id, fn);
+    let active = true;
+    return function unsubscribe() {
+      if (!active) return false;
+      active = false;
+      return subscribers.delete(id);
+    };
+  }
+  function emit(entry) {
+    const errors = [];
+    const snapshot = Array.from(subscribers.entries());
+    for (const [id, fn] of snapshot) {
+      if (!subscribers.has(id)) continue;
+      try {
+        fn(entry);
+      } catch (error) {
+        errors.push(error);
+        if (onError !== null) {
+          try {
+            onError(error, entry);
+          } catch {
+          }
+        }
+      }
+    }
+    return errors;
+  }
+  function clear() {
+    subscribers.clear();
+  }
+  return {
+    subscribe,
+    emit,
+    clear,
+    get size() {
+      return subscribers.size;
+    }
+  };
+}
+
+// ../state-engine/js/src/runtime.js
+function isNonEmptyString5(value) {
+  return typeof value === "string" && value.length > 0;
+}
+function createObserverBridge(provided) {
+  if (provided === void 0 || provided === null) {
+    const hub = createObserver();
+    return { hub, mirror: null };
+  }
+  if (typeof provided.subscribe === "function" && typeof provided.emit === "function") {
+    return { hub: provided, mirror: null };
+  }
+  if (typeof provided.record === "function") {
+    return { hub: createObserver(), mirror: provided };
+  }
+  throw new TypeError("Runtime observer must expose subscribe/emit or record");
+}
+function createRuntime(options = {}) {
+  const { definition, chartId, transport, clock, id, observer } = options;
+  if (!isNonEmptyString5(chartId)) {
+    throw new StatechartError("UNKNOWN_CHART", String(chartId), `Unknown chart: ${chartId}`);
+  }
+  if (transport === null || typeof transport !== "object" || typeof transport.send !== "function") {
+    throw new TypeError("Runtime requires a transport with send(effect, context)");
+  }
+  if (clock !== void 0 && clock !== null && typeof clock !== "object" && typeof clock !== "function") {
+    throw new TypeError("Runtime clock must be an object when provided");
+  }
+  const runtimeId = isNonEmptyString5(id) ? id : "runtime";
+  const reducer = createReducer(definition, chartId);
+  let state = createInitialState(definition, chartId);
+  const cancellation = createCancellationRegistry();
+  const { hub, mirror } = createObserverBridge(observer);
+  let queue = [];
+  let draining = false;
+  let disposing = false;
+  let disposed = false;
+  function getState() {
+    return cloneJsonValue(state);
+  }
+  function notify(entry) {
+    try {
+      hub.emit(entry);
+    } catch {
+    }
+    if (mirror !== null) {
+      try {
+        mirror.record(entry);
+      } catch {
+      }
+    }
+  }
+  function clearObservers() {
+    try {
+      hub.clear();
+    } catch {
+    }
+    if (mirror !== null && typeof mirror.clear === "function") {
+      try {
+        mirror.clear();
+      } catch {
+      }
+    }
+  }
+  function scheduleResponse(responseEvent) {
+    if (disposed) return;
+    Promise.resolve().then(() => void 0).then(() => {
+      if (disposed) return;
+      dispatch(responseEvent);
+    });
+  }
+  function sendToTransport(effect, signal) {
+    let pending;
+    try {
+      pending = transport.send(effect, {
+        signal,
+        epochId: effect.epochId,
+        key: effect.key,
+        channel: effect.channel
+      });
+    } catch {
+      return void 0;
+    }
+    return Promise.resolve(pending).then(
+      (responseEvent) => {
+        if (disposed || disposing) return void 0;
+        scheduleResponse(responseEvent);
+        return void 0;
+      },
+      () => void 0
+    );
+  }
+  function executeEffects(effects) {
+    for (const effect of effects) {
+      if (disposed) return;
+      if (effect.op === "cancel") {
+        cancellation.cancel(effect.channel);
+        continue;
+      }
+      if (disposing) {
+        sendToTransport(effect, new AbortController().signal);
+        continue;
+      }
+      cancellation.start(effect.channel, ({ signal }) => {
+        if (disposed || disposing) return void 0;
+        return sendToTransport(effect, signal);
+      });
+    }
+  }
+  function processEvent(event) {
+    if (disposed) return;
+    const previousState = state;
+    const decision = reducer(state, event);
+    if (decision.rejected) {
+      return;
+    }
+    state = decision.state;
+    executeEffects(decision.effects);
+    const ended = event !== null && typeof event === "object" && event.type === "ENDED" && state.value === "ended";
+    if (ended) cancellation.cancelAll();
+    notify({
+      previousState: cloneJsonValue(previousState),
+      state: cloneJsonValue(state),
+      event: cloneJsonValue(event),
+      effects: cloneJsonValue(decision.effects)
+    });
+    if (ended) clearObservers();
+  }
+  function drain() {
+    if (draining) return;
+    draining = true;
+    try {
+      while (queue.length > 0 && !disposed) {
+        const next = queue.shift();
+        processEvent(next);
+      }
+    } finally {
+      draining = false;
+    }
+  }
+  function dispatch(event) {
+    if (disposed || disposing) return getState();
+    queue.push(event);
+    drain();
+    return getState();
+  }
+  function subscribe(fn) {
+    if (disposed) {
+      throw new Error(`Runtime ${runtimeId} is disposed`);
+    }
+    return hub.subscribe(fn);
+  }
+  function activeChannels() {
+    return cancellation.activeChannels();
+  }
+  function dispose() {
+    if (disposed || disposing) return;
+    disposing = true;
+    cancellation.cancelAll();
+    if (!draining) {
+      queue.push({ type: "DISPOSE" });
+      drain();
+    }
+    disposed = true;
+    disposing = false;
+    cancellation.cancelAll();
+    queue = [];
+    clearObservers();
+  }
+  return { dispatch, getState, subscribe, activeChannels, dispose };
+}
+
+// ../state-engine/js/src/strategies.js
+function isObject5(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+var StrategyNotFound = class extends Error {
+  constructor(path) {
+    super(`Strategy not found for state path: ${path}`);
+    this.name = "StrategyNotFound";
+    this.code = "STRATEGY_NOT_FOUND";
+    this.path = path;
+  }
+};
+function stateValueOf(state) {
+  if (!isObject5(state) || typeof state.value !== "string" || state.value.length === 0) {
+    throw new TypeError("State must be an object with a non-empty string value");
+  }
+  return state.value;
+}
+function clonePayload(payload) {
+  const raw = payload === void 0 || payload === null ? {} : payload;
+  if (!isObject5(raw)) {
+    throw new TypeError("Intent payload must be an object");
+  }
+  return cloneJsonValue(raw);
+}
+function makeIntent(type) {
+  return function intent(payload) {
+    return { type, payload: clonePayload(payload) };
+  };
+}
+function makeIntents(spec) {
+  const result = {};
+  for (const name of Object.keys(spec)) {
+    Object.defineProperty(result, name, {
+      value: makeIntent(spec[name]),
+      enumerable: true,
+      writable: false,
+      configurable: false
+    });
+  }
+  return Object.freeze(result);
+}
+function playerTemplate(status2, flags = {}) {
+  return {
+    status: status2,
+    spinner: false,
+    controls: false,
+    canPlay: false,
+    canPause: false,
+    canSeek: false,
+    canRetry: false,
+    ended: false,
+    failed: false,
+    ...flags
+  };
+}
+function serverTemplate(status2, flags = {}) {
+  return {
+    status: status2,
+    serving: false,
+    producing: false,
+    throttled: false,
+    cancelled: false,
+    failed: false,
+    canRequest: true,
+    canCancel: false,
+    ...flags
+  };
+}
+function createStrategy(template, intentSpec) {
+  const frozenTemplate = Object.freeze({ ...template });
+  const intents = makeIntents(intentSpec);
+  return Object.freeze({
+    view(state) {
+      return { state: stateValueOf(state), ...frozenTemplate };
+    },
+    intents
+  });
+}
+function normalizeStrategy(entry, statePath2) {
+  if (!isObject5(entry)) {
+    throw new TypeError(`Strategy for ${statePath2} must be an object`);
+  }
+  const keys = Object.keys(entry);
+  if (keys.length !== 2 || !Object.hasOwn(entry, "view") || !Object.hasOwn(entry, "intents")) {
+    throw new TypeError(`Strategy for ${statePath2} must expose only view and intents`);
+  }
+  const { view, intents } = entry;
+  if (typeof view !== "function") {
+    throw new TypeError(`Strategy for ${statePath2} requires a view function`);
+  }
+  if (!isObject5(intents)) {
+    throw new TypeError(`Strategy for ${statePath2} requires an intents object`);
+  }
+  const normalizedIntents = {};
+  for (const name of Object.keys(intents)) {
+    if (name.length === 0) {
+      throw new TypeError(`Strategy for ${statePath2} has an empty intent name`);
+    }
+    const intent = intents[name];
+    if (typeof intent !== "function") {
+      throw new TypeError(`Intent ${name} for ${statePath2} must be a function`);
+    }
+    Object.defineProperty(normalizedIntents, name, {
+      value: intent,
+      enumerable: true,
+      writable: false,
+      configurable: false
+    });
+  }
+  return Object.freeze({
+    view,
+    intents: Object.freeze(normalizedIntents)
+  });
+}
+function createStrategies(table) {
+  if (!isObject5(table)) {
+    throw new TypeError("Strategies table must be an object");
+  }
+  const index = /* @__PURE__ */ Object.create(null);
+  for (const statePath2 of Object.keys(table)) {
+    if (statePath2.length === 0) {
+      throw new TypeError("Strategy state path must be a non-empty string");
+    }
+    Object.defineProperty(index, statePath2, {
+      value: normalizeStrategy(table[statePath2], statePath2),
+      enumerable: true,
+      writable: false,
+      configurable: false
+    });
+  }
+  Object.freeze(index);
+  function resolve(statePath2) {
+    if (typeof statePath2 !== "string" || statePath2.length === 0) {
+      throw new TypeError("State path must be a non-empty string");
+    }
+    let current = statePath2;
+    while (current.length > 0) {
+      if (Object.hasOwn(index, current)) return index[current];
+      const dot = current.lastIndexOf(".");
+      if (dot < 0) break;
+      current = current.slice(0, dot);
+    }
+    throw new StrategyNotFound(statePath2);
+  }
+  function render(state) {
+    const strategy = resolve(stateValueOf(state));
+    const snapshot = cloneJsonValue(state);
+    return strategy.view(snapshot);
+  }
+  return Object.freeze({ resolve, render });
+}
+var playerStrategies = Object.freeze({
+  idle: createStrategy(playerTemplate("idle"), {
+    load: "LOAD",
+    dispose: "DISPOSE"
+  }),
+  loading: createStrategy(playerTemplate("loading", { spinner: true }), {
+    dispose: "DISPOSE"
+  }),
+  "loading.manifest": createStrategy(
+    playerTemplate("loading", { spinner: true }),
+    { dispose: "DISPOSE" }
+  ),
+  "loading.buffering": createStrategy(
+    playerTemplate("buffering", { spinner: true }),
+    { dispose: "DISPOSE" }
+  ),
+  ready: createStrategy(
+    playerTemplate("ready", {
+      controls: true,
+      canPlay: true,
+      canPause: true,
+      canSeek: true
+    }),
+    { play: "PLAY", pause: "PAUSE", seek: "SEEK", dispose: "DISPOSE" }
+  ),
+  "ready.playing": createStrategy(
+    playerTemplate("playing", {
+      controls: true,
+      canPause: true,
+      canSeek: true
+    }),
+    { pause: "PAUSE", seek: "SEEK", dispose: "DISPOSE" }
+  ),
+  "ready.paused": createStrategy(
+    playerTemplate("paused", {
+      controls: true,
+      canPlay: true,
+      canSeek: true
+    }),
+    { play: "PLAY", seek: "SEEK", dispose: "DISPOSE" }
+  ),
+  seeking: createStrategy(
+    playerTemplate("seeking", { spinner: true, controls: true, canSeek: true }),
+    { seek: "SEEK", dispose: "DISPOSE" }
+  ),
+  "seeking.requesting": createStrategy(
+    playerTemplate("seeking", { spinner: true, controls: true, canSeek: true }),
+    { seek: "SEEK", dispose: "DISPOSE" }
+  ),
+  "seeking.waiting": createStrategy(
+    playerTemplate("waiting", { spinner: true, controls: true, canSeek: true }),
+    { seek: "SEEK", dispose: "DISPOSE" }
+  ),
+  stalled: createStrategy(
+    playerTemplate("stalled", { spinner: true, controls: true, canSeek: true }),
+    { seek: "SEEK", dispose: "DISPOSE" }
+  ),
+  ended: createStrategy(
+    playerTemplate("ended", { controls: true, canRetry: true, ended: true }),
+    { load: "LOAD", dispose: "DISPOSE" }
+  ),
+  error: createStrategy(
+    playerTemplate("error", { controls: true, canRetry: true, failed: true }),
+    { load: "LOAD", dispose: "DISPOSE" }
+  )
+});
+var serverStrategies = Object.freeze({
+  idle: createStrategy(serverTemplate("idle"), {
+    request: "REQUEST",
+    reset: "RESET"
+  }),
+  checking: createStrategy(serverTemplate("checking", { canCancel: true }), {
+    request: "REQUEST",
+    cancel: "CANCEL",
+    reset: "RESET"
+  }),
+  producing: createStrategy(
+    serverTemplate("producing", { producing: true, canCancel: true }),
+    {
+      request: "REQUEST",
+      cancel: "CANCEL",
+      pause: "THROTTLE_PAUSE",
+      resume: "THROTTLE_RESUME",
+      reset: "RESET"
+    }
+  ),
+  "producing.running": createStrategy(
+    serverTemplate("producing", { producing: true, canCancel: true }),
+    {
+      request: "REQUEST",
+      cancel: "CANCEL",
+      pause: "THROTTLE_PAUSE",
+      reset: "RESET"
+    }
+  ),
+  "producing.throttled": createStrategy(
+    serverTemplate("throttled", {
+      producing: true,
+      throttled: true,
+      canCancel: true
+    }),
+    {
+      request: "REQUEST",
+      cancel: "CANCEL",
+      resume: "THROTTLE_RESUME",
+      reset: "RESET"
+    }
+  ),
+  serving: createStrategy(serverTemplate("serving", { serving: true, canCancel: true }), {
+    request: "REQUEST",
+    cancel: "CANCEL",
+    reset: "RESET"
+  }),
+  cancelled: createStrategy(serverTemplate("cancelled", { cancelled: true }), {
+    request: "REQUEST",
+    reset: "RESET"
+  }),
+  failed: createStrategy(serverTemplate("failed", { failed: true }), {
+    request: "REQUEST",
+    reset: "RESET"
+  })
+});
+
+// src/state-engine-adapter.js
+var PLAYER_CHART_ID = "clientPlayer";
+var PLAYER_EVENT_TYPES = Object.freeze([
+  "LOAD",
+  "MANIFEST_READY",
+  "PLAY",
+  "PAUSE",
+  "SEEK",
+  "SEGMENT_PENDING",
+  "SEGMENT_READY",
+  "BUFFER_EMPTY",
+  "BUFFER_READY",
+  "FAILED",
+  "ENDED",
+  "DISPOSE"
+]);
+var PLAYER_EFFECT_OPS = Object.freeze([
+  "load-source",
+  "start-load",
+  "send-seek-demand",
+  "refresh-loading",
+  "stop-session"
+]);
+var PLAYER_DEFINITION = createDefinition({ charts: [client_player_default] });
+var PLAYER_STRATEGY_REGISTRY = createStrategies(playerStrategies);
+var ACTION_NAMES = Object.freeze({
+  "load-source": "loadSource",
+  "start-load": "startLoad",
+  "send-seek-demand": "sendSeekDemand",
+  "refresh-loading": "refreshLoading",
+  "stop-session": "stopSession",
+  "prefetch-segment": "prefetchSegment"
+});
+var LOCAL_EFFECT = Object.freeze({ local: true });
+var PlayerIntentError = class extends Error {
+  constructor(statePath2, intentName) {
+    super(`Intent "${intentName}" is not available in state ${statePath2}`);
+    this.name = "PlayerIntentError";
+    this.code = "INTENT_NOT_FOUND";
+    this.state = statePath2;
+    this.intent = intentName;
+  }
+};
+function isObject6(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function asResponseEvent(value) {
+  if (isObject6(value) && typeof value.type === "string" && value.type.length > 0) {
+    return value;
+  }
+  throw LOCAL_EFFECT;
+}
+function createPlayerTransport(actions = {}) {
+  if (!isObject6(actions)) {
+    throw new TypeError("createPlayerTransport requires an actions object");
+  }
+  function send(effect, context = {}) {
+    if (!isObject6(effect) || typeof effect.op !== "string" || effect.op.length === 0) {
+      return Promise.reject(new TypeError("Player transport requires an effect with op"));
+    }
+    const name = ACTION_NAMES[effect.op] || effect.op;
+    const action = actions[name] || actions[effect.op];
+    if (typeof action !== "function") {
+      return Promise.reject(new Error(`No player action for effect op: ${effect.op}`));
+    }
+    const callContext = {
+      signal: context.signal,
+      epochId: context.epochId,
+      key: context.key,
+      channel: context.channel
+    };
+    let result;
+    try {
+      result = action(effect, callContext);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    return Promise.resolve(result).then(asResponseEvent);
+  }
+  return Object.freeze({ send });
+}
+function normalizeEvent(input, payload, epochId) {
+  if (isObject6(input)) {
+    const event2 = { type: input.type };
+    if (Object.hasOwn(input, "payload")) event2.payload = input.payload;
+    if (Object.hasOwn(input, "epochId")) event2.epochId = input.epochId;
+    return event2;
+  }
+  const event = { type: String(input) };
+  if (payload !== void 0) event.payload = payload;
+  if (epochId !== void 0) event.epochId = epochId;
+  return event;
+}
+function createStateEngineAdapter(options = {}) {
+  if (!isObject6(options)) {
+    throw new TypeError("createStateEngineAdapter requires an options object");
+  }
+  const definition = options.definition || PLAYER_DEFINITION;
+  const chartId = options.chartId || PLAYER_CHART_ID;
+  const strategies = options.strategies || PLAYER_STRATEGY_REGISTRY;
+  const providedTransport = options.transport || createPlayerTransport(options.actions || {});
+  if (!isObject6(providedTransport) || typeof providedTransport.send !== "function") {
+    throw new TypeError("createStateEngineAdapter requires a transport with send() or actions");
+  }
+  let stopSessionSent = false;
+  const transport = {
+    send(effect, context) {
+      if (effect && effect.op === "stop-session") stopSessionSent = true;
+      return providedTransport.send(effect, context);
+    }
+  };
+  const runtime = createRuntime({
+    definition,
+    chartId,
+    transport,
+    clock: options.clock,
+    observer: options.observer,
+    id: options.id || "liveplay-player"
+  });
+  let disposed = false;
+  function dispatch(input, payload, epochId) {
+    return runtime.dispatch(normalizeEvent(input, payload, epochId));
+  }
+  function getState() {
+    return runtime.getState();
+  }
+  function view() {
+    return strategies.render(runtime.getState());
+  }
+  function strategy() {
+    return strategies.resolve(runtime.getState().value);
+  }
+  function intents() {
+    return Object.keys(strategy().intents);
+  }
+  function intent(name, payload) {
+    const state = runtime.getState();
+    const strategyValue = strategies.resolve(state.value);
+    const createIntent = strategyValue.intents[name];
+    if (typeof createIntent !== "function") {
+      throw new PlayerIntentError(state.value, name);
+    }
+    return createIntent(payload);
+  }
+  function dispatchIntent(name, payload) {
+    return dispatch(intent(name, payload));
+  }
+  function chromeView() {
+    return view();
+  }
+  function loadingView() {
+    const current = view();
+    return {
+      visible: current.spinner === true,
+      spinner: current.spinner === true,
+      status: current.status
+    };
+  }
+  function seekView() {
+    const current = view();
+    const status2 = current.status;
+    return {
+      canSeek: current.canSeek === true,
+      pending: status2 === "seeking" || status2 === "waiting"
+    };
+  }
+  function activeChannels() {
+    return runtime.activeChannels();
+  }
+  function subscribe(fn) {
+    return runtime.subscribe(fn);
+  }
+  function sendStopSessionFallback() {
+    const state = runtime.getState();
+    const effect = {
+      op: "stop-session",
+      channel: "session",
+      key: "session",
+      args: {},
+      epochId: state.epochId
+    };
+    const controller = new AbortController();
+    try {
+      const pending = providedTransport.send(effect, {
+        signal: controller.signal,
+        epochId: effect.epochId,
+        key: effect.key,
+        channel: effect.channel
+      });
+      if (pending && typeof pending.then === "function") {
+        pending.then(() => void 0, () => void 0);
+      }
+    } catch (error) {
+    }
+    stopSessionSent = true;
+  }
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    stopSessionSent = false;
+    runtime.dispose();
+    if (!stopSessionSent) sendStopSessionFallback();
+  }
+  return Object.freeze({
+    dispatch,
+    emit: dispatch,
+    getState,
+    view,
+    strategy,
+    intents,
+    intent,
+    dispatchIntent,
+    chromeView,
+    loadingView,
+    seekView,
+    activeChannels,
+    subscribe,
+    dispose,
+    isDisposed: () => disposed,
+    runtime,
+    transport: providedTransport,
+    definition,
+    chartId,
+    strategies
+  });
+}
+
 // src/engine.js
+function stateEngineEnabled(value) {
+  return value === true || value === 1 || value === "1" || value === "true" || value === "on" || value === "yes";
+}
 var RETRY_MS2 = 2e3;
 var MAX_RETRIES = 60;
 var POLL_MS = 2e3;
@@ -16308,6 +18409,42 @@ function createEngine(ctx) {
     seekHold: false
   };
   const guard = createSeekGuard();
+  const useStateEngine = stateEngineEnabled(opts.stateEngine);
+  let stateEngine = null;
+  let pendingSeekIntent = null;
+  let stateEngineStoppedSession = false;
+  function emitEngine(type, payload, epochId) {
+    if (!stateEngine || state.destroyed) return;
+    const event = { type };
+    if (payload !== void 0) event.payload = payload;
+    if (epochId !== void 0) event.epochId = epochId;
+    stateEngine.dispatch(event);
+  }
+  function currentEpoch() {
+    return stateEngine ? stateEngine.getState().epochId : void 0;
+  }
+  function waitForAbort(signal, onAbort) {
+    return new Promise((resolve, reject2) => {
+      const abort = () => {
+        try {
+          if (onAbort) onAbort();
+        } catch (e) {
+        }
+        const error = new Error("state-engine channel aborted");
+        error.name = "AbortError";
+        reject2(error);
+      };
+      if (!signal) {
+        reject2(new Error("state-engine effect has no signal"));
+        return;
+      }
+      if (signal.aborted) {
+        abort();
+        return;
+      }
+      signal.addEventListener("abort", abort, { once: true });
+    });
+  }
   const bound = [];
   function listen(el, type, fn, opts2) {
     if (!el || typeof el.addEventListener !== "function") return;
@@ -16375,12 +18512,13 @@ function createEngine(ctx) {
     if (!(frontier > 0) || next > frontier + SEEK_DEMAND_SLACK_S) return true;
     return !isBuffered(next);
   }
-  function sendSeekDemand(seconds) {
+  function sendSeekDemand(seconds, signal) {
     const next = Number(seconds);
     if (!Number.isFinite(next) || next < 0) return;
     state.seekDemandAt = Date.now();
     try {
-      const answer = api.post(seekDemandPath(), { seconds: next });
+      const options = signal ? { signal } : void 0;
+      const answer = api.post(seekDemandPath(), { seconds: next }, options);
       if (answer && typeof answer.catch === "function") answer.catch(() => {
       });
     } catch (e) {
@@ -16576,13 +18714,24 @@ function createEngine(ctx) {
       } catch (e) {
       }
       maybeSeekDemand(target2, now);
+      const hls = state.hls;
+      if (hls && typeof hls.startLoad === "function") {
+        try {
+          hls.startLoad(target2);
+        } catch (e) {
+        }
+      }
       refreshLoading();
       ctx.ui.paintProgress();
       return;
     }
     if (verdict === "wait") {
       state.seekPending = true;
-      maybeSeekDemand(guard.target(), now);
+      const target2 = guard.target();
+      maybeSeekDemand(target2, now);
+      if (stateEngine && target2 !== null && stateEngine.getState().value === "seeking.requesting") {
+        emitEngine("SEGMENT_PENDING", { position: target2 }, currentEpoch());
+      }
       refreshLoading();
       ctx.ui.paintProgress();
       return;
@@ -16593,6 +18742,9 @@ function createEngine(ctx) {
       }
       state.seekPending = false;
       state.seekHold = false;
+      if (verdict === "landed" && goal !== null) {
+        emitEngine("SEGMENT_READY", { position: goal }, currentEpoch());
+      }
       refreshLoading();
       ctx.ui.paintProgress();
       return;
@@ -16709,13 +18861,7 @@ function createEngine(ctx) {
     }
     ctx.ui.reveal();
   }
-  function seekTo(seconds, seekOpts) {
-    const requestedHold = !!(seekOpts && seekOpts.hold);
-    const total = clockTotal();
-    const producedIsALimit = !requestedHold && total.seconds > 0 && !total.live;
-    const limit = requestedHold ? state.duration > 0 ? state.duration : Number.MAX_SAFE_INTEGER : producedIsALimit ? total.seconds : Number.MAX_SAFE_INTEGER;
-    const next = Math.min(limit, Math.max(0, Number(seconds) || 0));
-    const hold = requestedHold || !isLocal && seekNeedsDemand(next);
+  function applySeekTarget(next, hold, signal) {
     guard.arm(next, Date.now(), Number(video.currentTime) || 0, { hold });
     state.seekHold = hold;
     state.seekReloadAt = 0;
@@ -16725,7 +18871,7 @@ function createEngine(ctx) {
     } catch (e) {
     }
     if (seekNeedsDemand(next)) {
-      sendSeekDemand(next);
+      sendSeekDemand(next, signal);
       const hls = state.hls;
       if (hls && typeof hls.startLoad === "function") {
         try {
@@ -16737,6 +18883,21 @@ function createEngine(ctx) {
     resetWaitingClock();
     refreshLoading();
     ctx.ui.paintProgress();
+  }
+  function seekTo(seconds, seekOpts) {
+    const requestedHold = !!(seekOpts && seekOpts.hold);
+    const total = clockTotal();
+    const producedIsALimit = !requestedHold && total.seconds > 0 && !total.live;
+    const limit = requestedHold ? state.duration > 0 ? state.duration : Number.MAX_SAFE_INTEGER : producedIsALimit ? total.seconds : Number.MAX_SAFE_INTEGER;
+    const next = Math.min(limit, Math.max(0, Number(seconds) || 0));
+    const hold = requestedHold || !isLocal && seekNeedsDemand(next);
+    if (stateEngine) {
+      pendingSeekIntent = { key: String(next), position: next, hold };
+      stateEngine.dispatch({ type: "SEEK", payload: { position: next } });
+      pendingSeekIntent = null;
+      return;
+    }
+    applySeekTarget(next, hold);
   }
   function seekState() {
     const goal = guard.target();
@@ -16835,6 +18996,17 @@ function createEngine(ctx) {
       if (token !== state.gen) return;
       if (!data || !data.fatal) return;
       if (String(data.details || "").toLowerCase().indexOf("subtitle") >= 0) return;
+      if (stateEngine) {
+        const transient = state.retries < MAX_RETRIES;
+        if (!transient) {
+          ctx.ui.setHint("n\xE3o foi poss\xEDvel carregar o v\xEDdeo. toque em \u201CTentar de novo\u201D.");
+        }
+        emitEngine("FAILED", {
+          transient,
+          position: Number(video.currentTime) || 0
+        });
+        return;
+      }
       scheduleRetry(token);
     });
     hls.on(import_hls_min.default.Events.MANIFEST_PARSED, () => {
@@ -16847,11 +19019,13 @@ function createEngine(ctx) {
         } catch (e) {
         }
       }
+      emitEngine("MANIFEST_READY", { position: Number(video.currentTime) || 0 }, currentEpoch());
       tryPlay();
     });
     hls.on(import_hls_min.default.Events.FRAG_LOADED, () => {
       if (token !== state.gen) return;
       ctx.ui.setHint("");
+      emitEngine("BUFFER_READY");
       refreshLoading();
     });
     hls.loadSource(url);
@@ -16866,6 +19040,7 @@ function createEngine(ctx) {
       video.load();
     } catch (e) {
     }
+    emitEngine("MANIFEST_READY", { position: 0 }, currentEpoch());
     tryPlay();
   }
   function scheduleRetry(token) {
@@ -16910,6 +19085,12 @@ function createEngine(ctx) {
     const token = state.gen;
     destroyHls();
     ctx.ui.setHint("");
+    if (stateEngine) {
+      const before = stateEngine.getState().value;
+      stateEngine.dispatch({ type: "LOAD" });
+      if (stateEngine.getState().value === before) startHls(token);
+      return;
+    }
     startHls(token);
   }
   function start() {
@@ -16929,11 +19110,13 @@ function createEngine(ctx) {
       ctx.subs.setProgress({ known: false, complete: false, percentDone: 0 });
     }
     ctx.subs.load();
-    startHls(token);
+    if (stateEngine) stateEngine.dispatch({ type: "LOAD" });
+    else startHls(token);
   }
   function bindMedia() {
     const mediaGap = () => {
       state.mediaGap = true;
+      emitEngine("BUFFER_EMPTY");
       tickWaiting();
       refreshLoading();
     };
@@ -16941,15 +19124,24 @@ function createEngine(ctx) {
     listen(video, "stalled", mediaGap);
     const gapOver = () => {
       clearStaleLatches();
+      emitEngine("BUFFER_READY");
       refreshLoading();
     };
     const seekOver = () => {
+      const goal = guard.target();
       clearSeekLatches();
       refreshLoading();
+      const position = Number(video.currentTime) || 0;
+      if (stateEngine && goal !== null && Math.abs(position - goal) <= 0.5) {
+        emitEngine("SEGMENT_READY", { position: goal }, currentEpoch());
+      }
     };
+    listen(video, "play", () => emitEngine("PLAY"));
     listen(video, "playing", () => {
       clearStaleLatches();
       resetWaitingClock();
+      emitEngine("PLAY");
+      emitEngine("BUFFER_READY");
       refreshLoading();
     });
     listen(video, "seeking", () => {
@@ -16973,11 +19165,13 @@ function createEngine(ctx) {
       }
     });
     listen(video, "pause", () => {
+      emitEngine("PAUSE");
       savePosition();
       reportSnapshot();
       refreshLoading();
     });
     listen(video, "ended", () => {
+      emitEngine("ENDED", { position: Number(video.currentTime) || 0 });
       savePosition();
       reportSnapshot();
       refreshLoading();
@@ -16992,7 +19186,80 @@ function createEngine(ctx) {
     listen(video, "error", () => {
       const err = video.error;
       const code = err && typeof err.code === "number" ? err.code : 0;
-      if (code === 3 || code === 4) ctx.ui.setHint("erro ao carregar o stream.");
+      if (code === 3 || code === 4) {
+        ctx.ui.setHint("erro ao carregar o stream.");
+        emitEngine("FAILED", {
+          transient: false,
+          position: Number(video.currentTime) || 0
+        });
+      }
+    });
+  }
+  function createEngineStateAdapter() {
+    return createStateEngineAdapter({
+      id: "liveplay-player-" + key,
+      actions: {
+        loadSource(effect, context) {
+          startHls(state.gen);
+          return waitForAbort(context.signal, () => {
+            const hls = state.hls;
+            if (hls && typeof hls.stopLoad === "function") {
+              try {
+                hls.stopLoad();
+              } catch (e) {
+              }
+            }
+          });
+        },
+        startLoad(effect, context) {
+          if (stateEngine && stateEngine.getState().value === "stalled") {
+            scheduleRetry(state.gen);
+          } else {
+            const hls = state.hls;
+            const goal = guard.target();
+            if (hls && typeof hls.startLoad === "function") {
+              try {
+                if (goal !== null) hls.startLoad(goal);
+                else hls.startLoad();
+              } catch (e) {
+              }
+            }
+          }
+          return waitForAbort(context.signal, () => {
+            const hls = state.hls;
+            if (hls && typeof hls.stopLoad === "function") {
+              try {
+                hls.stopLoad();
+              } catch (e) {
+              }
+            }
+          });
+        },
+        sendSeekDemand(effect, context) {
+          const keyName = String(effect.key);
+          let next = Number(keyName);
+          let hold = false;
+          if (pendingSeekIntent && pendingSeekIntent.key === keyName) {
+            next = pendingSeekIntent.position;
+            hold = pendingSeekIntent.hold;
+            pendingSeekIntent = null;
+          }
+          if (!Number.isFinite(next)) return void 0;
+          applySeekTarget(next, hold, context.signal);
+          return waitForAbort(context.signal, () => {
+            cancelSeek();
+          });
+        },
+        refreshLoading() {
+          refreshLoading();
+          return void 0;
+        },
+        stopSession() {
+          stateEngineStoppedSession = true;
+          stopSession();
+          return void 0;
+        }
+      }
     });
   }
   function destroy() {
@@ -17004,7 +19271,13 @@ function createEngine(ctx) {
     state.seekDemandAt = 0;
     savePosition();
     reportSnapshot();
-    stopSession();
+    if (stateEngine) {
+      stateEngineStoppedSession = false;
+      stateEngine.dispose();
+      if (!stateEngineStoppedSession) stopSession();
+    } else {
+      stopSession();
+    }
     clearTimers();
     destroyHls();
     unlistenAll();
@@ -17018,9 +19291,11 @@ function createEngine(ctx) {
     } catch (e) {
     }
   }
+  if (useStateEngine) stateEngine = createEngineStateAdapter();
   bindMedia();
   return {
     state,
+    stateEngine,
     thumbs,
     streamPath,
     markersPath,
@@ -20121,6 +22396,11 @@ function mount(container, options = {}) {
     /* Not part of the public surface: handy for hosts that need to know which
        file is open (a title, a router key) without parsing their own props. */
     target: { kind: target.kind, key: targetKey(target) },
+    /* State-engine adapter behind `options.stateEngine` (default false); null
+       when the flag is off. Exposed for diagnostics/tests, not page state. */
+    get stateEngine() {
+      return ctx.eng.stateEngine || null;
+    },
     /* The label the bar is showing, as plain text. The host sets the tab title
        from this: the library never writes `document.title` itself (T55). */
     get title() {

@@ -88,8 +88,8 @@ atual, sinais/processos vivos, sem efeitos duplicados, e no modo engine
   depois): o adapter usa só o single-flight por `key`/canal do `ServerBridge` e
   a serialização por segmento no adapter; não há política de prioridade entre
   segmentos nem pool de workers configurável.
-- A integração coberta é só a do servidor; o player/UI fica para a Onda 6
-  (flag `stateEngine` própria, default off).
+- A integração do servidor é independente da do player (flags
+  `LIVEPLAY_STATE_ENGINE` e `stateEngine`, ambas default off).
 - **Fechamento de conexão TCP crua não é cancelamento**: comportamento
   pré-existente do handler HTTP, igual com a flag desligada. O handler não
   observa o close até tentar escrever a resposta, então fechar o socket no meio
@@ -99,6 +99,82 @@ atual, sinais/processos vivos, sem efeitos duplicados, e no modo engine
   → `stop_session`), que cancela as chaves da sessão, mata o ffmpeg e acorda o
   waiter com 503 em segundos. Se cancelamento por desconexão TCP virar
   requisito, é mudança separada em `app/main.py`.
+
+## Player (cliente)
+
+Flag `options.stateEngine` no `mount()` (`packages/player-ui/src/index.js` →
+`engine.js`), default `false`. O smoke/E2E de desenvolvimento pode traduzir
+`?stateEngine=1` para essa opção no host; a biblioteca continua sem ler
+`location`/`history`. Com a flag desligada o caminho legado permanece o mesmo e
+nenhum adapter é criado (`player.stateEngine === null`); com a flag ligada o
+adapter fica exposto em `player.stateEngine` para diagnóstico e testes.
+
+O adapter (`packages/player-ui/src/state-engine-adapter.js`) importa o módulo
+isolado e o chart `clientPlayer` sem alterar `packages/state-engine/`:
+`createStateEngineAdapter`, `createPlayerTransport`, `createDefinition`,
+`createRuntime`, `createStrategies` e `playerStrategies` são usados por
+`createRuntime`/reducer/strategies reais. O build do player resolve os builtins
+`node:fs`/`node:path` (usados só pelo loader de contrato em Node) para shims
+inertes em `src/shims/`; o bundle não carrega I/O de Node e o módulo continua
+extraível.
+
+| Origem no player | Evento/estado do chart `clientPlayer` | Efeito / função existente delegada |
+| --- | --- | --- |
+| `engine.start()` / `retry()` | `LOAD` → `loading.manifest` | `load-source` → `loadSource` (`startHls`/`hls.loadSource`) |
+| `Hls.MANIFEST_PARSED`; fallback `startDirect` | `MANIFEST_READY` → `ready.playing` | `start-load` → `startLoad` (`hls.startLoad`); `refresh-loading` → `refreshLoading` |
+| `video` `play`/`playing`; `video` `pause` | `PLAY` / `PAUSE` em `ready.playing` ↔ `ready.paused` | visão de chrome (`view`/`chromeView`) |
+| `seekTo`/barra/pill | `SEEK` com `payload.position` → `seeking.requesting`, novo `epochId` | `send-seek-demand` → `sendSeekDemand` (aplica o alvo, `POST /hls/seek` + `hls.startLoad` quando `seekNeedsDemand`) |
+| `tickSeekGuard` em `wait` | `SEGMENT_PENDING` → `seeking.waiting` | `refresh-loading`; demanda periódica continua no guard |
+| `tickSeekGuard` em `landed`; `video` `seeked` dentro do alvo | `SEGMENT_READY` → `ready.playing` | `refresh-loading` (`visible:false`) |
+| `video` `waiting`/`stalled`; `canplay`/`playing`/`FRAG_LOADED` | `BUFFER_EMPTY` ↔ `BUFFER_READY` (`stalled`) | `refresh-loading` |
+| `Hls.ERROR` fatal / `video.error` | `FAILED` com `{transient}` → `stalled` (retry) ou `error` | `start-load` no transitório; `refresh-loading` |
+| `video` `ended` | `ENDED` → `ended` | cancela canais e limpa observers; sem stop de sessão |
+| `player.destroy()` | `DISPOSE` → `idle` (quando aceito) | `stop-session` → `stopSession()` (`DELETE` da sessão), uma única vez |
+
+Estratégias: `view()`/`chromeView()` devolvem a visão do estado
+(`status`, `spinner`, `controls`, `canPlay`, `canPause`, `canSeek`, `canRetry`,
+`ended`, `failed`), `loadingView()` deriva `visible`/`spinner` do `spinner` e
+`seekView()` deriva `canSeek`/`pending` (`seeking`/`waiting`). `intents()` e
+`intent(name, payload)`/`dispatchIntent(name, payload)` expõem apenas as
+intenções da strategy do estado atual; intenção ausente lança
+`PlayerIntentError` com `code="INTENT_NOT_FOUND"` e `state`/`intent`. Nenhuma
+strategy decide transição: só o reducer decide e só o runtime executa efeitos.
+
+Cancelamento e epoch: o runtime mantém no máximo um pedido ativo por canal
+(`manifest`, `seek`, `prefetch`). O sinal de `send-seek-demand` é passado ao
+`fetch` do `POST /hls/seek` (`api.post(..., {signal})`) e um novo `SEEK`/
+`dispose` aborta o fetch anterior e chama `cancelSeek()`; `load-source`/
+`start-load` abortam com `hls.stopLoad()`. Mesmo se o abort perder corrida, o
+`epochId` do reducer rejeita a resposta antiga com `STALE_EPOCH` sem mudar
+estado, view ou observer. `destroy()` chama `dispose()` (cancela todos os
+canais, limpa observers/timers do runtime) e garante exatamente um
+`stopSession()` — inclusive quando o chart rejeita `DISPOSE` sem
+`payload.position` a partir de `seeking` (comportamento documentado do módulo),
+via fallback do adapter. O `pendingSeek` da barra/pill continua fazendo um único
+commit no `pointerup`: 40 `pointermove` não disparam `SEEK`/POST.
+
+Testes (flag off continua a referência):
+
+```bash
+node --test test/state-engine-adapter.test.mjs test/state-engine-journey.test.mjs
+node --test test/*.mjs
+```
+
+Evidência medida (SE6.1): focado = `26 passed` (10 casos de adapter/integração
+com `dom-stub`/fetch fake/`hls` fake + 15 cenários J1–J11 + cobertura do
+catálogo, cada cenário repetido 5× com antes/durante/depois e positivo/negativo
+e auditoria pós-dispose de tokens/observer/timers/workers); suíte node
+completa = `276 passed`; gate completo =
+`GATE: PASS 1249 tests (pytest 411, node 276, state-engine 562)`;
+`dist/player-ui.js` reconstruído duas vezes com sha256 idêntico
+`9872e1e9faa1898708fc4009d66e7e64a37dba3e37367336e8b7a4550ad72f98`.
+Nenhuma mudança visual pretendida: sem alteração de template/CSS ou regra do
+anel; os testes novos usam DOM simulado e o caminho visual legado permanece.
+
+Limites: `clientPlayer` v1 não tem canal/evento `PREFETCH` próprio; J11 segue
+coberto pelo chart mínimo de teste do módulo (follow-up registrado). A flag do
+player é independente da flag do servidor e o rollback é desligar
+`stateEngine` (caminho legado sem migração); `CONTRACT`/`VERSION` não mudam.
 
 ## E2E servidor real (ffmpeg/arquivo real)
 

@@ -21,6 +21,15 @@ const entry = join(here, 'src', 'index.js');
 const jsOut = join(dist, 'player-ui.js');
 const cssOut = join(dist, 'player-ui.css');
 
+/* The isolated state-engine adapter imports the pure JS core; its definition
+   module also carries the Node-only contract loader (node:fs/node:path). The
+   player bundle never calls that loader, so the builtins resolve to inert
+   browser shims; this keeps the module source untouched and extractable. */
+const BROWSER_ALIASES = {
+  'node:fs': './src/shims/node-fs.js',
+  'node:path': './src/shims/node-path.js',
+};
+
 const ARGS = [
   entry,
   '--bundle',
@@ -29,6 +38,7 @@ const ARGS = [
   '--loader:.css=css',
   '--legal-comments=none',
   '--log-level=warning',
+  ...Object.entries(BROWSER_ALIASES).map(([from, to]) => `--alias:${from}=${to}`),
   `--outfile=${jsOut}`,
 ];
 
@@ -65,6 +75,7 @@ if (resolved.kind === 'module') {
     loader: { '.css': 'css' },
     legalComments: 'none',
     logLevel: 'warning',
+    alias: BROWSER_ALIASES,
     // Same working dir as the binary path below. Without it esbuild labels every module relative
     // to `process.cwd()` — so the gate (which runs this from the repo root) wrote
     // `packages/player-ui/src/...` into the bundle while the committed dist says `src/...`. The

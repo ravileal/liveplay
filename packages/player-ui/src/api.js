@@ -72,10 +72,11 @@ export function createApi(options = {}) {
     });
   }
 
-  function post(path, body) {
-    const init = { method: 'POST' };
+  function post(path, body, options) {
+    const extra = options && typeof options === 'object' ? options : {};
+    const init = Object.assign({}, extra, { method: 'POST' });
     if (body !== undefined) {
-      init.headers = { 'Content-Type': 'application/json' };
+      init.headers = Object.assign({ 'Content-Type': 'application/json' }, extra.headers || {});
       init.body = JSON.stringify(body);
     }
     return json(path, init);

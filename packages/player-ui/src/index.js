@@ -180,6 +180,11 @@ export function mount(container, options = {}) {
     /* Not part of the public surface: handy for hosts that need to know which
        file is open (a title, a router key) without parsing their own props. */
     target: { kind: target.kind, key: targetKey(target) },
+    /* State-engine adapter behind `options.stateEngine` (default false); null
+       when the flag is off. Exposed for diagnostics/tests, not page state. */
+    get stateEngine() {
+      return ctx.eng.stateEngine || null;
+    },
     /* The label the bar is showing, as plain text. The host sets the tab title
        from this: the library never writes `document.title` itself (T55). */
     get title() {
