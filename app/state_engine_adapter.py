@@ -84,6 +84,7 @@ class StateEngineAdapter:
         self._submit_lock = threading.RLock()
         self._segment_gate_lock = threading.Lock()
         self._segment_locks: dict[str, tuple[threading.Lock, int]] = {}
+        self._shared_ops: dict[str, dict] = {}
         self._targets: dict[str, dict] = {}
         self._results: dict[str, object] = {}
         self._errors: dict[str, BaseException] = {}
@@ -412,6 +413,63 @@ class StateEngineAdapter:
                     continue
                 self._cond.wait(remaining)
 
+    @staticmethod
+    def _copy_error(error: BaseException) -> BaseException:
+        try:
+            return type(error)(*error.args)
+        except Exception:  # noqa: BLE001 - fall back to the original instance
+            return error
+
+    def _run_shared_operation(self, session: str, segment: str, target: dict,
+                              timeout: float):
+        """Coalesce concurrent waits on one key onto the leader operation.
+
+        ``_coalesce`` in ``StreamEngine`` shares one poll loop among waiters
+        for the same key.  Serializing those callers through the bridge would
+        turn one shared wait into N sequential waits (duplicate lead hooks and
+        N deadlines); followers instead attach to the leader's in-flight
+        operation and receive its result/error or cancellation.
+        """
+        with self._cond:
+            shared = self._shared_ops.get(segment)
+            if shared is not None:
+                follower = True
+            else:
+                shared = {
+                    "event": threading.Event(),
+                    "result": None,
+                    "error": None,
+                }
+                self._shared_ops[segment] = shared
+                follower = False
+        if follower:
+            if not shared["event"].wait(timeout + 1.0):
+                raise TimeoutError(
+                    "state-engine shared operation timed out for %s" % segment
+                )
+            if shared["error"] is not None:
+                raise self._copy_error(shared["error"])
+            return shared["result"]
+        try:
+            result = self._run_operation(session, segment, target, timeout)
+        except BaseException as exc:
+            with self._cond:
+                if self._shared_ops.get(segment) is shared:
+                    self._shared_ops.pop(segment, None)
+                shared["error"] = exc
+                shared["event"].set()
+                self._state_gen += 1
+                self._cond.notify_all()
+            raise
+        with self._cond:
+            if self._shared_ops.get(segment) is shared:
+                self._shared_ops.pop(segment, None)
+            shared["result"] = result
+            shared["event"].set()
+            self._state_gen += 1
+            self._cond.notify_all()
+        return result
+
     def _run_operation(self, session: str, segment: str, target: dict,
                        timeout: float):
         with self._segment_serialized(segment):
@@ -508,7 +566,12 @@ class StateEngineAdapter:
     def hls_ready_file(self, hash_str: str, file_index: int, name: str,
                        timeout: float | None = None, wait: bool = True) -> str:
         session = self.session_key(hash_str, file_index)
-        segment = "ready:%s:%s" % (session, os.path.basename(str(name)))
+        basename = os.path.basename(str(name))
+        # wait=False is a non-blocking probe in the legacy path: it must not
+        # queue behind an in-flight wait on the same artefact.
+        segment = "ready:%s:%s" % (session, basename)
+        if not wait:
+            segment = "ready-now:%s:%s" % (session, basename)
         target = {
             "kind": "ready",
             "hash": hash_str,
@@ -522,9 +585,24 @@ class StateEngineAdapter:
             if timeout is None
             else max(0.0, float(timeout))
         )
-        result = self._run_operation(
-            session, segment, target, base_timeout + WAIT_MARGIN
-        )
+        if wait:
+            result = self._run_shared_operation(
+                session, segment, target, base_timeout + WAIT_MARGIN
+            )
+        else:
+            result = self._run_operation(
+                session, segment, target, base_timeout + WAIT_MARGIN
+            )
+        if result is None:
+            # Cancelled by stop/close while waiting: the legacy path raises
+            # FileNotFoundError so the route answers 503/404, never an empty
+            # success with no path.
+            out_dir = (
+                self._engine._hls_out_dir(hash_str, file_index)
+                if self._engine is not None
+                else ""
+            )
+            raise FileNotFoundError(os.path.join(out_dir, basename))
         return result
 
     def coalesce(self, key, probe, timeout: float, on_lead=None, abort=None) -> bool:
@@ -539,7 +617,7 @@ class StateEngineAdapter:
         }
         base_timeout = max(0.0, float(timeout))
         session = self._session_from_key(key)
-        result = self._run_operation(
+        result = self._run_shared_operation(
             session, segment, target, base_timeout + WAIT_MARGIN
         )
         return bool(result)
@@ -639,6 +717,11 @@ class StateEngineAdapter:
         self._closed = True
         self._bridge.close()
         with self._cond:
+            for shared in self._shared_ops.values():
+                shared["result"] = None
+                shared["error"] = None
+                shared["event"].set()
+            self._shared_ops.clear()
             self._targets.clear()
             self._results.clear()
             self._errors.clear()
