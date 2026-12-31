@@ -189,10 +189,33 @@ def validate_scenario(scenario: Any) -> dict:
     expect = scenario.get("expect")
     if not isinstance(expect, dict):
         raise JourneyValidationError("scenario.expect must be an object")
-    _validate_object_keys(expect, EXPECT_KEYS, "scenario.expect", JourneyValidationError)
+    checkpoint_labels = set(PHASES)
+    for step in steps:
+        if step.get("action") not in ("checkpoint", "snapshot"):
+            continue
+        args = step.get("args") or {}
+        if not isinstance(args, dict):
+            continue
+        label = args.get("label", args.get("name", args.get("phase", "during")))
+        if (
+            isinstance(label, str)
+            and len(label) > 0
+            and label not in ("before", "after")
+        ):
+            checkpoint_labels.add(label)
+    for key in expect:
+        if key in EXPECT_KEYS:
+            continue
+        if key not in checkpoint_labels:
+            raise JourneyValidationError(f"Unknown field scenario.expect.{key}")
     for phase in PHASES:
         if phase in expect and not isinstance(expect[phase], dict):
             raise JourneyValidationError(f"scenario.expect.{phase} must be an object")
+    for key, value in expect.items():
+        if key in EXPECT_KEYS:
+            continue
+        if not isinstance(value, dict):
+            raise JourneyValidationError(f"scenario.expect.{key} must be an object")
     for kind in ("positive", "negative"):
         if kind not in expect:
             continue
@@ -348,7 +371,12 @@ def check_scenario_expectations(scenario: dict, result: dict) -> None:
         )
     snapshots = result["snapshots"]
     failures: list[dict] = []
-    for phase in PHASES:
+    extra_phases = sorted(
+        key
+        for key in scenario["expect"]
+        if key not in EXPECT_KEYS and key not in PHASES
+    )
+    for phase in (*PHASES, *extra_phases):
         expected = scenario["expect"].get(phase)
         if expected is None:
             continue

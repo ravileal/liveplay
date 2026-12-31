@@ -178,6 +178,22 @@
         "pending": 0
       }
     },
+    "failed": {
+      "state": {
+        "seg8": {
+          "value": "failed",
+          "epochId": 1
+        }
+      }
+    },
+    "retry": {
+      "state": {
+        "seg8": {
+          "value": "checking",
+          "epochId": 2
+        }
+      }
+    },
     "after": {
       "state": {
         "seg8": {

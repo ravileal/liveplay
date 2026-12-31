@@ -1,0 +1,61 @@
+{
+  "id": "client-j8-loading-failure-recovery",
+  "side": "client",
+  "domain": "failure",
+  "journey": "J8",
+  "title": "J8 loading failure, ended and recovery transitions",
+  "description": "A terminal FAILED while loading enters error; an ENDED while loading enters ended; LOAD recovers from error and ended back to loading without stale epochs.",
+  "tags": ["journey", "J8", "lifecycle"],
+  "steps": [
+    { "action": "dispatch", "at": 0, "args": { "event": { "type": "LOAD" } } },
+    { "action": "checkpoint", "at": 0, "args": { "label": "loading" } },
+    { "action": "dispatch", "at": 100, "args": { "event": { "type": "FAILED", "payload": { "transient": false } } } },
+    { "action": "checkpoint", "at": 100, "args": { "label": "during" } },
+    { "action": "dispatch", "at": 200, "args": { "event": { "type": "LOAD" } } },
+    { "action": "checkpoint", "at": 200, "args": { "label": "loading_again" } },
+    { "action": "dispatch", "at": 300, "args": { "event": { "type": "ENDED" } } },
+    { "action": "checkpoint", "at": 300, "args": { "label": "ended_loading" } },
+    { "action": "dispatch", "at": 400, "args": { "event": { "type": "LOAD" } } },
+    { "action": "checkpoint", "at": 400, "args": { "label": "loading_recovered" } }
+  ],
+  "expect": {
+    "before": {
+      "state": { "value": "idle", "context": {}, "epochId": 0 },
+      "tokens": [],
+      "observer": [],
+      "events": []
+    },
+    "loading": {
+      "state": { "value": "loading.manifest", "context": {}, "epochId": 1 }
+    },
+    "during": {
+      "state": { "value": "error", "context": {}, "epochId": 1 },
+      "view": { "status": "error", "failed": true }
+    },
+    "loading_again": {
+      "state": { "value": "loading.manifest", "context": {}, "epochId": 2 }
+    },
+    "ended_loading": {
+      "state": { "value": "ended", "context": {}, "epochId": 2 },
+      "view": { "status": "ended", "ended": true }
+    },
+    "loading_recovered": {
+      "state": { "value": "loading.manifest", "context": {}, "epochId": 3 }
+    },
+    "after": {
+      "state": { "value": "loading.manifest", "context": {}, "epochId": 3 }
+    },
+    "positive": [
+      { "phase": "before", "path": "state.value", "equals": "idle" },
+      { "phase": "during", "path": "state.value", "equals": "error" },
+      { "phase": "after", "path": "state.value", "equals": "loading.manifest" },
+      { "phase": "after", "path": "state.epochId", "equals": 3 }
+    ],
+    "negative": [
+      { "phase": "before", "path": "state.value", "equals": "error" },
+      { "phase": "after", "path": "state.value", "equals": "error" },
+      { "phase": "after", "path": "state.value", "equals": "ready.playing" },
+      { "phase": "after", "path": "tokens", "contains": "seek" }
+    ]
+  }
+}

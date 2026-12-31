@@ -25,8 +25,8 @@ formato `{ chart, from, event, target }`) e, opcionalmente, `test_charts`
 | J5 | Rajada/arraste de seek (40 movimentos → 1 commit); último alvo vence | cliente, servidor, loopback | `client-j5-drag-seek-storm.json` | `server-j5-storm-one-worker-per-key.json` | `loopback-j5-drag-seek-storm.json` |
 | J6 | Resposta atrasada de epoch antigo não muda estado/UI | cliente, servidor, loopback | `client-j6-stale-epoch-response.json` | `server-j6-stale-epoch-not-emitted.json` | `loopback-j6-stale-epoch-response.json` |
 | J7 | Pausa/retoma e throttle (`running`/`throttled`) sem estado inconsistente | cliente, servidor | `client-j7-pause-resume.json`, `client-j7-buffer-stall.json` | `server-j7-throttle-pause-resume.json` | — |
-| J8 | Falha transitória → retry → ready; falha terminal → error | cliente, servidor | `client-j8-transient-retry.json`, `client-j8-terminal-error.json` | `server-j8-worker-failure-retry.json` | — |
-| J9 | Cancelamento/desconexão libera canal e cancela worker/waiter | cliente, servidor | `client-j9-cancel-disconnect.json` | `server-j9-last-waiter-cancel.json` | — |
+| J8 | Falha transitória → retry → ready; falha terminal → error | cliente, servidor | `client-j8-transient-retry.json`, `client-j8-terminal-error.json`, `client-j8-loading-failure-recovery.json`, `client-j8-stalled-failure-ends.json` | `server-j8-worker-failure-retry.json`, `server-j8-produce-failure.json`, `server-j8-serve-failure.json` | — |
+| J9 | Cancelamento/desconexão libera canal e cancela worker/waiter | cliente, servidor | `client-j9-cancel-disconnect.json` | `server-j9-last-waiter-cancel.json`, `server-j9-cancel-produce-serve-retry.json` | — |
 | J10 | `ENDED`/`DISPOSE`/`close` cancela tudo e zera tokens/timers/observers/stats | cliente, servidor, loopback | `client-j10-ended-dispose.json` | `server-j10-close-cancels-all.json` | `loopback-j10-ended-dispose.json` |
 | J11 | Prefetch em canal separado é cancelado/preemptado por seek atual | cliente, servidor | `client-j11-prefetch-preempted.json` | `server-j11-prefetch-preempted.json` | — |
 
@@ -52,7 +52,7 @@ catálogo e é ignorado pelo loader. Um cenário é um objeto JSON com:
 | `side` | sim | `"client"`, `"server"` ou `"loopback"` |
 | `domain` | sim | string não vazia do domínio (ex.: `playback`, `seek`, `lifecycle`, `harness`) |
 | `steps` | sim | lista de passos; `at` não pode diminuir |
-| `expect` | sim | objeto com `before`/`during`/`after` e `positive`/`negative` (todos opcionais dentro dele) |
+| `expect` | sim | objeto com `before`/`during`/`after` e `positive`/`negative` (todos opcionais dentro dele) + expectativas extras para checkpoints nomeados (`expect.<label>`, exigindo um passo `checkpoint`/`snapshot` com esse label) |
 | `title` | não | string não vazia |
 | `description` | não | string |
 | `journey` | não | `"J1"`..`"J11"` |
@@ -130,6 +130,13 @@ Exemplo mínimo (adaptador ilustrativo; ações reais vêm do teste da jornada):
   JSON; booleano não confunde com número). `during` exige que um passo
   `checkpoint`/`snapshot` com rótulo `during` tenha sido capturado; se faltar,
   o erro nomeia `missing snapshot during`.
+- Checkpoints nomeados: qualquer chave extra de `expect` (fora
+  `positive`/`negative` e `before`/`during`/`after`) precisa casar com o label
+  de um passo `checkpoint`/`snapshot` do cenário e é comparada como subconjunto
+  daquele snapshot (`during`, `ready`, `failed`, `producing`, `serving`, ...).
+  Isso permite medir estados intermediários e amarrar transições às asserções
+  do cenário; label sem passo correspondente é rejeitado com
+  `Unknown field scenario.expect.<label>`.
 - `positive` / `negative`: listas de regras declarativas. Cada regra tem:
   - `phase` (opcional, default `"after"`): `before`, `during` ou `after`;
   - `path`: caminho pontuado no snapshot (`state.value`, `observer.0.type`,
@@ -283,6 +290,11 @@ Cobertura cliente:
   `BUFFER_READY` → `ready.playing`. `client-j8-terminal-error`:
   `FAILED(transient=false)` → `error` (`failed=true`, `canRetry=true`, spinner
   off) sem `start-load`; `SEEK` em `error` é rejeitado sem efeito/observer.
+  `client-j8-loading-failure-recovery` cobre `loading`→`error`/`ended` e
+  `LOAD` a partir de `error`/`ended`, e `client-j8-stalled-failure-ends` cobre
+  `stalled`→`seek`, `ready`/`stalled`→`ended`, falhas transitória/terminal de
+  `seeking`/`stalled` com checkpoints nomeados (`ready`, `error`, `stalled`,
+  `seeking`, `ended` etc.) verificados pelo harness.
 - **J9** — seek 50 (epoch 2) é abortado pelo seek 60 (epoch 3); rejeitar o
   transporte do seek 60 (desconexão) libera o token `seek` sem mudar estado,
   view ou observer; novo seek 70 (epoch 4) reabre o canal e pousa; negativos
@@ -368,11 +380,15 @@ Cobertura servidor:
 - **J8 (falha/retry)** — primeira chamada `check-segment` lança `disk full`:
   `failed`, `SEGMENT_FAILED` epoch 1 emitido uma vez, `stats()` zero; novo
   `REQUEST` epoch 2 inicia worker novo (`check=2`) e pousa em `serving` com
-  `SEGMENT_READY` epoch 2.
+  `SEGMENT_READY` epoch 2. `server-j8-produce-failure` e
+  `server-j8-serve-failure` cobrem falha de worker em `producing.running` e
+  `serving` (`failed`, `SEGMENT_FAILED` uma vez, `stats()` zero).
 - **J9 (último waiter)** — `cancel("check", 1)` cancela o último waiter, seta
   o signal do worker `cancel_only`, leva a `cancelled` epoch 1 sem emitir;
   `wait_stats` prova `active_keys/work/waiters/cancelled=0`; `close` limpa o
-  mapa para `idle`.
+  mapa para `idle`. `server-j9-cancel-produce-serve-retry` cobre `CANCEL` em
+  `producing.running` e `serving`, `REQUEST` a partir de `cancelled` e
+  `CHECK_READY` subsequente sem emitir o trabalho cancelado.
 - **J10 (`close`)** — duas keys em `checking` com workers bloqueados; `close()`
   seta os dois signals, zera `stats()`, limpa os estados e um `REQUEST`
   posterior é rejeitado com `BRIDGE_CLOSED` sem criar worker/emit.
@@ -463,9 +479,35 @@ Este documento é a referência de formato para todos os arquivos
 
 ## Cobertura de transições × jornadas (task 3.5)
 
-O catálogo declara 28 transições críticas de produção em
-`required_transitions` (15 de `clientPlayer`, 13 de `serverDelivery`) e cada
-jornada lista as transições que seus cenários exercitam; a união cobre as 28.
+O catálogo declara 34 transições críticas de produção em
+`required_transitions` (20 de `clientPlayer`, 14 de `serverDelivery`) cobertas
+por 33 cenários (15 cliente, 13 servidor, 5 loopback). O conjunto crítico é
+derivado dos charts por um critério explícito independente dos cenários — uma
+transição do chart é crítica se:
+
+- tem `startsEpoch: true`; ou
+- tem `guard` (ramo de falha); ou
+- entra em um estado crítico (`waiting`, `stalled`, `error`, `ended`,
+  `throttled`, `cancelled`, `failed`, em qualquer segmento do `target`); ou
+- emite efeito ativo de cancelamento/retry/throttle (`cancel`,
+  `cancel-worker`, `start-load`, `pause-worker`, `resume-worker`).
+
+`check-coverage.mjs` rederiva esse conjunto dos charts e exige que
+`required_transitions` seja exatamente igual a ele (`MISSING_CRITICAL_TRANSITION
+<id>` para crítica fora da lista; `NON_CRITICAL_TRANSITION <id>` para item não
+crítico na lista). Cada transição listada em `journey.transitions` só conta como
+coberta se **algum cenário mapeado da jornada**:
+
+- despacha/submete/responde o evento nos `steps` (ou ação equivalente:
+  `dragCommit`→`SEEK`, `disposeRuntime`→`DISPOSE`, `cancel`→`CANCEL`; `FAIL`
+  no servidor equivale a `release_worker` + observador `SEGMENT_FAILED` no
+  `expect`); e
+- afirma os estados `from` e `target` em `expect` (`before`/`during`/`after` ou
+  checkpoints nomeados; `from`/`target` casam o estado ou substado).
+
+Sem essa evidência no cenário, a claim gera `UNVERIFIED_TRANSITION
+<Jn>:<id>` e não cobre a transição (remover um step ou a asserção de estado
+volta a gerar `MISSING_TRANSITION <id>`/`missing>0`). Além disso,
 `check-coverage.mjs` valida em ordem determinística:
 
 - forma do catálogo (`INVALID_CATALOG`), J1–J11 obrigatórias (`MISSING_JOURNEY
@@ -474,8 +516,7 @@ jornada lista as transições que seus cenários exercitam; a união cobre as 28
   `SCENARIO_SIDE_MISMATCH`, `DUPLICATE_SCENARIO`), cada lado obrigatório com
   pelo menos um cenário real (`MISSING_JOURNEY_SIDE <Jn>:<side>`);
 - transições de produção existentes no chart (`UNKNOWN_TRANSITION <id>`),
-  vindas de `required_transitions` (`UNEXPECTED_TRANSITION <id>`) e cobertas
-  por alguma jornada (`MISSING_TRANSITION <id>`);
+  cobertas por alguma jornada com evidência (`MISSING_TRANSITION <id>`);
 - chart de teste declarado em `test_charts` não pode ser chart de produção
   (`INVALID_TEST_CHART <Jn>:<chart>`) e cenário com tag `prefetch-chart` exige
   `test_charts` (`MISSING_TEST_CHART <scenario>`).
@@ -485,13 +526,14 @@ Saída estável das duas matrizes (contrato e jornadas):
 ```bash
 node packages/state-engine/scripts/check-coverage.mjs
 # coverage: states=21 transitions=95 forbidden=133 covered=228 missing=0
-# journeys: scenarios=28 transitions_required=28 transitions_covered=28 missing=0
+# journeys: scenarios=33 transitions_required=34 transitions_covered=34 missing=0
 ```
 
 `missing` na primeira linha é a matriz estado × evento do reducer; `missing` na
 segunda é a matriz de transições/jornadas (soma de transições, jornadas, lados e
-cenários ausentes). Qualquer remoção de vetor, transição, cenário ou jornada
-falha nomeando o ID.
+cenários ausentes, incluindo crítica fora de `required_transitions`). Qualquer
+remoção de vetor, transição, step, asserção, cenário ou jornada falha nomeando
+o ID.
 
 ### J1–J11: antes / durante / depois e evidência negativa
 
@@ -504,21 +546,26 @@ falha nomeando o ID.
 | J5 | `idle` com `drag.moves=0` | 40 `dragMove` sem `SEEK`/request; commit único gera 1 `send-seek-demand` alvo 400; servidor 1 worker/key | `ready.playing`/400, `drag.commits=1`; servidor só serve 400 | requests parciais 10/390 e >1 commit estão ausentes; `checks`/`serves` não excedem 2; worker por key único |
 | J6 | `idle` sem eventos de seek | dois seeks 10→epoch 2 / 20→epoch 3; primeiro abortado; servidor `serving` antigo cancelado | só epoch 3 de 20 pousa em `ready.playing`; observer final 5 entradas no cliente | resposta atrasada epoch 2 não altera estado/view/observer/efeitos/tokens; nenhum `SEGMENT_READY` stale emitido |
 | J7 | `ready.playing`/`producing.running` com spinner off | pausa `ready.paused`; stall `stalled`; servidor `producing.throttled` em dois ciclos mantendo worker | `PLAY`/`BUFFER_READY` voltam a `ready.playing`; `THROTTLE_RESUME` volta a `running` e serve | `PAUSE`/`PLAY` duplicados rejeitados sem observer/efeito; worker de produce não é substituído nem duplicado |
-| J8 | `ready.playing` ou `checking` com falha | transitório `stalled` com retry substituindo pedido; terminal `error`; servidor `failed` emite `SEGMENT_FAILED` uma vez; retry novo worker | transitório pousa `ready.playing`; terminal permanece `error`; servidor retry serve epoch 2 | sem `start-load` no terminal; `SEEK` em `error` rejeitado; falha não emite `SEGMENT_READY` e stats zeram |
-| J9 | `ready.playing`/`checking` com canal `seek`/waiter ativo | novo seek cancela anterior e desconexão libera canal; servidor último waiter cancelado `cancelled` com `signal_set=true` | novo seek pousa em `ready.playing`; servidor `stats()` zerado e `close` limpa mapa | nunca há 2 tokens `seek` simultâneos; pedido cancelado não emite `SEGMENT_READY`/`SEGMENT_FAILED` |
+| J8 | `ready.playing`/`loading`/`checking` com falha | transitório `stalled` com retry substituindo pedido; terminal `error`/`failed` (inclui falha de loading, stalled, produce e serve); servidor `failed` emite `SEGMENT_FAILED` uma vez; retry novo worker | transitório pousa `ready.playing`; terminal permanece `error`/`failed`; `ENDED` de ready/stalled e `LOAD` de error/ended cobertos; servidor retry serve epoch 2 | sem `start-load` no terminal; `SEEK` em `error` rejeitado; falha não emite `SEGMENT_READY` e stats zeram |
+| J9 | `ready.playing`/`checking`/`producing`/`serving` com canal/waiter ativo | novo seek cancela anterior e desconexão libera canal; servidor cancela em checking/producing/serving (`cancelled`, `signal_set=true`) e retenta de cancelled | novo seek pousa em `ready.playing`; servidor `stats()` zerado e `close` limpa mapa | nunca há 2 tokens `seek` simultâneos; pedido cancelado não emite `SEGMENT_READY`/`SEGMENT_FAILED` |
 | J10 | `seeking.requesting`/`checking` com tokens/worker ativos | `ENDED` cancela todos os canais/observer/timers; `DISPOSE` emite `stop-session` em signal limpo; loopback envia cancel e `close` | estado `idle`, zero tokens/observers/timers/pending; servidor zero stats/estados `idle`/gates `finished` | `ENDED`/`DISPOSE`/`close` não deixam token, observer, timer, worker pendente nem resposta tardia aplicada |
 | J11 | charts mínimos `clientPrefetch`/`serverPrefetch` sem pedido ativo | `PREFETCH(seg002)` abre canal `prefetch`; `SEEK` preempta/cancela o prefetch (abort/signal) e abre canal atual | `SEGMENT_READY` do seek pousa; resposta `PREFETCH_READY` antiga rejeitada; servidor só emite o alvo atual | canal `prefetch` não convive ativo com seek; nenhum emit/resposta stale; `test_charts` explícitos fora da cobertura de produção |
 
 ### Evidência negativa e comandos
 
-Cada cenário mede `before`/`during`/`after` com regras `positive` e `negative`
-(o negativo exige que a condição seja falsa), repete 5× com snapshots/steps
-idênticos e audita ausência de vazamento após `dispose`/`close`. Os testes de
-cobertura pinam o negativo da ferramenta: remover transição única produz
-`transitions_covered=27`/`missing=1` e `MISSING_TRANSITION <id>`; remover cenário
+Cada cenário mede `before`/`during`/`after` (e checkpoints nomeados quando
+necessário) com regras `positive` e `negative` (o negativo exige que a condição
+seja falsa), repete 5× com snapshots/steps idênticos e audita ausência de
+vazamento após `dispose`/`close`. Os testes de cobertura pinam o negativo da
+ferramenta: remover transição única produz
+`transitions_covered=33`/`missing=1` e `MISSING_TRANSITION <id>`; remover um
+step ou a asserção de estado do cenário produz `UNVERIFIED_TRANSITION
+<Jn>:<id>` + `MISSING_TRANSITION <id>` com `missing>0`; remover cenário
 (mapeamento ou arquivo) produz `MISSING_SCENARIO <id>`/`MISSING_JOURNEY_SIDE`;
 remover jornada produz `MISSING_JOURNEY J11`; transição desconhecida produz
-`UNKNOWN_TRANSITION <id>`; catálogo malformado produz `INVALID_CATALOG`.
+`UNKNOWN_TRANSITION <id>`; crítica fora de `required_transitions` produz
+`MISSING_CRITICAL_TRANSITION <id>`; item não crítico na lista produz
+`NON_CRITICAL_TRANSITION <id>`; catálogo malformado produz `INVALID_CATALOG`.
 
 ```bash
 cd packages/state-engine

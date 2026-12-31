@@ -1,0 +1,103 @@
+{
+  "id": "client-j8-stalled-failure-ends",
+  "side": "client",
+  "domain": "failure",
+  "journey": "J8",
+  "title": "J8 ready/stalled/seek failure and ended transitions",
+  "description": "Terminal and transient failures from ready, stalled and seeking land in error/stalled; stalled SEEK restarts with a new epoch; ENDED from ready and stalled enters ended; LOAD recovers each time.",
+  "tags": ["journey", "J8", "lifecycle"],
+  "steps": [
+    { "action": "dispatch", "at": 0, "args": { "event": { "type": "LOAD" } } },
+    { "action": "dispatch", "at": 0, "args": { "event": { "type": "MANIFEST_READY", "epochId": 1 } } },
+    { "action": "checkpoint", "at": 0, "args": { "label": "during" } },
+    { "action": "dispatch", "at": 100, "args": { "event": { "type": "FAILED", "payload": { "transient": false } } } },
+    { "action": "checkpoint", "at": 100, "args": { "label": "ready_fail_error" } },
+    { "action": "dispatch", "at": 200, "args": { "event": { "type": "LOAD" } } },
+    { "action": "dispatch", "at": 200, "args": { "event": { "type": "MANIFEST_READY", "epochId": 2 } } },
+    { "action": "checkpoint", "at": 200, "args": { "label": "recovered_ready" } },
+    { "action": "dispatch", "at": 300, "args": { "event": { "type": "BUFFER_EMPTY" } } },
+    { "action": "checkpoint", "at": 300, "args": { "label": "stalled" } },
+    { "action": "dispatch", "at": 400, "args": { "event": { "type": "SEEK", "payload": { "position": 10 } } } },
+    { "action": "checkpoint", "at": 400, "args": { "label": "seeking_from_stalled" } },
+    { "action": "dispatch", "at": 500, "args": { "event": { "type": "FAILED", "payload": { "transient": true, "position": 10 } } } },
+    { "action": "checkpoint", "at": 500, "args": { "label": "stalled_after_seek_fail" } },
+    { "action": "dispatch", "at": 600, "args": { "event": { "type": "SEEK", "payload": { "position": 20 } } } },
+    { "action": "checkpoint", "at": 600, "args": { "label": "seeking_again" } },
+    { "action": "dispatch", "at": 700, "args": { "event": { "type": "FAILED", "payload": { "transient": false, "position": 20 } } } },
+    { "action": "checkpoint", "at": 700, "args": { "label": "seeking_fail_error" } },
+    { "action": "dispatch", "at": 800, "args": { "event": { "type": "LOAD" } } },
+    { "action": "dispatch", "at": 800, "args": { "event": { "type": "MANIFEST_READY", "epochId": 5 } } },
+    { "action": "dispatch", "at": 900, "args": { "event": { "type": "ENDED" } } },
+    { "action": "checkpoint", "at": 900, "args": { "label": "ended_ready" } },
+    { "action": "dispatch", "at": 1000, "args": { "event": { "type": "LOAD" } } },
+    { "action": "dispatch", "at": 1000, "args": { "event": { "type": "MANIFEST_READY", "epochId": 6 } } },
+    { "action": "dispatch", "at": 1100, "args": { "event": { "type": "BUFFER_EMPTY" } } },
+    { "action": "checkpoint", "at": 1100, "args": { "label": "stalled_again" } },
+    { "action": "dispatch", "at": 1200, "args": { "event": { "type": "ENDED" } } },
+    { "action": "checkpoint", "at": 1200, "args": { "label": "ended_stalled" } },
+    { "action": "dispatch", "at": 1300, "args": { "event": { "type": "LOAD" } } },
+    { "action": "dispatch", "at": 1300, "args": { "event": { "type": "MANIFEST_READY", "epochId": 7 } } },
+    { "action": "dispatch", "at": 1400, "args": { "event": { "type": "BUFFER_EMPTY" } } },
+    { "action": "dispatch", "at": 1500, "args": { "event": { "type": "FAILED", "payload": { "transient": false } } } },
+    { "action": "checkpoint", "at": 1500, "args": { "label": "stalled_fail_error" } }
+  ],
+  "expect": {
+    "before": {
+      "state": { "value": "idle", "context": {}, "epochId": 0 },
+      "tokens": [],
+      "observer": [],
+      "events": []
+    },
+    "during": {
+      "state": { "value": "ready.playing", "context": {}, "epochId": 1 }
+    },
+    "ready_fail_error": {
+      "state": { "value": "error", "context": {}, "epochId": 1 }
+    },
+    "recovered_ready": {
+      "state": { "value": "ready.playing", "context": {}, "epochId": 2 }
+    },
+    "stalled": {
+      "state": { "value": "stalled", "context": {}, "epochId": 2 }
+    },
+    "seeking_from_stalled": {
+      "state": { "value": "seeking.requesting", "context": {}, "epochId": 3 }
+    },
+    "stalled_after_seek_fail": {
+      "state": { "value": "stalled", "context": {}, "epochId": 3 }
+    },
+    "seeking_again": {
+      "state": { "value": "seeking.requesting", "context": {}, "epochId": 4 }
+    },
+    "seeking_fail_error": {
+      "state": { "value": "error", "context": {}, "epochId": 4 }
+    },
+    "ended_ready": {
+      "state": { "value": "ended", "context": {}, "epochId": 5 }
+    },
+    "stalled_again": {
+      "state": { "value": "stalled", "context": {}, "epochId": 6 }
+    },
+    "ended_stalled": {
+      "state": { "value": "ended", "context": {}, "epochId": 6 }
+    },
+    "stalled_fail_error": {
+      "state": { "value": "error", "context": {}, "epochId": 7 }
+    },
+    "after": {
+      "state": { "value": "error", "context": {}, "epochId": 7 },
+      "view": { "status": "error", "failed": true }
+    },
+    "positive": [
+      { "phase": "before", "path": "state.value", "equals": "idle" },
+      { "phase": "during", "path": "state.value", "equals": "ready.playing" },
+      { "phase": "after", "path": "state.value", "equals": "error" },
+      { "phase": "after", "path": "state.epochId", "equals": 7 }
+    ],
+    "negative": [
+      { "phase": "before", "path": "state.value", "equals": "error" },
+      { "phase": "after", "path": "state.value", "equals": "stalled" },
+      { "phase": "after", "path": "view.failed", "equals": false }
+    ]
+  }
+}

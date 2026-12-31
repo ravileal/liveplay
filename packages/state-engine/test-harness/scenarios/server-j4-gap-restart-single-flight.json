@@ -71,6 +71,13 @@
       }
     },
     {
+      "action": "checkpoint",
+      "at": 250,
+      "args": {
+        "label": "producing"
+      }
+    },
+    {
       "action": "submit",
       "at": 300,
       "args": {
@@ -222,6 +229,22 @@
       "clock": {
         "now": 100,
         "pending": 0
+      }
+    },
+    "producing": {
+      "state": {
+        "seg4": {
+          "value": "producing.running",
+          "epochId": 2
+        }
+      }
+    },
+    "restarted": {
+      "state": {
+        "seg4": {
+          "value": "checking",
+          "epochId": 3
+        }
       }
     },
     "after": {

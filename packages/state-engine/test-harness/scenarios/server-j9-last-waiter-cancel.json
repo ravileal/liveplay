@@ -135,6 +135,14 @@
         "pending": 0
       }
     },
+    "cancelled": {
+      "state": {
+        "seg9": {
+          "value": "cancelled",
+          "epochId": 1
+        }
+      }
+    },
     "after": {
       "state": {
         "seg9": {

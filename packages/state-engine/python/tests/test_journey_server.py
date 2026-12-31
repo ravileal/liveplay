@@ -128,6 +128,25 @@ SCENARIO_CONFIG = {
         "keys": ["seg002"],
         "prefetch": True,
     },
+    "server-j9-cancel-produce-serve-retry": {
+        "chart": "serverDelivery",
+        "keys": ["seg4"],
+        "check": "missing_then_ready",
+        "produce": "cancel_only",
+        "serve": "cancel_only",
+    },
+    "server-j8-produce-failure": {
+        "chart": "serverDelivery",
+        "keys": ["seg8p"],
+        "check": "missing",
+        "produce_error": "produce failed",
+    },
+    "server-j8-serve-failure": {
+        "chart": "serverDelivery",
+        "keys": ["seg8s"],
+        "check": "ready",
+        "serve_error": "serve failed",
+    },
 }
 
 
@@ -142,6 +161,13 @@ def _flaky_check(index: int, _effect: dict, _signal):
     if index == 0:
         raise RuntimeError("disk full")
     return {"type": "CHECK_READY", "payload": {}}
+
+
+def _missing_then_ready(index: int, _effect: dict, _signal):
+    return {
+        "type": "CHECK_MISSING" if index == 0 else "CHECK_READY",
+        "payload": {},
+    }
 
 
 def _wait_stats(sf, expected: dict, timeout: float = 4.0) -> dict:
@@ -199,13 +225,27 @@ def build_server_journey(scenario: dict, clock: FakeClock) -> dict:
             table.register("check-segment", result=_flaky_check)
         elif check == "cancel_only":
             table.register("check-segment", None, cancel_only=True)
+        elif check == "missing_then_ready":
+            table.register("check-segment", result=_missing_then_ready)
         else:
             raise AssertionError(f"Unknown check mode {check}")
-        table.register(
-            "produce-segment",
-            {"type": "SEGMENT_READY", "payload": {"path": "/produced.ts"}},
-        )
-        table.register("serve-segment", result=_serve_result)
+        produce_mode = config.get("produce")
+        if produce_mode == "cancel_only":
+            table.register("produce-segment", None, cancel_only=True)
+        elif "produce_error" in config:
+            table.register("produce-segment", error=config["produce_error"])
+        else:
+            table.register(
+                "produce-segment",
+                {"type": "SEGMENT_READY", "payload": {"path": "/produced.ts"}},
+            )
+        serve_mode = config.get("serve")
+        if serve_mode == "cancel_only":
+            table.register("serve-segment", None, cancel_only=True)
+        elif "serve_error" in config:
+            table.register("serve-segment", error=config["serve_error"])
+        else:
+            table.register("serve-segment", result=_serve_result)
         table.register("pause-worker", None)
         table.register("resume-worker", None)
 
@@ -704,6 +744,120 @@ def _check_j11(repeated: dict) -> None:
     assert len(after["effects"]) == 2
 
 
+def _check_j9_cancel_produce_serve_retry(repeated: dict) -> None:
+    during = repeated["snapshots"]["during"]
+    assert during["state"]["seg4"] == {
+        "value": "producing.running",
+        "context": {},
+        "epochId": 1,
+    }
+    assert during["observer"] == []
+    assert _count(during, "produce-segment") == 1
+    cancelled = repeated["snapshots"]["cancelled"]
+    assert cancelled["state"]["seg4"] == {
+        "value": "cancelled",
+        "context": {},
+        "epochId": 1,
+    }
+    assert cancelled["observer"] == []
+    assert cancelled["tokens"] == ZERO
+    produce_gate = _gate(cancelled, "produce-segment", "seg4")
+    assert produce_gate["signal_set"] is True
+    assert produce_gate["finished"] is True
+    retry = repeated["snapshots"]["retry_checking"]
+    assert retry["state"]["seg4"] == {
+        "value": "checking",
+        "context": {},
+        "epochId": 2,
+    }
+    assert retry["observer"] == []
+    serving = repeated["snapshots"]["serving_started"]
+    assert serving["state"]["seg4"] == {
+        "value": "serving",
+        "context": {},
+        "epochId": 2,
+    }
+    assert serving["observer"] == []
+    assert _count(serving, "serve-segment") == 1
+    cancelled_again = repeated["snapshots"]["cancelled_again"]
+    assert cancelled_again["state"]["seg4"] == {
+        "value": "cancelled",
+        "context": {},
+        "epochId": 2,
+    }
+    assert cancelled_again["observer"] == []
+    assert cancelled_again["tokens"] == ZERO
+    serve_gate = _gate(cancelled_again, "serve-segment", "seg4")
+    assert serve_gate["signal_set"] is True
+    assert serve_gate["finished"] is True
+    after = repeated["snapshots"]["after"]
+    assert after["state"]["seg4"] == {
+        "value": "cancelled",
+        "context": {},
+        "epochId": 2,
+    }
+    assert after["observer"] == []
+    assert after["tokens"] == ZERO
+
+
+def _check_j8_produce_failure(repeated: dict) -> None:
+    during = repeated["snapshots"]["during"]
+    assert during["state"]["seg8p"] == {
+        "value": "producing.running",
+        "context": {},
+        "epochId": 1,
+    }
+    assert during["observer"] == []
+    assert _count(during, "check-segment") == 1
+    assert _count(during, "produce-segment") == 1
+    after = repeated["snapshots"]["after"]
+    assert after["state"]["seg8p"] == {
+        "value": "failed",
+        "context": {},
+        "epochId": 1,
+    }
+    assert after["observer"] == [
+        {
+            "type": "SEGMENT_FAILED",
+            "epochId": 1,
+            "payload": {"segment": "seg8p", "error": "produce failed"},
+        }
+    ]
+    assert after["tokens"] == ZERO
+    produce_gate = _gate(after, "produce-segment", "seg8p")
+    assert produce_gate["signal_set"] is False
+    assert produce_gate["finished"] is True
+
+
+def _check_j8_serve_failure(repeated: dict) -> None:
+    during = repeated["snapshots"]["during"]
+    assert during["state"]["seg8s"] == {
+        "value": "serving",
+        "context": {},
+        "epochId": 1,
+    }
+    assert during["observer"] == []
+    assert _count(during, "check-segment") == 1
+    assert _count(during, "serve-segment") == 1
+    after = repeated["snapshots"]["after"]
+    assert after["state"]["seg8s"] == {
+        "value": "failed",
+        "context": {},
+        "epochId": 1,
+    }
+    assert after["observer"] == [
+        {
+            "type": "SEGMENT_FAILED",
+            "epochId": 1,
+            "payload": {"segment": "seg8s", "error": "serve failed"},
+        }
+    ]
+    assert after["tokens"] == ZERO
+    serve_gate = _gate(after, "serve-segment", "seg8s")
+    assert serve_gate["signal_set"] is False
+    assert serve_gate["finished"] is True
+
+
 CHECKERS = {
     "server-j2-cached-check-ready": _check_j2,
     "server-j3-missing-produce-serve": _check_j3,
@@ -715,6 +869,9 @@ CHECKERS = {
     "server-j9-last-waiter-cancel": _check_j9,
     "server-j10-close-cancels-all": _check_j10,
     "server-j11-prefetch-preempted": _check_j11,
+    "server-j9-cancel-produce-serve-retry": _check_j9_cancel_produce_serve_retry,
+    "server-j8-produce-failure": _check_j8_produce_failure,
+    "server-j8-serve-failure": _check_j8_serve_failure,
 }
 
 

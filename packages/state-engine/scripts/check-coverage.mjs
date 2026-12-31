@@ -42,6 +42,46 @@ function transitionId(transition) {
   return `${transition.chart}:${transition.from}:${transition.event}:${transition.target}`;
 }
 
+const CRITICAL_TARGET_STATES = new Set([
+  "waiting",
+  "stalled",
+  "error",
+  "ended",
+  "throttled",
+  "cancelled",
+  "failed",
+]);
+const CRITICAL_EFFECT_OPS = new Set([
+  "cancel",
+  "cancel-worker",
+  "start-load",
+  "pause-worker",
+  "resume-worker",
+]);
+
+// Independent criticality criterion derived only from the chart declaration:
+// epoch starts, guarded failure branches, transitions entering a critical
+// state, and transitions with active cancellation/retry/throttle effects.
+export function isCriticalTransition(transition) {
+  if (transition.startsEpoch === true) return true;
+  if (transition.guard !== undefined) return true;
+  if (
+    typeof transition.target === "string" &&
+    transition.target
+      .split(".")
+      .some((segment) => CRITICAL_TARGET_STATES.has(segment))
+  ) {
+    return true;
+  }
+  const effects = Array.isArray(transition.effects) ? transition.effects : [];
+  return effects.some(
+    (effect) =>
+      isObject(effect) &&
+      typeof effect.op === "string" &&
+      CRITICAL_EFFECT_OPS.has(effect.op),
+  );
+}
+
 function productionTransitions(definition) {
   const transitions = new Map();
   for (const chartId of Object.keys(definition.charts).sort()) {
@@ -52,11 +92,132 @@ function productionTransitions(definition) {
         from: transition.from,
         event: transition.event,
         target: transition.target,
+        raw: transition,
       };
       transitions.set(transitionId(entry), entry);
     }
   }
   return transitions;
+}
+
+export function deriveCriticalTransitionIds(definition) {
+  const ids = new Set();
+  for (const [id, entry] of productionTransitions(definition)) {
+    if (isCriticalTransition(entry.raw)) ids.add(id);
+  }
+  return ids;
+}
+
+function collectStateValues(node, out) {
+  if (Array.isArray(node)) {
+    for (const item of node) collectStateValues(item, out);
+    return;
+  }
+  if (!isObject(node)) return;
+  if (isObject(node.state)) {
+    const state = node.state;
+    if (typeof state.value === "string") out.add(state.value);
+    else {
+      for (const value of Object.values(state)) {
+        if (isObject(value) && typeof value.value === "string") {
+          out.add(value.value);
+        }
+      }
+    }
+  }
+  for (const value of Object.values(node)) collectStateValues(value, out);
+}
+
+function isStateValuePath(pathValue) {
+  if (typeof pathValue !== "string") return false;
+  if (pathValue === "state.value" || pathValue.endsWith(".state.value")) {
+    return true;
+  }
+  return /(^|\.)state(\.[^.]+)*\.value$/.test(pathValue);
+}
+
+export function scenarioAssertedStates(scenario) {
+  const states = new Set();
+  for (const [key, expected] of Object.entries(scenario.expect)) {
+    if (key === "positive" || key === "negative") continue;
+    collectStateValues(expected, states);
+  }
+  for (const rule of scenario.expect.positive ?? []) {
+    if (
+      isObject(rule) &&
+      typeof rule.equals === "string" &&
+      isStateValuePath(rule.path)
+    ) {
+      states.add(rule.equals);
+    }
+  }
+  return states;
+}
+
+function statePathMatches(expectedPath, actual) {
+  return actual === expectedPath || actual.startsWith(`${expectedPath}.`);
+}
+
+function collectStepEvents(scenario) {
+  const events = new Set();
+  const actionEvents = {
+    dragCommit: "SEEK",
+    disposeRuntime: "DISPOSE",
+    cancel: "CANCEL",
+  };
+  for (const step of scenario.steps) {
+    if (!isObject(step)) continue;
+    if (isObject(step.args) && isObject(step.args.event)) {
+      if (typeof step.args.event.type === "string" && step.args.event.type.length > 0) {
+        events.add(step.args.event.type);
+      }
+    }
+    if (Object.hasOwn(actionEvents, step.action)) {
+      events.add(actionEvents[step.action]);
+    }
+  }
+  return events;
+}
+
+function collectExpectEventTypes(scenario) {
+  const events = new Set();
+  const visit = (node) => {
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item);
+      return;
+    }
+    if (!isObject(node)) return;
+    if (typeof node.type === "string" && node.type.length > 0) {
+      events.add(node.type);
+    }
+    for (const value of Object.values(node)) visit(value);
+  };
+  visit(scenario.expect);
+  return events;
+}
+
+// A catalog claim is covered only when a mapped scenario both dispatches the
+// event (or an explicit worker/action equivalent) and asserts the from/target
+// states in its expectations.
+export function scenarioSupportsTransition(scenario, transition) {
+  const states = scenarioAssertedStates(scenario);
+  if (![...states].some((actual) => statePathMatches(transition.from, actual))) {
+    return false;
+  }
+  if (![...states].some((actual) => statePathMatches(transition.target, actual))) {
+    return false;
+  }
+  const stepEvents = collectStepEvents(scenario);
+  if (stepEvents.has(transition.event)) return true;
+  if (transition.chart === "serverDelivery" && transition.event === "FAIL") {
+    return (
+      collectExpectEventTypes(scenario).has("SEGMENT_FAILED") &&
+      scenario.steps.some(
+        (step) => isObject(step) && step.action === "release_worker",
+      )
+    );
+  }
+  return false;
 }
 
 function checkJourneyCoverage(definition, scenariosDir) {
@@ -92,12 +253,21 @@ function checkJourneyCoverage(definition, scenariosDir) {
 
   const production = productionTransitions(definition);
   const productionCharts = new Set(Object.keys(definition.charts));
+  const criticalIds = new Set(
+    [...production.entries()]
+      .filter(([, entry]) => isCriticalTransition(entry.raw))
+      .map(([id]) => id),
+  );
   const scenarioById = new Map(scenarios.map((scenario) => [scenario.id, scenario]));
   const requiredById = new Map();
   for (const transition of catalog.required_transitions) {
     const id = transitionId(transition);
     requiredById.set(id, transition);
-    if (!production.has(id)) addError("UNKNOWN_TRANSITION", id);
+    if (!production.has(id)) {
+      addError("UNKNOWN_TRANSITION", id);
+    } else if (!criticalIds.has(id)) {
+      addError("NON_CRITICAL_TRANSITION", id);
+    }
   }
 
   const journeyById = new Map(catalog.journeys.map((journey) => [journey.id, journey]));
@@ -105,6 +275,12 @@ function checkJourneyCoverage(definition, scenariosDir) {
   for (const journeyId of REQUIRED_JOURNEY_IDS) {
     if (!journeyById.has(journeyId)) {
       addError("MISSING_JOURNEY", journeyId);
+      missing += 1;
+    }
+  }
+  for (const id of criticalIds) {
+    if (!requiredById.has(id)) {
+      addError("MISSING_CRITICAL_TRANSITION", id);
       missing += 1;
     }
   }
@@ -120,16 +296,7 @@ function checkJourneyCoverage(definition, scenariosDir) {
         }
       }
     }
-    for (const transition of journey.transitions) {
-      const id = transitionId(transition);
-      if (!production.has(id)) {
-        addError("UNKNOWN_TRANSITION", id);
-      } else if (!requiredById.has(id)) {
-        addError("UNEXPECTED_TRANSITION", id);
-      } else {
-        coveredTransitions.add(id);
-      }
-    }
+    const journeyScenarios = [];
     const sideCovered = new Set();
     for (const scenarioId of journey.scenarios) {
       if (scenarioOwners.has(scenarioId) && scenarioOwners.get(scenarioId) !== journey.id) {
@@ -142,6 +309,7 @@ function checkJourneyCoverage(definition, scenariosDir) {
         missing += 1;
         continue;
       }
+      journeyScenarios.push(scenario);
       mappedScenarios.add(scenarioId);
       if (scenario.journey !== journey.id) {
         addError("SCENARIO_JOURNEY_MISMATCH", scenarioId);
@@ -157,6 +325,30 @@ function checkJourneyCoverage(definition, scenariosDir) {
       ) {
         addError("MISSING_TEST_CHART", scenarioId);
         missing += 1;
+      }
+    }
+    for (const transition of journey.transitions) {
+      const id = transitionId(transition);
+      const entry = production.get(id);
+      if (!entry) {
+        addError("UNKNOWN_TRANSITION", id);
+        continue;
+      }
+      if (!criticalIds.has(id)) {
+        addError("UNEXPECTED_TRANSITION", id);
+        continue;
+      }
+      if (!requiredById.has(id)) {
+        addError("MISSING_CRITICAL_TRANSITION", id);
+      }
+      if (
+        journeyScenarios.some((scenario) =>
+          scenarioSupportsTransition(scenario, transition),
+        )
+      ) {
+        coveredTransitions.add(id);
+      } else {
+        addError("UNVERIFIED_TRANSITION", `${journey.id}:${id}`);
       }
     }
     for (const side of journey.sides) {
@@ -176,7 +368,7 @@ function checkJourneyCoverage(definition, scenariosDir) {
     }
   }
 
-  for (const id of requiredById.keys()) {
+  for (const id of criticalIds) {
     if (!coveredTransitions.has(id)) {
       addError("MISSING_TRANSITION", id);
       missing += 1;
@@ -187,8 +379,10 @@ function checkJourneyCoverage(definition, scenariosDir) {
     errors,
     counts: {
       scenarios: mappedScenarios.size,
-      transitions_required: requiredById.size,
-      transitions_covered: coveredTransitions.size,
+      transitions_required: criticalIds.size,
+      transitions_covered: [...criticalIds].filter((id) =>
+        coveredTransitions.has(id),
+      ).length,
       missing,
     },
   };

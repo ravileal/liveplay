@@ -9,6 +9,7 @@
   "steps": [
     { "action": "dispatch", "at": 0, "args": { "event": { "type": "LOAD" } } },
     { "action": "respond", "at": 0, "args": { "index": 0, "event": { "type": "MANIFEST_READY", "epochId": 1 } } },
+    { "action": "checkpoint", "at": 900, "args": { "label": "ready" } },
     { "action": "dispatch", "at": 1000, "args": { "event": { "type": "FAILED", "payload": { "transient": false } } } },
     { "action": "checkpoint", "at": 1000, "args": { "label": "during" } },
     { "action": "dispatch", "at": 1100, "args": { "event": { "type": "SEEK", "payload": { "position": 50 } } } }
@@ -22,6 +23,10 @@
       "workers": { "pending": 0 },
       "events": [],
       "clock": { "now": 0, "pending": 0 }
+    },
+    "ready": {
+      "state": { "value": "ready.playing", "context": {}, "epochId": 1 },
+      "tokens": ["manifest", "playback"]
     },
     "during": {
       "state": { "value": "error", "context": {}, "epochId": 1 },

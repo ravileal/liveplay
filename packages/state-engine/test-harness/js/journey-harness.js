@@ -243,10 +243,35 @@ export function validateScenario(scenario) {
   if (!isPlainObject(scenario.expect)) {
     throw new JourneyValidationError("scenario.expect must be an object");
   }
-  validateObjectKeys(scenario.expect, EXPECT_KEYS, "scenario.expect", JourneyValidationError);
+  const checkpointLabels = new Set(["before", "during", "after"]);
+  for (const step of scenario.steps) {
+    if (step.action !== "checkpoint" && step.action !== "snapshot") continue;
+    const args = step.args ?? {};
+    const label = args.label ?? args.name ?? args.phase ?? "during";
+    if (
+      typeof label === "string" &&
+      label.length > 0 &&
+      label !== "before" &&
+      label !== "after"
+    ) {
+      checkpointLabels.add(label);
+    }
+  }
+  for (const key of Object.keys(scenario.expect)) {
+    if (EXPECT_KEYS.has(key)) continue;
+    if (!checkpointLabels.has(key)) {
+      throw new JourneyValidationError(`Unknown field scenario.expect.${key}`);
+    }
+  }
   for (const phase of ["before", "during", "after"]) {
     if (scenario.expect[phase] !== undefined && !isPlainObject(scenario.expect[phase])) {
       throw new JourneyValidationError(`scenario.expect.${phase} must be an object`);
+    }
+  }
+  for (const key of Object.keys(scenario.expect)) {
+    if (EXPECT_KEYS.has(key)) continue;
+    if (!isPlainObject(scenario.expect[key])) {
+      throw new JourneyValidationError(`scenario.expect.${key} must be an object`);
     }
   }
   for (const kind of ["positive", "negative"]) {
@@ -431,7 +456,11 @@ export function checkScenarioExpectations(scenario, result) {
     throw new JourneyValidationError("checkScenarioExpectations requires result.snapshots");
   }
   const failures = [];
-  for (const phase of ["before", "during", "after"]) {
+  const basePhases = ["before", "during", "after"];
+  const extraPhases = Object.keys(scenario.expect)
+    .filter((key) => !EXPECT_KEYS.has(key) && !basePhases.includes(key))
+    .sort();
+  for (const phase of [...basePhases, ...extraPhases]) {
     const expected = scenario.expect[phase];
     if (expected === undefined) continue;
     const actual = result.snapshots[phase];

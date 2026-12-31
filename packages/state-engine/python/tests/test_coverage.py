@@ -14,7 +14,7 @@ REDUCER_LINE = (
     "coverage: states=21 transitions=95 forbidden=133 covered=228 missing=0"
 )
 JOURNEY_LINE = (
-    "journeys: scenarios=28 transitions_required=28 transitions_covered=28 missing=0"
+    "journeys: scenarios=33 transitions_required=34 transitions_covered=34 missing=0"
 )
 
 
@@ -38,6 +38,17 @@ def with_scenarios_copy(tmp_path: Path, mutate) -> subprocess.CompletedProcess[s
         json.dumps(catalog, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
     return run_coverage("--scenarios-dir", str(scenarios_dir))
+
+
+def _transition_id(transition: dict) -> str:
+    return ":".join(
+        [
+            transition["chart"],
+            transition["from"],
+            transition["event"],
+            transition["target"],
+        ]
+    )
 
 
 def test_check_coverage_reports_reducer_and_journey_counters_deterministically() -> None:
@@ -101,9 +112,7 @@ def test_catalog_validator_accepts_committed_catalog_and_rejects_malformed() -> 
 def test_removing_a_transition_claim_yields_missing_and_names_the_id(
     tmp_path: Path,
 ) -> None:
-    transition_id = (
-        "clientPlayer:seeking:SEGMENT_PENDING:seeking.waiting"
-    )
+    transition_id = "clientPlayer:seeking:SEGMENT_PENDING:seeking.waiting"
 
     def mutate(catalog: dict, _scenarios_dir: Path) -> None:
         journey = next(entry for entry in catalog["journeys"] if entry["id"] == "J3")
@@ -111,15 +120,7 @@ def test_removing_a_transition_claim_yields_missing_and_names_the_id(
         journey["transitions"] = [
             transition
             for transition in journey["transitions"]
-            if ":".join(
-                [
-                    transition["chart"],
-                    transition["from"],
-                    transition["event"],
-                    transition["target"],
-                ]
-            )
-            != transition_id
+            if _transition_id(transition) != transition_id
         ]
         assert len(journey["transitions"]) == before - 1
 
@@ -127,8 +128,8 @@ def test_removing_a_transition_claim_yields_missing_and_names_the_id(
     assert result.returncode != 0
     assert result.stdout.strip() == (
         f"{REDUCER_LINE}\n"
-        "journeys: scenarios=28 transitions_required=28 "
-        "transitions_covered=27 missing=1"
+        "journeys: scenarios=33 transitions_required=34 "
+        "transitions_covered=33 missing=1"
     )
     assert f"coverage: FAIL MISSING_TRANSITION {transition_id}" in result.stderr
 
@@ -149,7 +150,7 @@ def test_removing_a_scenario_yields_missing_and_names_the_scenario(
     lines = unmapped.stdout.strip().splitlines()
     assert lines[0] == REDUCER_LINE
     assert lines[1].startswith(
-        "journeys: scenarios=27 transitions_required=28 transitions_covered=28 missing="
+        "journeys: scenarios=32 transitions_required=34 transitions_covered=33 missing="
     )
     assert not lines[1].endswith("missing=0")
     assert scenario_id in unmapped.stderr
@@ -174,7 +175,7 @@ def test_removing_a_journey_yields_missing_and_names_the_id(tmp_path: Path) -> N
     assert result.returncode != 0
     assert "coverage: FAIL MISSING_JOURNEY J11" in result.stderr
     assert (
-        "journeys: scenarios=26 transitions_required=28 transitions_covered=28 missing="
+        "journeys: scenarios=31 transitions_required=34 transitions_covered=34 missing="
         in result.stdout
     )
     assert not result.stdout.strip().splitlines()[1].endswith("missing=0")
@@ -200,7 +201,7 @@ def test_unknown_transition_and_malformed_catalog_fail_with_stable_codes(
         "coverage: FAIL UNKNOWN_TRANSITION clientPlayer:seeking:SEGMENT_PENDING:ghost"
         in result.stderr
     )
-    assert result.stdout.strip().splitlines()[1].endswith("missing=1")
+    assert result.stdout.strip().splitlines()[1].endswith("transitions_covered=33 missing=1")
 
     def malformed(catalog: dict, _scenarios_dir: Path) -> None:
         catalog["version"] = 2
@@ -208,3 +209,110 @@ def test_unknown_transition_and_malformed_catalog_fail_with_stable_codes(
     bad = with_scenarios_copy(tmp_path / "malformed", malformed)
     assert bad.returncode != 0
     assert "coverage: FAIL INVALID_CATALOG" in bad.stderr
+
+
+def test_critical_set_is_independent_and_validated_against_charts(
+    tmp_path: Path,
+) -> None:
+    catalog = json.loads((SCENARIOS_DIR / "catalog.json").read_text(encoding="utf-8"))
+    required = {_transition_id(transition) for transition in catalog["required_transitions"]}
+    assert len(required) == len(catalog["required_transitions"]) == 34
+    assert "clientPlayer:idle:LOAD:loading" in required
+    assert "clientPlayer:seeking:SEGMENT_PENDING:seeking.waiting" in required
+    assert "serverDelivery:producing:THROTTLE_PAUSE:producing.throttled" in required
+    pause = {
+        "chart": "clientPlayer",
+        "from": "ready.playing",
+        "event": "PAUSE",
+        "target": "ready.paused",
+    }
+    assert _transition_id(pause) not in required
+
+    def missing_critical(fixture: dict, _scenarios_dir: Path) -> None:
+        fixture["required_transitions"] = [
+            transition
+            for transition in fixture["required_transitions"]
+            if _transition_id(transition)
+            != "clientPlayer:seeking:SEGMENT_PENDING:seeking.waiting"
+        ]
+
+    removed = with_scenarios_copy(tmp_path / "missing-critical", missing_critical)
+    assert removed.returncode != 0
+    assert (
+        "coverage: FAIL MISSING_CRITICAL_TRANSITION "
+        "clientPlayer:seeking:SEGMENT_PENDING:seeking.waiting"
+        in removed.stderr
+    )
+    assert not removed.stdout.strip().splitlines()[1].endswith("missing=0")
+
+    def add_non_critical(fixture: dict, _scenarios_dir: Path) -> None:
+        fixture["required_transitions"].append(pause)
+
+    added = with_scenarios_copy(tmp_path / "non-critical", add_non_critical)
+    assert added.returncode != 0
+    assert (
+        "coverage: FAIL NON_CRITICAL_TRANSITION "
+        "clientPlayer:ready.playing:PAUSE:ready.paused"
+        in added.stderr
+    )
+
+
+def test_removing_scenario_step_or_state_assertion_fails_naming_transition(
+    tmp_path: Path,
+) -> None:
+    transition_id = "clientPlayer:seeking:SEGMENT_PENDING:seeking.waiting"
+
+    def remove_step(catalog: dict, scenarios_dir: Path) -> None:
+        scenario_file = scenarios_dir / "client-j3-seek-beyond-frontier.json"
+        scenario = json.loads(scenario_file.read_text(encoding="utf-8"))
+        before = len(scenario["steps"])
+        scenario["steps"] = [
+            step
+            for step in scenario["steps"]
+            if (step.get("args", {}).get("event") or {}).get("type")
+            != "SEGMENT_PENDING"
+        ]
+        assert len(scenario["steps"]) == before - 1
+        scenario_file.write_text(
+            json.dumps(scenario, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+
+    removed_step = with_scenarios_copy(tmp_path / "step", remove_step)
+    assert removed_step.returncode != 0
+    assert (
+        f"coverage: FAIL UNVERIFIED_TRANSITION J3:{transition_id}"
+        in removed_step.stderr
+    )
+    assert f"coverage: FAIL MISSING_TRANSITION {transition_id}" in removed_step.stderr
+    assert removed_step.stdout.strip().splitlines()[1].endswith(
+        "transitions_covered=33 missing=1"
+    )
+
+    def remove_assertion(catalog: dict, scenarios_dir: Path) -> None:
+        scenario_file = scenarios_dir / "client-j3-seek-beyond-frontier.json"
+        scenario = json.loads(scenario_file.read_text(encoding="utf-8"))
+        scenario["expect"]["during"].pop("state", None)
+        scenario["expect"]["positive"] = [
+            rule
+            for rule in scenario["expect"]["positive"]
+            if not str(rule.get("path", "")).startswith("state.")
+        ]
+        scenario_file.write_text(
+            json.dumps(scenario, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+
+    removed_assertion = with_scenarios_copy(tmp_path / "assertion", remove_assertion)
+    assert removed_assertion.returncode != 0
+    assert (
+        f"coverage: FAIL UNVERIFIED_TRANSITION J3:{transition_id}"
+        in removed_assertion.stderr
+    )
+    assert (
+        f"coverage: FAIL MISSING_TRANSITION {transition_id}"
+        in removed_assertion.stderr
+    )
+    assert removed_assertion.stdout.strip().splitlines()[1].endswith(
+        "transitions_covered=33 missing=1"
+    )

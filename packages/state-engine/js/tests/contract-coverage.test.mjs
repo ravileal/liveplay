@@ -17,7 +17,7 @@ const COVERAGE_SCRIPT = path.join(MODULE_ROOT, "scripts", "check-coverage.mjs");
 const REDUCER_LINE =
   "coverage: states=21 transitions=95 forbidden=133 covered=228 missing=0";
 const JOURNEY_LINE =
-  "journeys: scenarios=28 transitions_required=28 transitions_covered=28 missing=0";
+  "journeys: scenarios=33 transitions_required=34 transitions_covered=34 missing=0";
 
 function runCoverage(extraArgs = []) {
   return spawnSync(process.execPath, [COVERAGE_SCRIPT, ...extraArgs], {
@@ -141,7 +141,7 @@ test("removing a required transition claim yields missing=1 with the transition 
   assert.notEqual(result.status, 0);
   assert.equal(
     result.stdout.trim(),
-    `${REDUCER_LINE}\njourneys: scenarios=28 transitions_required=28 transitions_covered=27 missing=1`,
+    `${REDUCER_LINE}\njourneys: scenarios=33 transitions_required=34 transitions_covered=33 missing=1`,
   );
   assert.match(
     result.stderr,
@@ -160,7 +160,7 @@ test("removing a scenario mapping or scenario file yields missing>0 naming the s
   const unmappedLines = unmapped.stdout.trim().split("\n");
   assert.equal(unmappedLines.length, 2);
   assert.equal(unmappedLines[0], REDUCER_LINE);
-  assert.match(unmappedLines[1], /^journeys: scenarios=27 transitions_required=28 transitions_covered=28 missing=[1-9][0-9]*$/);
+  assert.match(unmappedLines[1], /^journeys: scenarios=32 transitions_required=34 transitions_covered=33 missing=[1-9][0-9]*$/);
   assert.match(unmapped.stderr, new RegExp(escapeRegExp(scenarioId)));
   assert.match(unmapped.stderr, /coverage: FAIL MISSING_JOURNEY_SIDE J1:client/);
 
@@ -186,7 +186,7 @@ test("removing a journey yields missing>0 with the journey ID", () => {
   );
   assert.match(
     result.stdout,
-    /journeys: scenarios=26 transitions_required=28 transitions_covered=28 missing=[1-9][0-9]*/,
+    /journeys: scenarios=31 transitions_required=34 transitions_covered=34 missing=[1-9][0-9]*/,
   );
 });
 
@@ -207,11 +207,117 @@ test("an invalid transition reference and malformed catalog fail with stable cod
     unknown.stderr,
     /coverage: FAIL UNKNOWN_TRANSITION clientPlayer:seeking:SEGMENT_PENDING:ghost/,
   );
-  assert.match(unknown.stdout, /transitions_covered=27 missing=1\n$/);
+  assert.match(unknown.stdout, /transitions_covered=33 missing=1\n$/);
 
   const malformed = withScenariosCopy(({ catalog }) => {
     catalog.version = 2;
   });
   assert.notEqual(malformed.status, 0);
   assert.match(malformed.stderr, /coverage: FAIL INVALID_CATALOG/);
+});
+
+test("critical transition set is independent and validated against the charts", async () => {
+  const { loadDefinition } = await import("../src/definition.js");
+  const { deriveCriticalTransitionIds, isCriticalTransition } = await import(
+    "../../scripts/check-coverage.mjs"
+  );
+  const definition = loadDefinition(
+    path.join(MODULE_ROOT, "contract"),
+  );
+  const catalog = JSON.parse(readFileSync(CATALOG_FILE, "utf8"));
+  const derived = [...deriveCriticalTransitionIds(definition)].sort();
+  const required = catalog.required_transitions.map(
+    (transition) =>
+      `${transition.chart}:${transition.from}:${transition.event}:${transition.target}`,
+  ).sort();
+  assert.deepEqual(required, derived);
+  assert.ok(derived.includes("clientPlayer:idle:LOAD:loading"));
+  assert.ok(derived.includes("clientPlayer:seeking:SEGMENT_PENDING:seeking.waiting"));
+  assert.ok(derived.includes("serverDelivery:producing:THROTTLE_PAUSE:producing.throttled"));
+  const pause = {
+    chart: "clientPlayer",
+    from: "ready.playing",
+    event: "PAUSE",
+    target: "ready.paused",
+  };
+  assert.equal(isCriticalTransition(pause), false);
+
+  const missingCritical = withScenariosCopy(({ catalog: fixture }) => {
+    fixture.required_transitions = fixture.required_transitions.filter(
+      (transition) =>
+        `${transition.chart}:${transition.from}:${transition.event}:${transition.target}` !==
+        "clientPlayer:seeking:SEGMENT_PENDING:seeking.waiting",
+    );
+  });
+  assert.notEqual(missingCritical.status, 0);
+  assert.match(
+    missingCritical.stderr,
+    /coverage: FAIL MISSING_CRITICAL_TRANSITION clientPlayer:seeking:SEGMENT_PENDING:seeking\.waiting/,
+  );
+  assert.match(missingCritical.stdout, /missing=[1-9][0-9]*\n$/);
+
+  const nonCritical = withScenariosCopy(({ catalog: fixture }) => {
+    fixture.required_transitions.push(pause);
+  });
+  assert.notEqual(nonCritical.status, 0);
+  assert.match(
+    nonCritical.stderr,
+    /coverage: FAIL NON_CRITICAL_TRANSITION clientPlayer:ready\.playing:PAUSE:ready\.paused/,
+  );
+});
+
+test("removing a scenario step or state assertion fails naming the transition and journey", () => {
+  const transitionId =
+    "clientPlayer:seeking:SEGMENT_PENDING:seeking.waiting";
+
+  const removedStep = withScenariosCopy(({ scenariosDir }) => {
+    const scenarioFile = path.join(
+      scenariosDir,
+      "client-j3-seek-beyond-frontier.json",
+    );
+    const scenario = JSON.parse(readFileSync(scenarioFile, "utf8"));
+    const before = scenario.steps.length;
+    scenario.steps = scenario.steps.filter(
+      (step) => step.args?.event?.type !== "SEGMENT_PENDING",
+    );
+    assert.equal(scenario.steps.length, before - 1);
+    writeFileSync(scenarioFile, `${JSON.stringify(scenario, null, 2)}\n`);
+  });
+  assert.notEqual(removedStep.status, 0);
+  assert.match(
+    removedStep.stderr,
+    new RegExp(
+      `coverage: FAIL UNVERIFIED_TRANSITION J3:${escapeRegExp(transitionId)}`,
+    ),
+  );
+  assert.match(
+    removedStep.stderr,
+    new RegExp(`coverage: FAIL MISSING_TRANSITION ${escapeRegExp(transitionId)}`),
+  );
+  assert.match(removedStep.stdout, /transitions_covered=33 missing=1\n$/);
+
+  const removedAssertion = withScenariosCopy(({ scenariosDir }) => {
+    const scenarioFile = path.join(
+      scenariosDir,
+      "client-j3-seek-beyond-frontier.json",
+    );
+    const scenario = JSON.parse(readFileSync(scenarioFile, "utf8"));
+    delete scenario.expect.during.state;
+    scenario.expect.positive = scenario.expect.positive.filter(
+      (rule) => !rule.path?.startsWith("state."),
+    );
+    writeFileSync(scenarioFile, `${JSON.stringify(scenario, null, 2)}\n`);
+  });
+  assert.notEqual(removedAssertion.status, 0);
+  assert.match(
+    removedAssertion.stderr,
+    new RegExp(
+      `coverage: FAIL UNVERIFIED_TRANSITION J3:${escapeRegExp(transitionId)}`,
+    ),
+  );
+  assert.match(
+    removedAssertion.stderr,
+    new RegExp(`coverage: FAIL MISSING_TRANSITION ${escapeRegExp(transitionId)}`),
+  );
+  assert.match(removedAssertion.stdout, /transitions_covered=33 missing=1\n$/);
 });

@@ -1,0 +1,80 @@
+{
+  "id": "server-j8-serve-failure",
+  "side": "server",
+  "domain": "failure",
+  "journey": "J8",
+  "title": "J8 serve worker failure enters failed",
+  "description": "A serve worker error while serving moves the key to failed, emits SEGMENT_FAILED once and clears stats.",
+  "tags": ["journey", "J8", "server", "failure"],
+  "steps": [
+    {
+      "action": "submit",
+      "at": 0,
+      "args": { "event": { "type": "REQUEST", "payload": { "segment": "seg8s" } } }
+    },
+    {
+      "action": "wait_worker",
+      "at": 0,
+      "args": { "op": "check-segment", "key": "seg8s", "index": 0 }
+    },
+    {
+      "action": "release_worker",
+      "at": 100,
+      "args": { "op": "check-segment", "key": "seg8s", "index": 0 }
+    },
+    {
+      "action": "wait_worker",
+      "at": 100,
+      "args": { "op": "serve-segment", "key": "seg8s", "index": 0 }
+    },
+    {
+      "action": "checkpoint",
+      "at": 100,
+      "args": { "label": "during" }
+    },
+    {
+      "action": "release_worker",
+      "at": 200,
+      "args": { "op": "serve-segment", "key": "seg8s", "index": 0 }
+    },
+    {
+      "action": "wait_emitted",
+      "at": 200,
+      "args": { "count": 1 }
+    }
+  ],
+  "expect": {
+    "before": {
+      "state": { "seg8s": { "value": "idle", "context": {}, "epochId": 0 } },
+      "observer": [],
+      "tokens": { "active_keys": 0, "active_work": 0, "waiters": 0, "cancelled": 0 }
+    },
+    "during": {
+      "state": { "seg8s": { "value": "serving", "context": {}, "epochId": 1 } },
+      "observer": [],
+      "tokens": { "active_keys": 1, "active_work": 1, "waiters": 1, "cancelled": 0 }
+    },
+    "after": {
+      "state": { "seg8s": { "value": "failed", "context": {}, "epochId": 1 } },
+      "observer": [
+        {
+          "type": "SEGMENT_FAILED",
+          "epochId": 1,
+          "payload": { "segment": "seg8s", "error": "serve failed" }
+        }
+      ],
+      "tokens": { "active_keys": 0, "active_work": 0, "waiters": 0, "cancelled": 0 }
+    },
+    "positive": [
+      { "phase": "before", "path": "state.seg8s.value", "equals": "idle" },
+      { "phase": "during", "path": "state.seg8s.value", "equals": "serving" },
+      { "phase": "after", "path": "state.seg8s.value", "equals": "failed" },
+      { "phase": "after", "path": "observer.0.type", "equals": "SEGMENT_FAILED" }
+    ],
+    "negative": [
+      { "phase": "before", "path": "state.seg8s.value", "equals": "failed" },
+      { "phase": "after", "path": "observer.0.type", "equals": "SEGMENT_READY" },
+      { "phase": "after", "path": "observer", "length": 2 }
+    ]
+  }
+}

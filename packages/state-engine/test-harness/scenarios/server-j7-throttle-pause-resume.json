@@ -343,6 +343,22 @@
         "pending": 0
       }
     },
+    "running": {
+      "state": {
+        "seg7": {
+          "value": "producing.running",
+          "epochId": 1
+        }
+      }
+    },
+    "resumed": {
+      "state": {
+        "seg7": {
+          "value": "producing.running",
+          "epochId": 1
+        }
+      }
+    },
     "after": {
       "state": {
         "seg7": {

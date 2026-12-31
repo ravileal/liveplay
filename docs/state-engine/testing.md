@@ -127,16 +127,25 @@ read-only → commit.
 - **Transições × jornadas (task 3.5):** `check-coverage.mjs` válida o catálogo
   (`validateCatalog`/`validate_catalog`, também disponível no harness JS/Python),
   exige J1–J11 presentes e mapeadas a cenários reais (com lados obrigatórios),
-  valida `{chart, from, event, target}` contra os charts de produção e calcula
-  a união coberta contra `required_transitions` (28 transições críticas: 15
-  `clientPlayer` + 13 `serverDelivery`); imprime a linha estável
-  `journeys: scenarios=28 transitions_required=28 transitions_covered=28 missing=0`.
+  valida `{chart, from, event, target}` contra os charts de produção e rederiva
+  dos charts o conjunto crítico independente: `startsEpoch`, `guard`, entrada
+  em `waiting`/`stalled`/`error`/`ended`/`throttled`/`cancelled`/`failed` ou
+  efeitos `cancel`/`cancel-worker`/`start-load`/`pause-worker`/`resume-worker`
+  (34 transições: 20 `clientPlayer` + 14 `serverDelivery`). A lista
+  `required_transitions` tem de ser exatamente esse conjunto
+  (`MISSING_CRITICAL_TRANSITION`/`NON_CRITICAL_TRANSITION`). Cada claim de
+  `journey.transitions` só cobre se um cenário mapeado despacha o evento nos
+  steps (ou equivalente) e afirma `from`/`target` em `expect` (trios
+  before/during/after ou checkpoints nomeados; `UNVERIFIED_TRANSITION` caso
+  contrário). Imprime a linha estável
+  `journeys: scenarios=33 transitions_required=34 transitions_covered=34 missing=0`.
   J11 usa charts mínimos de teste (`test_charts: clientPrefetch/serverPrefetch`)
   e `transitions: []`, explicitamente fora da cobertura de produção (follow-up
-  no TODO). Remover transição/cenário/jornada falha com `MISSING_TRANSITION`/
-  `MISSING_SCENARIO`/`MISSING_JOURNEY`/`MISSING_JOURNEY_SIDE` nomeando o ID;
-  transição inválida/fora da lista dá `UNKNOWN_TRANSITION`/`UNEXPECTED_TRANSITION`;
-  catálogo malformado dá `INVALID_CATALOG`.
+  no TODO). Remover transição/step/asserção/cenário/jornada falha nomeando o ID
+  (`MISSING_TRANSITION`/`UNVERIFIED_TRANSITION`/`MISSING_SCENARIO`/
+  `MISSING_JOURNEY`/`MISSING_JOURNEY_SIDE`); transição inválida/fora da lista dá
+  `UNKNOWN_TRANSITION`/`UNEXPECTED_TRANSITION`; catálogo malformado dá
+  `INVALID_CATALOG`.
 - Qualquer item sem vetor/jornada é `missing>0` nomeado; o gate falha.
 
 ## Contrato cruzado JS ↔ Python
@@ -260,7 +269,7 @@ bash packages/state-engine/scripts/verify-isolation.sh
 
 A partir da onda 1/3: `node packages/state-engine/scripts/check-coverage.mjs`
 imprime as duas linhas estáveis (`coverage: ... missing=0` e
-`journeys: scenarios=28 transitions_required=28 transitions_covered=28 missing=0`);
+`journeys: scenarios=33 transitions_required=34 transitions_covered=34 missing=0`);
 os testes negativos em `js/tests/contract-coverage.test.mjs` e
 `python/tests/test_coverage.py` provam `missing>0` com ID nomeado ao remover
 transição/cenário/jornada de um fixture. A partir da onda 4, `bash

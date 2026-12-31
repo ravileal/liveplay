@@ -4,14 +4,32 @@
     {
       "chart": "clientPlayer",
       "from": "ended",
-      "event": "DISPOSE",
-      "target": "idle"
+      "event": "LOAD",
+      "target": "loading"
+    },
+    {
+      "chart": "clientPlayer",
+      "from": "error",
+      "event": "LOAD",
+      "target": "loading"
     },
     {
       "chart": "clientPlayer",
       "from": "idle",
       "event": "LOAD",
       "target": "loading"
+    },
+    {
+      "chart": "clientPlayer",
+      "from": "loading",
+      "event": "ENDED",
+      "target": "ended"
+    },
+    {
+      "chart": "clientPlayer",
+      "from": "loading",
+      "event": "FAILED",
+      "target": "error"
     },
     {
       "chart": "clientPlayer",
@@ -24,6 +42,12 @@
       "from": "ready",
       "event": "BUFFER_EMPTY",
       "target": "stalled"
+    },
+    {
+      "chart": "clientPlayer",
+      "from": "ready",
+      "event": "ENDED",
+      "target": "ended"
     },
     {
       "chart": "clientPlayer",
@@ -45,21 +69,21 @@
     },
     {
       "chart": "clientPlayer",
-      "from": "ready.paused",
-      "event": "PLAY",
-      "target": "ready.playing"
-    },
-    {
-      "chart": "clientPlayer",
-      "from": "ready.playing",
-      "event": "PAUSE",
-      "target": "ready.paused"
+      "from": "seeking",
+      "event": "ENDED",
+      "target": "ended"
     },
     {
       "chart": "clientPlayer",
       "from": "seeking",
-      "event": "ENDED",
-      "target": "ended"
+      "event": "FAILED",
+      "target": "error"
+    },
+    {
+      "chart": "clientPlayer",
+      "from": "seeking",
+      "event": "FAILED",
+      "target": "stalled"
     },
     {
       "chart": "clientPlayer",
@@ -75,15 +99,15 @@
     },
     {
       "chart": "clientPlayer",
-      "from": "seeking",
-      "event": "SEGMENT_READY",
-      "target": "ready.playing"
+      "from": "stalled",
+      "event": "ENDED",
+      "target": "ended"
     },
     {
       "chart": "clientPlayer",
       "from": "stalled",
-      "event": "BUFFER_READY",
-      "target": "ready.playing"
+      "event": "FAILED",
+      "target": "error"
     },
     {
       "chart": "clientPlayer",
@@ -92,22 +116,22 @@
       "target": "stalled"
     },
     {
+      "chart": "clientPlayer",
+      "from": "stalled",
+      "event": "SEEK",
+      "target": "seeking.requesting"
+    },
+    {
+      "chart": "serverDelivery",
+      "from": "cancelled",
+      "event": "REQUEST",
+      "target": "checking"
+    },
+    {
       "chart": "serverDelivery",
       "from": "checking",
       "event": "CANCEL",
       "target": "cancelled"
-    },
-    {
-      "chart": "serverDelivery",
-      "from": "checking",
-      "event": "CHECK_MISSING",
-      "target": "producing"
-    },
-    {
-      "chart": "serverDelivery",
-      "from": "checking",
-      "event": "CHECK_READY",
-      "target": "serving"
     },
     {
       "chart": "serverDelivery",
@@ -142,14 +166,14 @@
     {
       "chart": "serverDelivery",
       "from": "producing",
-      "event": "REQUEST",
-      "target": "checking"
+      "event": "FAIL",
+      "target": "failed"
     },
     {
       "chart": "serverDelivery",
       "from": "producing",
-      "event": "SEGMENT_READY",
-      "target": "serving"
+      "event": "REQUEST",
+      "target": "checking"
     },
     {
       "chart": "serverDelivery",
@@ -162,6 +186,18 @@
       "from": "producing",
       "event": "THROTTLE_RESUME",
       "target": "producing.running"
+    },
+    {
+      "chart": "serverDelivery",
+      "from": "serving",
+      "event": "CANCEL",
+      "target": "cancelled"
+    },
+    {
+      "chart": "serverDelivery",
+      "from": "serving",
+      "event": "FAIL",
+      "target": "failed"
     },
     {
       "chart": "serverDelivery",
@@ -194,18 +230,6 @@
           "from": "loading",
           "event": "MANIFEST_READY",
           "target": "ready.playing"
-        },
-        {
-          "chart": "serverDelivery",
-          "from": "idle",
-          "event": "REQUEST",
-          "target": "checking"
-        },
-        {
-          "chart": "serverDelivery",
-          "from": "checking",
-          "event": "CHECK_READY",
-          "target": "serving"
         }
       ]
     },
@@ -223,18 +247,6 @@
       "transitions": [
         {
           "chart": "clientPlayer",
-          "from": "idle",
-          "event": "LOAD",
-          "target": "loading"
-        },
-        {
-          "chart": "clientPlayer",
-          "from": "loading",
-          "event": "MANIFEST_READY",
-          "target": "ready.playing"
-        },
-        {
-          "chart": "clientPlayer",
           "from": "ready",
           "event": "SEEK",
           "target": "seeking.requesting"
@@ -242,8 +254,14 @@
         {
           "chart": "clientPlayer",
           "from": "seeking",
-          "event": "SEGMENT_READY",
-          "target": "ready.playing"
+          "event": "SEEK",
+          "target": "seeking.requesting"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "checking",
+          "event": "REQUEST",
+          "target": "checking"
         },
         {
           "chart": "serverDelivery",
@@ -253,9 +271,9 @@
         },
         {
           "chart": "serverDelivery",
-          "from": "checking",
-          "event": "CHECK_READY",
-          "target": "serving"
+          "from": "serving",
+          "event": "REQUEST",
+          "target": "checking"
         }
       ]
     },
@@ -273,51 +291,9 @@
       "transitions": [
         {
           "chart": "clientPlayer",
-          "from": "idle",
-          "event": "LOAD",
-          "target": "loading"
-        },
-        {
-          "chart": "clientPlayer",
-          "from": "loading",
-          "event": "MANIFEST_READY",
-          "target": "ready.playing"
-        },
-        {
-          "chart": "clientPlayer",
-          "from": "ready",
-          "event": "SEEK",
-          "target": "seeking.requesting"
-        },
-        {
-          "chart": "clientPlayer",
           "from": "seeking",
           "event": "SEGMENT_PENDING",
           "target": "seeking.waiting"
-        },
-        {
-          "chart": "clientPlayer",
-          "from": "seeking",
-          "event": "SEGMENT_READY",
-          "target": "ready.playing"
-        },
-        {
-          "chart": "serverDelivery",
-          "from": "idle",
-          "event": "REQUEST",
-          "target": "checking"
-        },
-        {
-          "chart": "serverDelivery",
-          "from": "checking",
-          "event": "CHECK_MISSING",
-          "target": "producing"
-        },
-        {
-          "chart": "serverDelivery",
-          "from": "producing",
-          "event": "SEGMENT_READY",
-          "target": "serving"
         }
       ]
     },
@@ -331,22 +307,10 @@
       ],
       "scenarios": [
         "client-j4-backward-seek-gap",
-        "server-j4-gap-restart-single-flight",
-        "loopback-j4-backward-seek-gap"
+        "loopback-j4-backward-seek-gap",
+        "server-j4-gap-restart-single-flight"
       ],
       "transitions": [
-        {
-          "chart": "clientPlayer",
-          "from": "idle",
-          "event": "LOAD",
-          "target": "loading"
-        },
-        {
-          "chart": "clientPlayer",
-          "from": "loading",
-          "event": "MANIFEST_READY",
-          "target": "ready.playing"
-        },
         {
           "chart": "clientPlayer",
           "from": "ready",
@@ -360,10 +324,10 @@
           "target": "seeking.requesting"
         },
         {
-          "chart": "clientPlayer",
-          "from": "seeking",
-          "event": "SEGMENT_READY",
-          "target": "ready.playing"
+          "chart": "serverDelivery",
+          "from": "checking",
+          "event": "REQUEST",
+          "target": "checking"
         },
         {
           "chart": "serverDelivery",
@@ -373,33 +337,15 @@
         },
         {
           "chart": "serverDelivery",
-          "from": "checking",
-          "event": "REQUEST",
-          "target": "checking"
-        },
-        {
-          "chart": "serverDelivery",
           "from": "producing",
           "event": "REQUEST",
           "target": "checking"
         },
         {
           "chart": "serverDelivery",
-          "from": "checking",
-          "event": "CHECK_MISSING",
-          "target": "producing"
-        },
-        {
-          "chart": "serverDelivery",
-          "from": "producing",
-          "event": "SEGMENT_READY",
-          "target": "serving"
-        },
-        {
-          "chart": "serverDelivery",
-          "from": "producing",
-          "event": "CANCEL",
-          "target": "cancelled"
+          "from": "serving",
+          "event": "REQUEST",
+          "target": "checking"
         }
       ]
     },
@@ -413,33 +359,15 @@
       ],
       "scenarios": [
         "client-j5-drag-seek-storm",
-        "server-j5-storm-one-worker-per-key",
-        "loopback-j5-drag-seek-storm"
+        "loopback-j5-drag-seek-storm",
+        "server-j5-storm-one-worker-per-key"
       ],
       "transitions": [
         {
-          "chart": "clientPlayer",
-          "from": "idle",
-          "event": "LOAD",
-          "target": "loading"
-        },
-        {
-          "chart": "clientPlayer",
-          "from": "loading",
-          "event": "MANIFEST_READY",
-          "target": "ready.playing"
-        },
-        {
-          "chart": "clientPlayer",
-          "from": "ready",
-          "event": "SEEK",
-          "target": "seeking.requesting"
-        },
-        {
-          "chart": "clientPlayer",
-          "from": "seeking",
-          "event": "SEGMENT_READY",
-          "target": "ready.playing"
+          "chart": "serverDelivery",
+          "from": "checking",
+          "event": "REQUEST",
+          "target": "checking"
         },
         {
           "chart": "serverDelivery",
@@ -449,27 +377,9 @@
         },
         {
           "chart": "serverDelivery",
-          "from": "checking",
+          "from": "serving",
           "event": "REQUEST",
           "target": "checking"
-        },
-        {
-          "chart": "serverDelivery",
-          "from": "checking",
-          "event": "CHECK_READY",
-          "target": "serving"
-        },
-        {
-          "chart": "serverDelivery",
-          "from": "checking",
-          "event": "CHECK_MISSING",
-          "target": "producing"
-        },
-        {
-          "chart": "serverDelivery",
-          "from": "producing",
-          "event": "SEGMENT_READY",
-          "target": "serving"
         }
       ]
     },
@@ -483,22 +393,10 @@
       ],
       "scenarios": [
         "client-j6-stale-epoch-response",
-        "server-j6-stale-epoch-not-emitted",
-        "loopback-j6-stale-epoch-response"
+        "loopback-j6-stale-epoch-response",
+        "server-j6-stale-epoch-not-emitted"
       ],
       "transitions": [
-        {
-          "chart": "clientPlayer",
-          "from": "idle",
-          "event": "LOAD",
-          "target": "loading"
-        },
-        {
-          "chart": "clientPlayer",
-          "from": "loading",
-          "event": "MANIFEST_READY",
-          "target": "ready.playing"
-        },
         {
           "chart": "clientPlayer",
           "from": "ready",
@@ -512,10 +410,10 @@
           "target": "seeking.requesting"
         },
         {
-          "chart": "clientPlayer",
-          "from": "seeking",
-          "event": "SEGMENT_READY",
-          "target": "ready.playing"
+          "chart": "serverDelivery",
+          "from": "checking",
+          "event": "REQUEST",
+          "target": "checking"
         },
         {
           "chart": "serverDelivery",
@@ -525,33 +423,9 @@
         },
         {
           "chart": "serverDelivery",
-          "from": "checking",
-          "event": "CHECK_READY",
-          "target": "serving"
-        },
-        {
-          "chart": "serverDelivery",
           "from": "serving",
           "event": "REQUEST",
           "target": "checking"
-        },
-        {
-          "chart": "serverDelivery",
-          "from": "checking",
-          "event": "CHECK_MISSING",
-          "target": "producing"
-        },
-        {
-          "chart": "serverDelivery",
-          "from": "producing",
-          "event": "SEGMENT_READY",
-          "target": "serving"
-        },
-        {
-          "chart": "serverDelivery",
-          "from": "producing",
-          "event": "CANCEL",
-          "target": "cancelled"
         }
       ]
     },
@@ -563,58 +437,16 @@
         "server"
       ],
       "scenarios": [
-        "client-j7-pause-resume",
         "client-j7-buffer-stall",
+        "client-j7-pause-resume",
         "server-j7-throttle-pause-resume"
       ],
       "transitions": [
         {
           "chart": "clientPlayer",
-          "from": "idle",
-          "event": "LOAD",
-          "target": "loading"
-        },
-        {
-          "chart": "clientPlayer",
-          "from": "loading",
-          "event": "MANIFEST_READY",
-          "target": "ready.playing"
-        },
-        {
-          "chart": "clientPlayer",
-          "from": "ready.playing",
-          "event": "PAUSE",
-          "target": "ready.paused"
-        },
-        {
-          "chart": "clientPlayer",
-          "from": "ready.paused",
-          "event": "PLAY",
-          "target": "ready.playing"
-        },
-        {
-          "chart": "clientPlayer",
           "from": "ready",
           "event": "BUFFER_EMPTY",
           "target": "stalled"
-        },
-        {
-          "chart": "clientPlayer",
-          "from": "stalled",
-          "event": "BUFFER_READY",
-          "target": "ready.playing"
-        },
-        {
-          "chart": "serverDelivery",
-          "from": "idle",
-          "event": "REQUEST",
-          "target": "checking"
-        },
-        {
-          "chart": "serverDelivery",
-          "from": "checking",
-          "event": "CHECK_MISSING",
-          "target": "producing"
         },
         {
           "chart": "serverDelivery",
@@ -627,12 +459,6 @@
           "from": "producing",
           "event": "THROTTLE_RESUME",
           "target": "producing.running"
-        },
-        {
-          "chart": "serverDelivery",
-          "from": "producing",
-          "event": "SEGMENT_READY",
-          "target": "serving"
         }
       ]
     },
@@ -644,11 +470,27 @@
         "server"
       ],
       "scenarios": [
-        "client-j8-transient-retry",
+        "client-j8-loading-failure-recovery",
+        "client-j8-stalled-failure-ends",
         "client-j8-terminal-error",
+        "client-j8-transient-retry",
+        "server-j8-produce-failure",
+        "server-j8-serve-failure",
         "server-j8-worker-failure-retry"
       ],
       "transitions": [
+        {
+          "chart": "clientPlayer",
+          "from": "ended",
+          "event": "LOAD",
+          "target": "loading"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "error",
+          "event": "LOAD",
+          "target": "loading"
+        },
         {
           "chart": "clientPlayer",
           "from": "idle",
@@ -658,20 +500,26 @@
         {
           "chart": "clientPlayer",
           "from": "loading",
-          "event": "MANIFEST_READY",
-          "target": "ready.playing"
+          "event": "ENDED",
+          "target": "ended"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "loading",
+          "event": "FAILED",
+          "target": "error"
         },
         {
           "chart": "clientPlayer",
           "from": "ready",
-          "event": "FAILED",
+          "event": "BUFFER_EMPTY",
           "target": "stalled"
         },
         {
           "chart": "clientPlayer",
-          "from": "stalled",
-          "event": "FAILED",
-          "target": "stalled"
+          "from": "ready",
+          "event": "ENDED",
+          "target": "ended"
         },
         {
           "chart": "clientPlayer",
@@ -681,117 +529,9 @@
         },
         {
           "chart": "clientPlayer",
-          "from": "stalled",
-          "event": "BUFFER_READY",
-          "target": "ready.playing"
-        },
-        {
-          "chart": "serverDelivery",
-          "from": "idle",
-          "event": "REQUEST",
-          "target": "checking"
-        },
-        {
-          "chart": "serverDelivery",
-          "from": "checking",
-          "event": "FAIL",
-          "target": "failed"
-        },
-        {
-          "chart": "serverDelivery",
-          "from": "failed",
-          "event": "REQUEST",
-          "target": "checking"
-        },
-        {
-          "chart": "serverDelivery",
-          "from": "checking",
-          "event": "CHECK_READY",
-          "target": "serving"
-        }
-      ]
-    },
-    {
-      "id": "J9",
-      "title": "Cancelamento/desconexão libera canal e cancela worker/waiter",
-      "sides": [
-        "client",
-        "server"
-      ],
-      "scenarios": [
-        "client-j9-cancel-disconnect",
-        "server-j9-last-waiter-cancel"
-      ],
-      "transitions": [
-        {
-          "chart": "clientPlayer",
-          "from": "idle",
-          "event": "LOAD",
-          "target": "loading"
-        },
-        {
-          "chart": "clientPlayer",
-          "from": "loading",
-          "event": "MANIFEST_READY",
-          "target": "ready.playing"
-        },
-        {
-          "chart": "clientPlayer",
           "from": "ready",
-          "event": "SEEK",
-          "target": "seeking.requesting"
-        },
-        {
-          "chart": "clientPlayer",
-          "from": "seeking",
-          "event": "SEEK",
-          "target": "seeking.requesting"
-        },
-        {
-          "chart": "clientPlayer",
-          "from": "seeking",
-          "event": "SEGMENT_READY",
-          "target": "ready.playing"
-        },
-        {
-          "chart": "serverDelivery",
-          "from": "idle",
-          "event": "REQUEST",
-          "target": "checking"
-        },
-        {
-          "chart": "serverDelivery",
-          "from": "checking",
-          "event": "CANCEL",
-          "target": "cancelled"
-        }
-      ]
-    },
-    {
-      "id": "J10",
-      "title": "ENDED/DISPOSE/close cancela tudo e zera tokens/timers/observers/stats",
-      "sides": [
-        "client",
-        "server",
-        "loopback"
-      ],
-      "scenarios": [
-        "client-j10-ended-dispose",
-        "server-j10-close-cancels-all",
-        "loopback-j10-ended-dispose"
-      ],
-      "transitions": [
-        {
-          "chart": "clientPlayer",
-          "from": "idle",
-          "event": "LOAD",
-          "target": "loading"
-        },
-        {
-          "chart": "clientPlayer",
-          "from": "loading",
-          "event": "MANIFEST_READY",
-          "target": "ready.playing"
+          "event": "FAILED",
+          "target": "stalled"
         },
         {
           "chart": "clientPlayer",
@@ -807,9 +547,63 @@
         },
         {
           "chart": "clientPlayer",
-          "from": "ended",
-          "event": "DISPOSE",
-          "target": "idle"
+          "from": "seeking",
+          "event": "FAILED",
+          "target": "error"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "seeking",
+          "event": "FAILED",
+          "target": "stalled"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "seeking",
+          "event": "SEEK",
+          "target": "seeking.requesting"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "stalled",
+          "event": "ENDED",
+          "target": "ended"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "stalled",
+          "event": "FAILED",
+          "target": "error"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "stalled",
+          "event": "FAILED",
+          "target": "stalled"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "stalled",
+          "event": "SEEK",
+          "target": "seeking.requesting"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "checking",
+          "event": "FAIL",
+          "target": "failed"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "checking",
+          "event": "REQUEST",
+          "target": "checking"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "failed",
+          "event": "REQUEST",
+          "target": "checking"
         },
         {
           "chart": "serverDelivery",
@@ -819,15 +613,136 @@
         },
         {
           "chart": "serverDelivery",
-          "from": "checking",
-          "event": "CHECK_READY",
-          "target": "serving"
+          "from": "producing",
+          "event": "FAIL",
+          "target": "failed"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "serving",
+          "event": "FAIL",
+          "target": "failed"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "serving",
+          "event": "REQUEST",
+          "target": "checking"
+        }
+      ]
+    },
+    {
+      "id": "J9",
+      "title": "Cancelamento/desconexão libera canal e cancela worker/waiter",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "scenarios": [
+        "client-j9-cancel-disconnect",
+        "server-j9-cancel-produce-serve-retry",
+        "server-j9-last-waiter-cancel"
+      ],
+      "transitions": [
+        {
+          "chart": "clientPlayer",
+          "from": "ready",
+          "event": "SEEK",
+          "target": "seeking.requesting"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "seeking",
+          "event": "SEEK",
+          "target": "seeking.requesting"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "cancelled",
+          "event": "REQUEST",
+          "target": "checking"
         },
         {
           "chart": "serverDelivery",
           "from": "checking",
           "event": "CANCEL",
           "target": "cancelled"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "checking",
+          "event": "REQUEST",
+          "target": "checking"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "idle",
+          "event": "REQUEST",
+          "target": "checking"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "producing",
+          "event": "CANCEL",
+          "target": "cancelled"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "producing",
+          "event": "REQUEST",
+          "target": "checking"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "serving",
+          "event": "CANCEL",
+          "target": "cancelled"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "serving",
+          "event": "REQUEST",
+          "target": "checking"
+        }
+      ]
+    },
+    {
+      "id": "J10",
+      "title": "ENDED/DISPOSE/close cancela tudo e zera tokens/timers/observers/stats",
+      "sides": [
+        "client",
+        "server",
+        "loopback"
+      ],
+      "scenarios": [
+        "client-j10-ended-dispose",
+        "loopback-j10-ended-dispose",
+        "server-j10-close-cancels-all"
+      ],
+      "transitions": [
+        {
+          "chart": "clientPlayer",
+          "from": "seeking",
+          "event": "ENDED",
+          "target": "ended"
+        },
+        {
+          "chart": "clientPlayer",
+          "from": "seeking",
+          "event": "SEEK",
+          "target": "seeking.requesting"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "checking",
+          "event": "REQUEST",
+          "target": "checking"
+        },
+        {
+          "chart": "serverDelivery",
+          "from": "idle",
+          "event": "REQUEST",
+          "target": "checking"
         }
       ]
     },
