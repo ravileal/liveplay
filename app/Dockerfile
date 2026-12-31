@@ -62,6 +62,12 @@ COPY web/ /app/web/
 # packages/player-ui) is served under /static/liveplay/, so the image
 # carries the generated artifact instead of a copy inside web/.
 COPY packages/player-ui/dist/ /app/packages/player-ui/dist/
+# Isolated server state-engine (adapter + serverDelivery chart contract). The
+# adapter loads them from <app root>/packages/state-engine/{python,contract};
+# both are off by default (`LIVEPLAY_STATE_ENGINE=0`) and copied so the flag
+# can turn the adapter on inside the image without a second image build.
+COPY packages/state-engine/python/state_engine/ /app/packages/state-engine/python/state_engine/
+COPY packages/state-engine/contract/ /app/packages/state-engine/contract/
 # The two numbers /api/health reports (CONTRACT.md > Versionamento) land next
 # to `app/`, which is where main.py looks for them at boot.
 COPY VERSION CONTRACT /app/

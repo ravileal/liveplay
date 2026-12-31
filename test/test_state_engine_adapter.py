@@ -1,0 +1,620 @@
+#!/usr/bin/env python3
+"""Server state-engine adapter behind LIVEPLAY_STATE_ENGINE (Task 5.1).
+
+    python3 -m pytest test/test_state_engine_adapter.py -q
+
+Covers the minimal server adapter contract before server parity/E2E:
+
+* serverDelivery event -> effect/state mapping through the real ServerBridge;
+* throttle pause/resume transitions, including the forbidden transition from
+  serving (positive + negative assertions, before/during/after);
+* cancellation of an active produce worker (signal set, state cancelled, no
+  late emission, stats zero);
+* worker failure -> failed/SEGMENT_FAILED and a later retry from failed;
+* restart delegates to the real stream implementation under bypass;
+* flag `1` connects the adapter and delegates public StreamEngine methods;
+* flag `0`/unset keeps the legacy path and creates no adapter;
+* `/api/health` still reports version/contract unchanged;
+* Dockerfile copies the state-engine Python package and contract into /app.
+"""
+from __future__ import annotations
+
+import copy
+import io
+import json
+import os
+import re
+import sys
+import tempfile
+import threading
+import unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+APP = os.path.join(ROOT, "app")
+sys.path.insert(0, APP)
+
+os.environ.setdefault("SUB_TRANSLATE", "off")
+os.environ.setdefault("TRANSLATOR_MODE", "local")
+
+import main  # noqa: E402
+import stream as stream_mod  # noqa: E402
+from state_engine_adapter import StateEngineAdapter  # noqa: E402
+
+HASH = "0123456789abcdef0123456789abcdef01234567"
+ZERO_STATS = {"active_keys": 0, "active_work": 0, "waiters": 0, "cancelled": 0}
+
+
+def wait_event(event: threading.Event, timeout: float = 2.0) -> None:
+    assert event.wait(timeout) is True, "timed out waiting for deterministic event"
+
+
+class _WorkerTable:
+    """Deterministic worker table: gates started/release/finished, records signals."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._ops: dict[str, dict] = {}
+        self._gates: dict[tuple[str, str, int], dict] = {}
+        self._counters: dict[tuple[str, str], int] = {}
+        self.calls: list[dict] = []
+
+    def register(self, op: str, result=None, *, cancel_only: bool = False,
+                 error: BaseException | None = None, gated: bool = True) -> None:
+        self._ops[op] = {
+            "result": result,
+            "cancel_only": cancel_only,
+            "error": error,
+            "gated": gated,
+        }
+
+    def gate(self, op: str, key: str, index: int = 0) -> dict:
+        with self._lock:
+            return self._gates.setdefault((op, key, index), self._new_gate())
+
+    @staticmethod
+    def _new_gate() -> dict:
+        return {
+            "started": threading.Event(),
+            "release": threading.Event(),
+            "finished": threading.Event(),
+            "signal": None,
+        }
+
+    def workers(self) -> dict:
+        return {op: self._make_worker(op) for op in self._ops}
+
+    def _make_worker(self, op: str):
+        def worker(effect: dict, signal: threading.Event):
+            config = self._ops[op]
+            key = effect.get("key")
+            with self._lock:
+                index = self._counters.get((op, key), 0)
+                self._counters[(op, key)] = index + 1
+                gate = self._gates.setdefault((op, key, index), self._new_gate())
+                gate["signal"] = signal
+                self.calls.append(copy.deepcopy(effect))
+            gate["started"].set()
+            try:
+                if config["error"] is not None:
+                    raise config["error"]
+                if config.get("gated", True):
+                    if config["cancel_only"]:
+                        assert signal.wait(4.0) is True, "worker was not signalled"
+                    else:
+                        assert gate["release"].wait(4.0) is True, "gate was not released"
+                result = config["result"]
+                if callable(result):
+                    return result(index, effect, signal)
+                return copy.deepcopy(result)
+            finally:
+                gate["finished"].set()
+
+        return worker
+
+    def call_count(self, op: str, key: str | None = None) -> int:
+        with self._lock:
+            return sum(
+                1 for call in self.calls
+                if call.get("op") == op
+                and (key is None or call.get("key") == key)
+            )
+
+    def gate_for(self, op: str, key: str, index: int = 0) -> dict:
+        return self.gate(op, key, index)
+
+
+class MappingTest(unittest.TestCase):
+    def test_request_check_ready_serve_maps_state_effects_and_emits(self):
+        table = _WorkerTable()
+        table.register("check-segment", {"type": "CHECK_READY", "payload": {}})
+        table.register(
+            "serve-segment",
+            {"type": "SEGMENT_READY", "payload": {"path": "/hls/seg1.m4s"}},
+        )
+        adapter = StateEngineAdapter(engine=None, workers=table.workers())
+        self.addCleanup(adapter.close)
+
+        # BEFORE: idle, no emission, zero workers.
+        self.assertEqual(adapter.get_state("seg1")["value"], "idle")
+        self.assertEqual(adapter.emitted_events(), [])
+        self.assertEqual(adapter.stats(), ZERO_STATS)
+
+        decision = adapter.submit_event(
+            {"type": "REQUEST", "payload": {"segment": "seg1"}}
+        )
+        # DURING check: checking epoch 1, check-segment effect, no emission.
+        self.assertNotIn("rejected", decision)
+        self.assertEqual(decision["state"]["value"], "checking")
+        self.assertEqual(decision["state"]["epochId"], 1)
+        self.assertEqual(
+            [(e["op"], e["channel"], e["key"]) for e in decision["effects"]],
+            [("check-segment", "check", "seg1")],
+        )
+        wait_event(table.gate_for("check-segment", "seg1")["started"])
+        self.assertEqual(adapter.emitted_events(), [])
+        self.assertEqual(table.call_count("produce-segment"), 0)
+        self.assertEqual(table.call_count("serve-segment"), 0)
+
+        # CHECK_READY -> serving, serve effect starts, still no emission.
+        table.gate_for("check-segment", "seg1")["release"].set()
+        wait_event(table.gate_for("serve-segment", "seg1")["started"])
+        self.assertEqual(adapter.get_state("seg1")["value"], "serving")
+        self.assertEqual(adapter.emitted_events(), [])
+
+        # Serve completes -> SEGMENT_READY emitted with same key/epoch.
+        table.gate_for("serve-segment", "seg1")["release"].set()
+        event = adapter.wait_terminal("seg1", timeout=2.0)
+        self.assertEqual(event["type"], "SEGMENT_READY")
+        self.assertEqual(event["epochId"], 1)
+        self.assertEqual(event["payload"]["segment"], "seg1")
+        self.assertEqual(event["payload"]["path"], "/hls/seg1.m4s")
+        self.assertEqual(adapter.get_state("seg1")["value"], "serving")
+        self.assertEqual(adapter.stats(), ZERO_STATS)
+        self.assertEqual(table.call_count("check-segment"), 1)
+        self.assertEqual(table.call_count("serve-segment"), 1)
+        self.assertEqual(table.call_count("produce-segment"), 0)
+
+    def test_check_missing_enters_producing_running(self):
+        table = _WorkerTable()
+        table.register("check-segment", {"type": "CHECK_MISSING", "payload": {}})
+        table.register("produce-segment", None, cancel_only=True)
+        adapter = StateEngineAdapter(engine=None, workers=table.workers())
+        self.addCleanup(adapter.close)
+
+        adapter.submit_event({"type": "REQUEST", "payload": {"segment": "seg2"}})
+        wait_event(table.gate_for("check-segment", "seg2")["started"])
+        table.gate_for("check-segment", "seg2")["release"].set()
+        wait_event(table.gate_for("produce-segment", "seg2")["started"])
+        # DURING produce: producing.running, produce worker active, no emit.
+        self.assertEqual(adapter.get_state("seg2")["value"], "producing.running")
+        self.assertEqual(adapter.emitted_events(), [])
+        self.assertEqual(adapter.stats()["active_work"], 1)
+        # Negative: not serving and no serve worker.
+        self.assertNotEqual(adapter.get_state("seg2")["value"], "serving")
+        self.assertEqual(table.call_count("serve-segment"), 0)
+        adapter.cancel("seg2")
+        wait_event(table.gate_for("produce-segment", "seg2")["finished"])
+
+
+class ThrottleTest(unittest.TestCase):
+    def test_throttle_pause_resume_and_forbidden_from_serving(self):
+        table = _WorkerTable()
+        table.register("check-segment", {"type": "CHECK_MISSING", "payload": {}})
+        table.register("produce-segment", None, cancel_only=True)
+        table.register("pause-worker", None, gated=False)
+        table.register("resume-worker", None, gated=False)
+        adapter = StateEngineAdapter(engine=None, workers=table.workers())
+        self.addCleanup(adapter.close)
+
+        adapter.submit_event({"type": "REQUEST", "payload": {"segment": "seg7"}})
+        wait_event(table.gate_for("check-segment", "seg7")["started"])
+        table.gate_for("check-segment", "seg7")["release"].set()
+        wait_event(table.gate_for("produce-segment", "seg7")["started"])
+        self.assertEqual(adapter.get_state("seg7")["value"], "producing.running")
+
+        # Pause: producing.running -> producing.throttled + pause-worker effect.
+        paused = adapter.submit_event(
+            {"type": "THROTTLE_PAUSE", "payload": {"segment": "seg7"}}
+        )
+        self.assertEqual(paused["state"]["value"], "producing.throttled")
+        self.assertEqual(
+            [(e["op"], e["channel"]) for e in paused["effects"]],
+            [("pause-worker", "produce")],
+        )
+        self.assertNotIn("rejected", paused)
+        self.assertEqual(adapter.get_state("seg7")["value"], "producing.throttled")
+
+        # Resume: producing.throttled -> producing.running + resume-worker.
+        resumed = adapter.submit_event(
+            {"type": "THROTTLE_RESUME", "payload": {"segment": "seg7"}}
+        )
+        self.assertEqual(resumed["state"]["value"], "producing.running")
+        self.assertEqual(
+            [(e["op"], e["channel"]) for e in resumed["effects"]],
+            [("resume-worker", "produce")],
+        )
+        self.assertEqual(adapter.get_state("seg7")["value"], "producing.running")
+        adapter.cancel("seg7")
+        wait_event(table.gate_for("produce-segment", "seg7")["finished"])
+
+        # Forbidden transition: serving rejects THROTTLE_RESUME/PAUSE unchanged.
+        table2 = _WorkerTable()
+        table2.register("check-segment", {"type": "CHECK_READY", "payload": {}})
+        table2.register("serve-segment", {"type": "SEGMENT_READY", "payload": {}})
+        adapter2 = StateEngineAdapter(engine=None, workers=table2.workers())
+        self.addCleanup(adapter2.close)
+        adapter2.submit_event({"type": "REQUEST", "payload": {"segment": "seg8"}})
+        wait_event(table2.gate_for("check-segment", "seg8")["started"])
+        table2.gate_for("check-segment", "seg8")["release"].set()
+        wait_event(table2.gate_for("serve-segment", "seg8")["started"])
+        table2.gate_for("serve-segment", "seg8")["release"].set()
+        adapter2.wait_terminal("seg8", timeout=2.0)
+        self.assertEqual(adapter2.get_state("seg8")["value"], "serving")
+        rejected = adapter2.submit_event(
+            {"type": "THROTTLE_RESUME", "payload": {"segment": "seg8"}}
+        )
+        self.assertEqual(rejected["rejected"]["code"], "INVALID_TRANSITION")
+        self.assertEqual(rejected["effects"], [])
+        self.assertEqual(adapter2.get_state("seg8")["value"], "serving")
+
+
+class RealEngineThrottleMappingTest(unittest.TestCase):
+    def test_engine_throttle_pause_resume_maps_chart_state(self):
+        class _Proc:
+            def __init__(self):
+                self.events = []
+
+            def poll(self):
+                return None
+
+            def send_signal(self, sig):
+                self.events.append(("signal", sig))
+
+            def terminate(self):
+                self.events.append(("terminate",))
+
+            def kill(self):
+                self.events.append(("kill",))
+
+            def wait(self, timeout=None):
+                return 0
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"LIVEPLAY_STATE_ENGINE": "1"}), \
+                    mock.patch.object(stream_mod, "HLS_THROTTLE_AHEAD", 3), \
+                    mock.patch.object(stream_mod, "HLS_THROTTLE_RESUME", 1):
+                engine = stream_mod.StreamEngine(
+                    None, tmp, tmp, "http://127.0.0.1:8080")
+                adapter = engine._state_engine_adapter
+                self.addCleanup(adapter.close)
+                out_dir = engine._hls_out_dir(HASH, 0)
+                os.makedirs(out_dir, exist_ok=True)
+                for index in range(6):
+                    with open(os.path.join(out_dir, "seg%05d.m4s" % index), "wb") as fh:
+                        fh.write(b"x")
+                proc = _Proc()
+                entry = stream_mod._HlsProc(
+                    proc, out_dir, os.path.join(out_dir, "index.m3u8"))
+                engine._hls[(HASH, 0)] = entry
+                segment = "throttle:" + adapter.session_key(HASH, 0)
+                # BEFORE: chart tracking idle, process running/not throttled.
+                self.assertEqual(adapter.get_state(segment)["value"], "idle")
+                self.assertFalse(entry.throttled)
+                # DURING/AFTER: hls_path pauses -> producing.throttled.
+                engine.hls_path(HASH, 0, "seg00000.m4s")
+                self.assertTrue(entry.throttled)
+                self.assertEqual(adapter.get_state(segment)["value"],
+                                 "producing.throttled")
+                self.assertEqual(proc.events, [("signal", stream_mod.signal.SIGSTOP)])
+                # Demand resumes the single owner and the chart follows.
+                engine.hls_path(HASH, 0, "seg00006.m4s")
+                self.assertFalse(entry.throttled)
+                self.assertEqual(adapter.get_state(segment)["value"],
+                                 "producing.running")
+                self.assertEqual(proc.events[-1],
+                                 ("signal", stream_mod.signal.SIGCONT))
+                # Stop cancels the tracking key (positive cancelled, negative
+                # not still producing) and cleans workers.
+                self.assertTrue(engine.stop_session(HASH, 0))
+                self.assertEqual(adapter.get_state(segment)["value"], "cancelled")
+                adapter.close()
+                self.assertEqual(adapter.stats(), ZERO_STATS)
+
+
+class CancellationTest(unittest.TestCase):
+    def test_cancel_producing_signals_worker_suppresses_late_result(self):
+        table = _WorkerTable()
+        table.register("check-segment", {"type": "CHECK_MISSING", "payload": {}})
+        table.register(
+            "produce-segment",
+            {"type": "SEGMENT_READY", "payload": {"made": True}},
+            cancel_only=True,
+        )
+        adapter = StateEngineAdapter(engine=None, workers=table.workers())
+        self.addCleanup(adapter.close)
+
+        adapter.submit_event({"type": "REQUEST", "payload": {"segment": "seg9"}})
+        wait_event(table.gate_for("check-segment", "seg9")["started"])
+        table.gate_for("check-segment", "seg9")["release"].set()
+        produce_gate = table.gate_for("produce-segment", "seg9")
+        wait_event(produce_gate["started"])
+        # BEFORE cancel: producing, worker alive/not signalled, no emit.
+        self.assertEqual(adapter.get_state("seg9")["value"], "producing.running")
+        self.assertFalse(produce_gate["signal"].is_set())
+        self.assertEqual(adapter.emitted_events(), [])
+
+        decision = adapter.cancel("seg9")
+        # DURING/AFTER cancel: cancelled, signal set, worker finished, no emit.
+        self.assertEqual(decision["state"]["value"], "cancelled")
+        wait_event(produce_gate["finished"])
+        self.assertTrue(produce_gate["signal"].is_set())
+        self.assertEqual(adapter.get_state("seg9")["value"], "cancelled")
+        self.assertEqual(adapter.emitted_events(), [])
+        self.assertEqual(adapter.stats(), ZERO_STATS)
+        # Negative: late SEGMENT_READY of cancelled work is never emitted.
+        self.assertFalse(any(e["type"] == "SEGMENT_READY"
+                             for e in adapter.emitted_events()))
+
+
+class ErrorTest(unittest.TestCase):
+    def test_worker_failure_reaches_failed_and_retry_succeeds(self):
+        table = _WorkerTable()
+        table.register("check-segment", error=RuntimeError("spawn failed"))
+        table.register("serve-segment", {"type": "SEGMENT_READY", "payload": {}})
+        adapter = StateEngineAdapter(engine=None, workers=table.workers())
+        self.addCleanup(adapter.close)
+
+        adapter.submit_event({"type": "REQUEST", "payload": {"segment": "seg10"}})
+        failed = adapter.wait_terminal("seg10", timeout=2.0)
+        self.assertEqual(failed["type"], "SEGMENT_FAILED")
+        self.assertIn("spawn failed", failed["payload"]["error"])
+        self.assertEqual(adapter.get_state("seg10")["value"], "failed")
+        self.assertEqual(adapter.stats(), ZERO_STATS)
+
+        # Retry from failed: failed -> checking -> serving + SEGMENT_READY.
+        table.register("check-segment", {"type": "CHECK_READY", "payload": {}})
+        retry = adapter.submit_event(
+            {"type": "REQUEST", "payload": {"segment": "seg10"}}
+        )
+        self.assertNotIn("rejected", retry)
+        self.assertEqual(retry["state"]["epochId"], 2)
+        wait_event(table.gate_for("check-segment", "seg10", 1)["started"])
+        table.gate_for("check-segment", "seg10", 1)["release"].set()
+        wait_event(table.gate_for("serve-segment", "seg10")["started"])
+        table.gate_for("serve-segment", "seg10")["release"].set()
+        ready = adapter.wait_terminal("seg10", timeout=2.0)
+        self.assertEqual(ready["type"], "SEGMENT_READY")
+        self.assertEqual(ready["epochId"], 2)
+        self.assertEqual(adapter.get_state("seg10")["value"], "serving")
+
+
+class StreamDelegationTest(unittest.TestCase):
+    def _engine(self, tmp):
+        return stream_mod.StreamEngine(None, tmp, tmp, "http://127.0.0.1:8080")
+
+    def test_restart_at_locked_delegates_legacy_and_returns_result(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = self._engine(tmp)
+            adapter = StateEngineAdapter(engine)
+            engine._state_engine_adapter = adapter
+            self.addCleanup(adapter.close)
+            calls = []
+
+            def fake_restart(key, entry, hash_str, file_index, target, seconds):
+                # Worker runs under bypass, so nested engine calls stay legacy.
+                calls.append((key, entry, hash_str, file_index, target, seconds))
+                self.assertIsNone(engine._state_engine_active())
+                return True
+
+            engine._restart_at_locked_impl = fake_restart
+            entry = object()
+            self.assertTrue(
+                adapter.restart_at_locked((HASH, 0), entry, HASH, 0, 20, 80.0)
+            )
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(calls[0][0], (HASH, 0))
+            self.assertIs(calls[0][1], entry)
+            self.assertEqual(calls[0][4:], (20, 80.0))
+
+            # Negative: legacy False is returned unchanged, not swallowed.
+            engine._restart_at_locked_impl = lambda *args, **kwargs: False
+            self.assertFalse(
+                adapter.restart_at_locked((HASH, 0), entry, HASH, 0, 20, 80.0)
+            )
+
+    def test_ensure_seek_ready_stop_delegate_to_real_stream_impls(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = self._engine(tmp)
+            adapter = StateEngineAdapter(engine)
+            engine._state_engine_adapter = adapter
+            self.addCleanup(adapter.close)
+            calls = []
+
+            def fake_ensure(hash_str, file_index):
+                calls.append(("ensure", hash_str, file_index))
+                self.assertIsNone(engine._state_engine_active())
+                return "/hls/index.m3u8"
+
+            def fake_seek(hash_str, file_index, seconds):
+                calls.append(("seek", hash_str, file_index, seconds))
+                self.assertIsNone(engine._state_engine_active())
+                return True
+
+            def fake_ready(hash_str, file_index, name, timeout=None, wait=True):
+                calls.append(("ready", hash_str, file_index, name, timeout, wait))
+                self.assertIsNone(engine._state_engine_active())
+                if name == "missing.m4s":
+                    raise FileNotFoundError(name)
+                return "/hls/seg00000.m4s"
+
+            def fake_stop(hash_str, file_index):
+                calls.append(("stop", hash_str, file_index))
+                self.assertIsNone(engine._state_engine_active())
+                return True
+
+            engine._ensure_hls_impl = fake_ensure
+            engine._hls_seek_demand_impl = fake_seek
+            engine._hls_ready_file_impl = fake_ready
+            engine._stop_session_impl = fake_stop
+
+            self.assertEqual(adapter.ensure_hls(HASH, 0), "/hls/index.m3u8")
+            self.assertTrue(adapter.hls_seek_demand(HASH, 0, 30.0))
+            self.assertEqual(
+                adapter.hls_ready_file(HASH, 0, "seg00000.m4s", wait=False),
+                "/hls/seg00000.m4s",
+            )
+            with self.assertRaises(FileNotFoundError):
+                adapter.hls_ready_file(HASH, 0, "missing.m4s", wait=False)
+            self.assertTrue(adapter.stop_session(HASH, 0))
+            self.assertEqual(
+                calls,
+                [
+                    ("ensure", HASH, 0),
+                    ("seek", HASH, 0, 30.0),
+                    ("ready", HASH, 0, "seg00000.m4s", None, False),
+                    ("ready", HASH, 0, "missing.m4s", None, False),
+                    ("stop", HASH, 0),
+                ],
+            )
+            # Invalid seconds is rejected before any legacy call / bridge key.
+            with self.assertRaises(ValueError):
+                adapter.hls_seek_demand(HASH, 0, -1)
+            self.assertEqual(len(calls), 5)
+
+
+class FlagTest(unittest.TestCase):
+    def _engine(self, tmp):
+        return stream_mod.StreamEngine(None, tmp, tmp, "http://127.0.0.1:8080")
+
+    def test_flag_1_connects_adapter_and_delegates_public_methods(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"LIVEPLAY_STATE_ENGINE": "1"}):
+                engine = self._engine(tmp)
+            adapter = engine._state_engine_adapter
+            self.assertIsInstance(adapter, StateEngineAdapter)
+            self.addCleanup(adapter.close)
+
+            # If the adapter were not connected these legacy sentinels would fail.
+            engine._ensure_hls_impl = mock.Mock(side_effect=AssertionError("legacy used"))
+            engine._hls_seek_demand_impl = mock.Mock(
+                side_effect=AssertionError("legacy used"))
+            engine._stop_session_impl = mock.Mock(
+                side_effect=AssertionError("legacy used"))
+            engine._hls_ready_file_impl = mock.Mock(
+                side_effect=AssertionError("legacy used"))
+            engine._update_throttle_locked_impl = mock.Mock()
+            entry = mock.Mock(throttled=False)
+            with mock.patch.object(adapter, "ensure_hls", return_value="/a/index.m3u8") as ensure, \
+                    mock.patch.object(adapter, "hls_seek_demand", return_value=True) as seek, \
+                    mock.patch.object(adapter, "hls_ready_file", return_value="/a/s.m4s") as ready, \
+                    mock.patch.object(adapter, "stop_session", return_value=True) as stop, \
+                    mock.patch.object(adapter, "sync_throttle") as sync:
+                self.assertEqual(engine.ensure_hls(HASH, 0), "/a/index.m3u8")
+                self.assertTrue(engine.hls_seek_demand(HASH, 0, 12.0))
+                self.assertEqual(engine.hls_ready_file(HASH, 0, "s.m4s"), "/a/s.m4s")
+                engine._update_throttle_locked((HASH, 0), entry)
+                self.assertTrue(engine.stop_session(HASH, 0))
+            ensure.assert_called_once_with(HASH, 0)
+            seek.assert_called_once_with(HASH, 0, 12.0)
+            ready.assert_called_once_with(HASH, 0, "s.m4s", timeout=None, wait=True)
+            sync.assert_called_once_with((HASH, 0), entry)
+            stop.assert_called_once_with(HASH, 0)
+            engine._ensure_hls_impl.assert_not_called()
+            engine._hls_seek_demand_impl.assert_not_called()
+            engine._hls_ready_file_impl.assert_not_called()
+            engine._update_throttle_locked_impl.assert_called_once_with((HASH, 0), entry)
+            engine._stop_session_impl.assert_not_called()
+
+    def test_flag_1_real_adapter_roundtrip_through_legacy_impl(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"LIVEPLAY_STATE_ENGINE": "1"}):
+                engine = self._engine(tmp)
+            self.addCleanup(engine._state_engine_adapter.close)
+            engine._ensure_hls_impl = lambda h, i: "/real/index.m3u8"
+            engine._hls_seek_demand_impl = lambda h, i, s: True
+            engine._stop_session_impl = lambda h, i: True
+            self.assertEqual(engine.ensure_hls(HASH, 0), "/real/index.m3u8")
+            self.assertTrue(engine.hls_seek_demand(HASH, 0, 30.0))
+            self.assertTrue(engine.stop_session(HASH, 0))
+            self.assertEqual(engine._state_engine_adapter.stats(), ZERO_STATS)
+
+    def test_flag_off_or_unset_keeps_legacy_path_without_adapter(self):
+        for value in (None, "0", "off", "false"):
+            with self.subTest(flag=value):
+                with tempfile.TemporaryDirectory() as tmp:
+                    env = dict(os.environ)
+                    env.pop("LIVEPLAY_STATE_ENGINE", None)
+                    if value is not None:
+                        env["LIVEPLAY_STATE_ENGINE"] = value
+                    with mock.patch.dict(os.environ, env, clear=True):
+                        engine = self._engine(tmp)
+                    self.assertIsNone(engine._state_engine_adapter)
+                    engine._ensure_hls_impl = mock.Mock(return_value="/legacy/index.m3u8")
+                    engine._hls_seek_demand_impl = mock.Mock(return_value=True)
+                    engine._stop_session_impl = mock.Mock(return_value=True)
+                    self.assertEqual(engine.ensure_hls(HASH, 0), "/legacy/index.m3u8")
+                    self.assertTrue(engine.hls_seek_demand(HASH, 0, 12.0))
+                    self.assertTrue(engine.stop_session(HASH, 0))
+                    engine._ensure_hls_impl.assert_called_once_with(HASH, 0)
+                    engine._hls_seek_demand_impl.assert_called_once_with(HASH, 0, 12.0)
+                    engine._stop_session_impl.assert_called_once_with(HASH, 0)
+
+
+class PackagingTest(unittest.TestCase):
+    def test_dockerfile_copies_state_engine_python_package_and_contract(self):
+        dockerfile = open(os.path.join(ROOT, "app", "Dockerfile"),
+                          encoding="utf-8").read()
+        lines = [line.strip() for line in dockerfile.splitlines()]
+        py_copy = [l for l in lines if l.startswith("COPY ")
+                   and "packages/state-engine/python/state_engine" in l
+                   and "/app/packages/state-engine/python/state_engine" in l]
+        contract_copy = [l for l in lines if l.startswith("COPY ")
+                         and "packages/state-engine/contract" in l
+                         and "/app/packages/state-engine/contract" in l]
+        self.assertEqual(len(py_copy), 1, dockerfile)
+        self.assertEqual(len(contract_copy), 1, dockerfile)
+        # Positive: source module/contract exist in the build context.
+        self.assertTrue(os.path.isfile(os.path.join(
+            ROOT, "packages", "state-engine", "python", "state_engine", "__init__.py")))
+        self.assertTrue(os.path.isfile(os.path.join(
+            ROOT, "packages", "state-engine", "contract", "charts",
+            "server-delivery.json")))
+        # Negative: no wildcard copy of the whole repository or test fixtures.
+        self.assertNotIn("COPY . ", dockerfile)
+
+    def test_health_still_reports_version_and_contract_with_flag_on(self):
+        handler = object.__new__(main.Handler)
+        handler.path = "/api/health"
+        handler.headers = {}
+        handler.wfile = io.BytesIO()
+        handler.status = None
+        handler.sent = []
+
+        def send_response(code, message=None):
+            handler.status = int(code)
+
+        def send_header(name, value):
+            handler.sent.append((str(name), str(value)))
+
+        def end_headers():
+            pass
+
+        handler.send_response = send_response
+        handler.send_header = send_header
+        handler.end_headers = end_headers
+        with mock.patch.dict(os.environ, {"LIVEPLAY_STATE_ENGINE": "1"}):
+            handler.do_GET()
+        body = json.loads(handler.wfile.getvalue())
+        self.assertEqual(handler.status, 200)
+        self.assertEqual(list(body), ["ok", "version", "contract"])
+        self.assertIs(body["ok"], True)
+        with open(os.path.join(ROOT, "VERSION"), encoding="utf-8") as fh:
+            self.assertEqual(body["version"], fh.read().strip())
+        with open(os.path.join(ROOT, "CONTRACT"), encoding="utf-8") as fh:
+            self.assertEqual(body["contract"], int(fh.read().strip()))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

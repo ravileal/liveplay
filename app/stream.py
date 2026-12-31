@@ -107,6 +107,18 @@ HLS_VIDEO_MODE = os.environ.get("HLS_VIDEO_TRANSCODE", "auto").strip().lower()
 # "only the playlist starts ffmpeg" behaviour.
 HLS_WARM = os.environ.get("HLS_WARM", "1").strip().lower() \
     not in ("0", "false", "no", "off", "")
+
+
+def state_engine_enabled() -> bool:
+    """Whether the server state-engine adapter path is enabled.
+
+    ``LIVEPLAY_STATE_ENGINE`` defaults to off (``0``/unset); only a truthy
+    value (``1``/``true``/``yes``/``on``) turns the adapter on.
+    """
+    raw = os.environ.get("LIVEPLAY_STATE_ENGINE", "0").strip().lower()
+    return raw not in ("", "0", "false", "no", "off")
+
+
 HLS_PROBE_TIMEOUT = float(os.environ.get("HLS_PROBE_TIMEOUT", "20"))
 TRANSCODE_PRESET = os.environ.get("HLS_TRANSCODE_PRESET", "veryfast")
 TRANSCODE_CRF = os.environ.get("HLS_TRANSCODE_CRF", "21")
@@ -628,6 +640,10 @@ class StreamEngine:
         # ("local" + digest): path + size, so the same pipeline can treat one as
         # a single-file, fully-downloaded torrent.
         self._local: dict[str, dict] = {}
+        self._state_engine_bypass = threading.local()
+        self._state_engine_adapter = None
+        if state_engine_enabled():
+            self._state_engine_adapter = self._create_state_engine_adapter()
         self._translator = None
         if SUB_TRANSLATE_MODE != "off":
             if TRANSLATOR_MODE == "http":
@@ -647,6 +663,35 @@ class StreamEngine:
                     self._translator.warmup()
         self._reaper: threading.Thread | None = None
         self._stop = threading.Event()
+
+    # ------------------------------------------------------- state engine gate
+    def _create_state_engine_adapter(self):
+        try:
+            from state_engine_adapter import StateEngineAdapter
+        except ImportError:  # pragma: no cover - package-style import
+            from app.state_engine_adapter import StateEngineAdapter  # type: ignore
+        return StateEngineAdapter(self)
+
+    def _state_engine_active(self):
+        adapter = getattr(self, "_state_engine_adapter", None)
+        if adapter is None:
+            return None
+        bypass = getattr(self, "_state_engine_bypass", None)
+        if bypass is not None and getattr(bypass, "depth", 0) > 0:
+            return None
+        return adapter
+
+    @contextmanager
+    def _state_engine_bypass_scope(self):
+        local = getattr(self, "_state_engine_bypass", None)
+        if local is None:
+            local = threading.local()
+            self._state_engine_bypass = local
+        local.depth = getattr(local, "depth", 0) + 1
+        try:
+            yield
+        finally:
+            local.depth -= 1
 
     # ------------------------------------------------------------------ meta
     def _stream_url(self, hash_str: str, file_index: int) -> str:
@@ -1224,6 +1269,13 @@ class StreamEngine:
 
     def _coalesce(self, key: tuple, probe, timeout: float,
                   on_lead=None, abort=None) -> bool:
+        adapter = self._state_engine_active()
+        if adapter is not None:
+            return adapter.coalesce(key, probe, timeout, on_lead=on_lead, abort=abort)
+        return self._coalesce_impl(key, probe, timeout, on_lead=on_lead, abort=abort)
+
+    def _coalesce_impl(self, key: tuple, probe, timeout: float,
+                       on_lead=None, abort=None) -> bool:
         """Run *probe* until True, sharing one poll loop per *key*.
 
         The first caller leads the loop (and runs *on_lead* exactly once); the
@@ -1585,6 +1637,18 @@ class StreamEngine:
     def _restart_at_locked(self, key: tuple[str, int], entry: "_HlsProc",
                            hash_str: str, file_index: int, target: int,
                            seconds: float) -> bool:
+        adapter = self._state_engine_active()
+        if adapter is not None:
+            return adapter.restart_at_locked(
+                key, entry, hash_str, file_index, target, seconds
+            )
+        return self._restart_at_locked_impl(
+            key, entry, hash_str, file_index, target, seconds
+        )
+
+    def _restart_at_locked_impl(self, key: tuple[str, int], entry: "_HlsProc",
+                                hash_str: str, file_index: int, target: int,
+                                seconds: float) -> bool:
         """Kill the current run and spawn a new ffmpeg at *target*."""
         self._kill_locked(entry)
         entry.throttled = False
@@ -1633,6 +1697,17 @@ class StreamEngine:
         return True
 
     def _update_throttle_locked(self, key: tuple[str, int], entry: "_HlsProc") -> None:
+        self._update_throttle_locked_impl(key, entry)
+        adapter = getattr(self, "_state_engine_adapter", None)
+        bypass = getattr(self, "_state_engine_bypass", None)
+        if adapter is not None and getattr(bypass, "depth", 0) == 0:
+            try:
+                adapter.sync_throttle(key, entry)
+            except Exception as exc:  # noqa: BLE001 - bookkeeping must not break playback
+                log.debug("state-engine throttle sync for %s/%s: %s", *key, exc)
+
+    def _update_throttle_locked_impl(self, key: tuple[str, int],
+                                     entry: "_HlsProc") -> None:
         """The single owner of the pause/resume decision for one remuxer.
 
         Called with ``_lock`` held from the reaper tick (production running
@@ -3107,6 +3182,12 @@ class StreamEngine:
                 self._warming.discard(key)
 
     def ensure_hls(self, hash_str: str, file_index: int) -> str:
+        adapter = self._state_engine_active()
+        if adapter is not None:
+            return adapter.ensure_hls(hash_str, file_index)
+        return self._ensure_hls_impl(hash_str, file_index)
+
+    def _ensure_hls_impl(self, hash_str: str, file_index: int) -> str:
         """Idempotently start the remuxer and return the playlist path.
 
         Never gives up permanently while the file is incomplete: a dead
@@ -3290,6 +3371,15 @@ class StreamEngine:
             return True
         return total >= expected - HLS_TRUNCATED_SLACK
 
+    @staticmethod
+    def _validate_seek_seconds(seconds) -> float:
+        if isinstance(seconds, bool) or not isinstance(seconds, (int, float)):
+            raise ValueError("invalid seconds: %r" % (seconds,))
+        value = float(seconds)
+        if not math.isfinite(value) or value < 0:
+            raise ValueError("invalid seconds: %r" % (seconds,))
+        return value
+
     def hls_seek_demand(self, hash_str: str, file_index: int, seconds) -> bool:
         """Record the viewer's seek target as segment demand for the throttle.
 
@@ -3299,11 +3389,14 @@ class StreamEngine:
         ``_update_throttle_locked`` decides whether to resume the remuxer.
         Returns True when a live session was updated, False when there is none.
         """
-        if isinstance(seconds, bool) or not isinstance(seconds, (int, float)):
-            raise ValueError("invalid seconds: %r" % (seconds,))
-        value = float(seconds)
-        if not math.isfinite(value) or value < 0:
-            raise ValueError("invalid seconds: %r" % (seconds,))
+        adapter = self._state_engine_active()
+        if adapter is not None:
+            return adapter.hls_seek_demand(hash_str, file_index, seconds)
+        return self._hls_seek_demand_impl(hash_str, file_index, seconds)
+
+    def _hls_seek_demand_impl(self, hash_str: str, file_index: int,
+                              seconds) -> bool:
+        value = self._validate_seek_seconds(seconds)
         target = int(value // HLS_SEGMENT_SECONDS)
         key = (str(hash_str).lower(), int(file_index))
         with self._lock:
@@ -3434,6 +3527,17 @@ class StreamEngine:
 
     def hls_ready_file(self, hash_str: str, file_index: int, name: str,
                        timeout: float | None = None, wait: bool = True) -> str:
+        adapter = self._state_engine_active()
+        if adapter is not None:
+            return adapter.hls_ready_file(
+                hash_str, file_index, name, timeout=timeout, wait=wait
+            )
+        return self._hls_ready_file_impl(
+            hash_str, file_index, name, timeout=timeout, wait=wait
+        )
+
+    def _hls_ready_file_impl(self, hash_str: str, file_index: int, name: str,
+                             timeout: float | None = None, wait: bool = True) -> str:
         """Path of a produced HLS artefact, waiting (bounded) for ffmpeg.
 
         A fragment that hls.js asks for before ffmpeg has written it must not
@@ -3977,6 +4081,12 @@ class StreamEngine:
         return True
 
     def stop_session(self, hash_str: str, file_index: int) -> bool:
+        adapter = self._state_engine_active()
+        if adapter is not None:
+            return adapter.stop_session(hash_str, file_index)
+        return self._stop_session_impl(hash_str, file_index)
+
+    def _stop_session_impl(self, hash_str: str, file_index: int) -> bool:
         """Kill one playback session's ffmpeg processes, keeping its output.
 
         This is the "the player closed" signal (item 4): the remuxer and the
