@@ -238,15 +238,23 @@ Rules:
   disk) behaviour is the current `_filter_playlist(index.m3u8)` (byte-for-byte round-trip unchanged). With
   a restart (entry with more than one run/`run_start > 0`, or `run-*.m3u8` discovered on disk after the
   entry expired) it composes an EVENT playlist: header `#EXTM3U`, `#EXT-X-VERSION:7`,
-  `#EXT-X-TARGETDURATION` (>= 4), `#EXT-X-MEDIA-SEQUENCE:0`, `#EXT-X-PLAYLIST-TYPE:EVENT`; runs are read in
+  `#EXT-X-TARGETDURATION` (`max(4, ceil(max EXTINF))`, so > 4 when a GAP absorbs drift),
+  `#EXT-X-MEDIA-SEQUENCE:0`, `#EXT-X-PLAYLIST-TYPE:EVENT`; runs are read in
   order (`index.m3u8` = run 0, `run-<N>.m3u8` ordered by number) taking `MEDIA-SEQUENCE` (start),
   `#EXT-X-MAP` (init) and `#EXTINF`/URI pairs, a later run overriding the same SN (backward seek rewriting a
   region already real); for each SN `0..frontier`: a real segment (segment file and init both ready)
   emits `#EXT-X-MAP:URI="<init>"` whenever the init changes (or before the first real) plus its
-  `#EXTINF`/URI, and a missing SN emits `#EXTINF:4.000000,`, `#EXT-X-GAP` and the canonical URI
-  `seg%05d.m4s` (same URI the real will use later, so hls.js accepts gap→real on the same SN); gaps are
-  never announced past `frontier`; `#EXT-X-ENDLIST` appears only when there are no gaps and the last run
-  closed with ENDLIST. Multiple `#EXT-X-MAP` entries are legal and let a `copy` run use its own init.
+  `#EXTINF`/URI, and a missing SN emits `#EXTINF:<gap duration>,`, `#EXT-X-GAP` and the canonical URI
+  `seg%05d.m4s` (same URI the real will use later, so hls.js accepts gap→real on the same SN). The gap
+  duration is owned by `_gap_duration(sn, elapsed)`: normally `4.000000`, but when accumulated real
+  durations up to that SN differ from the nominal `sn * 4.0` grid (e.g. a throttled/killed remuxer leaves
+  a short real last segment such as `#EXTINF:1.333333,`), the next GAP absorbs the drift as
+  `(sn + 1) * 4.0 - elapsed` (so the following real segment SN keeps its nominal start time
+  `SN * 4.0`; if `elapsed` already exceeds the nominal end, the gap falls back to `4.000000`). Normal
+  all-4 s timelines keep exact `#EXTINF:4.000000,` gaps. Timeline `total` uses the same `_gap_duration`
+  rule. Gaps are never announced past `frontier`; `#EXT-X-ENDLIST` appears only when there are no gaps and
+  the last run closed with ENDLIST. Multiple `#EXT-X-MAP` entries are legal and let a `copy` run use its
+  own init.
   In the restart path `served_playlist` waits (bounded) only for a run playlist — the current
   `entry.playlist` when it is a `run-<N>.m3u8` or any `run-*.m3u8` on disk — never for a missing
   `index.m3u8`, so a run 0 that died before writing its playlist cannot stall requests for the full
@@ -258,8 +266,9 @@ Rules:
   `run-<N>.m3u8` and `init-<N>.mp4` like any basename in `out_dir`.
 - Reuse/idle (`ensure_hls`, `_reusable_playlist`): multi-run output discovered on disk is reusable when it
   has at least one real segment and either the playlist is still open with an incomplete file (as before)
-  or the last run has ENDLIST and the composed timeline duration (gaps = 4 s) covers `expected -
-  HLS_TRUNCATED_SLACK`; in that case nothing is discarded and no ffmpeg is respawned.
+  or the last run has ENDLIST and the composed timeline duration (gaps use the same `_gap_duration`
+  rule: 4 s normally, absorbed after a short real segment) covers `expected - HLS_TRUNCATED_SLACK`; in
+  that case nothing is discarded and no ffmpeg is respawned.
 - HLS: one ffmpeg per (hash, index):
   `ffmpeg -hide_banner -loglevel warning -nostdin -i {self_url}/stream/{hash}/{index}
   -map 0:v:0 -map 0:a:0? <video> -c:a aac -ac 2 -b:a 160k -f hls -hls_time 4.0 -hls_playlist_type event

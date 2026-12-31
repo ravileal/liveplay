@@ -355,6 +355,8 @@ npm install puppeteer-core@23      # uma vez; node_modules é ignorado
 node state_engine_e2e.js
 # knobs de debug: SE_E2E_ONLY=gap-backward,drag SE_E2E_MODES=on
 # SE_E2E_FIXTURE_SECONDS=900 SE_E2E_FORWARD_SECONDS=600 SE_E2E_GAP_SECONDS=262
+# SE_E2E_SERVER_FLAG=1 (default; servidor fica com a flag ligada nos dois modos do player;
+# =0 só para checagem legada do servidor)
 ```
 
 Cada cenário mede antes/durante/depois com asserção positiva e negativa
@@ -371,9 +373,15 @@ estado do adapter). Números medidos em duas execuções completas dos dois modo
   de estado `seeking.requesting` → `ready.playing`, sem canal `seek` ativo.
 - **seek para trás em gap (caso 4:22)**: antes o playhead está em `~600 s`
   (`forward` criou `run-1`), alvo `262.0 s = seg 65` está ausente/`#EXT-X-GAP`;
-  durante: `seeking.requesting` → `seeking.waiting`, spinner girando, POST
-  `262.0`, restart `run-2` com `-ss 260.0`/`-start_number 65`/`init-2.mp4`,
-  filho do `run-1` morto; `seg00065.m4s` requisitado 200; depois: pouso
+  **pré-condição explícita antes do clique**: o playlist composto precisa ter
+  segmento real curto (`< 4 s`) seguido de GAP absorvido (`> 4 s`, igual a
+  `8 - duração_curta`) e a soma dos `#EXTINF` até o índice 65 igual a
+  `260.000 s` (medido: `shortReal` nos índices 5/10/11 com `1.083–3.500 s`,
+  `absorbedGap` `4.500–6.917 s`, `prefixToTarget=260.000`), provando que o
+  green exercita `_gap_duration` e não passa sem o drift; durante:
+  `seeking.requesting` → `seeking.waiting`, spinner girando, POST `262.0`,
+  restart `run-2` com `-ss 260.0`/`-start_number 65`/`init-2.mp4`, filho do
+  `run-1` morto; `seg00065.m4s` requisitado 200; depois: pouso
   `262.01–262.03 s`, imagem avança, NÃO volta para ~600 s, `run-0` (`seg 0`,
   `init.mp4`) e `run-1` (`seg 150`, `init-1.mp4`) preservados, sem `run-3`,
   3 spawns, anel oculto, sem canal `seek` ativo.
@@ -418,13 +426,21 @@ normais continuam `4.000000` e o alvo `seg 65` volta a começar em `260 s`);
 `_compose_timeline` usa a mesma regra. Teste de regressão em
 `test/test_hls_seek_restart.py` (`GapTimelineDriftTest`: segmento curto →
 gap absorve, soma até o índice 65 = `260.0`, `TARGETDURATION:7`; gaps normais
-exatos 4 s).
+exatos 4 s). `CONTRACT.md` (playlist composta e reuse/idle) foi atualizado
+para o mesmo contrato: `_gap_duration(sn, elapsed)`, `#EXTINF:<absorbed>,`,
+`TARGETDURATION = max(4, ceil(max EXTINF))`; sem bump de `CONTRACT`.
+O filtro de gap do cenário forward-beyond agora cobre todos os índices
+`#EXT-X-GAP` da playlist composta (não só um segmento), e o harness aceita
+`SE_E2E_SERVER_FLAG` (default 1) para documentar/medir o servidor legado.
 
 Evidência medida (SE6.3):
 
 - `node state_engine_e2e.js` → `SE_E2E: PASS (269 checks, 0 failed)` em duas
   execuções completas consecutivas (1:58 e 1:57), nos modos `stateEngine=1` e
-  `0`;
+  `0`; após o review round 1 (pré-condição de drift + filtro de gap completo):
+  `SE_E2E: PASS (271 checks, 0 failed)` (1:57, ambos os modos) e
+  `SE_E2E_MODES=on` `SE_E2E: PASS (147 checks, 0 failed)` (1:05), com
+  `gap-backward` on/off 2× cada (`26`/`24` checks, `prefixToTarget=260.000`);
 - `python3 -m pytest test/test_hls_seek_restart.py test/test_state_engine_server_e2e.py test/test_state_engine_server_parity.py test/test_state_engine_adapter.py -q`
   → `68 passed, 4 subtests passed`;
 - `bash packages/state-engine/scripts/verify-isolation.sh` →

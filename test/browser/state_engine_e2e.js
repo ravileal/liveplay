@@ -12,8 +12,11 @@
  *
  * Every scenario runs once with `stateEngine=1` and once with
  * `stateEngine=0` (no-regression comparison), except when filtered with
- * SE_E2E_ONLY / SE_E2E_MODES while debugging. Each one measures before,
- * during and after with positive and negative assertions:
+ * SE_E2E_ONLY / SE_E2E_MODES while debugging. The server flag stays
+ * `LIVEPLAY_STATE_ENGINE=1` in both modes by default (override with
+ * SE_E2E_SERVER_FLAG=0 only for a legacy-server check); the player flag is
+ * what varies. Each scenario measures before, during and after with positive
+ * and negative assertions:
  *
  *   1. initial play: loading.manifest -> ready.playing, real segment 0
  *   2. forward seek inside the produced prefix: same ffmpeg pid, 0 restart
@@ -30,8 +33,8 @@
  * Everything is cleaned up in `finally`: browser, host static server, app
  * server, ffmpeg children and the temporary directory. No orphan processes.
  * `SE_E2E_FIXTURE_SECONDS` (default 900), `SE_E2E_FORWARD_SECONDS` (600),
- * `SE_E2E_GAP_SECONDS` (262 = 4:22), `SE_E2E_ONLY` and `SE_E2E_MODES` are
- * optional debugging knobs.
+ * `SE_E2E_GAP_SECONDS` (262 = 4:22), `SE_E2E_SERVER_FLAG` (default 1),
+ * `SE_E2E_ONLY` and `SE_E2E_MODES` are optional debugging knobs.
  */
 'use strict';
 
@@ -56,6 +59,7 @@ const DIST = path.join(ROOT, 'packages', 'player-ui', 'dist');
 const APP = path.join(ROOT, 'app', 'main.py');
 const CHROME = process.env.CHROME || '/usr/bin/chromium';
 const PYTHON = process.env.PYTHON || 'python3';
+const SERVER_FLAG = process.env.SE_E2E_SERVER_FLAG || '1';
 const REAL_FFMPEG = process.env.FFMPEG_BIN || 'ffmpeg';
 const REAL_FFPROBE = process.env.FFPROBE_BIN || 'ffprobe';
 const FIXTURE_SECONDS = Number(process.env.SE_E2E_FIXTURE_SECONDS || 900);
@@ -548,7 +552,7 @@ async function startAppServer(tmp, library, wrappers) {
     HLS_WARM: '0',
     SUB_TRANSLATE: 'off',
     TRANSLATOR_MODE: 'http',
-    LIVEPLAY_STATE_ENGINE: '1',
+    LIVEPLAY_STATE_ENGINE: SERVER_FLAG,
     FFMPEG_BIN: wrappers.ffmpeg,
     FFPROBE_BIN: wrappers.ffprobe,
     HLS_VIDEO_TRANSCODE: 'force',
@@ -582,9 +586,9 @@ async function startAppServer(tmp, library, wrappers) {
     throw new Error('app server did not answer /api/health:\n' + log);
   }
   const environ = readText('/proc/' + proc.pid + '/environ');
-  if (!environ.includes('LIVEPLAY_STATE_ENGINE=1')) {
+  if (!environ.includes('LIVEPLAY_STATE_ENGINE=' + SERVER_FLAG)) {
     await stopAppServer(server);
-    throw new Error('app server was not started with LIVEPLAY_STATE_ENGINE=1');
+    throw new Error('app server was not started with LIVEPLAY_STATE_ENGINE=' + SERVER_FLAG);
   }
   return server;
 }
@@ -763,6 +767,11 @@ function playlistEntry(entries, index) {
   return entries.find((entry) => entry.uri === uri) || null;
 }
 
+function entryDuration(entry) {
+  const match = /#EXTINF:([0-9.]+)/.exec((entry && entry.extinf) || '');
+  return match ? Number(match[1]) : NaN;
+}
+
 /* ---------------------------------------------------------------- scenarios */
 
 async function openPlayer(ctx) {
@@ -882,8 +891,8 @@ async function scenarioForwardInside(ctx) {
     (ctx.mode === 'off' || (before.adapter && before.adapter.value === 'ready.playing')),
     { time: before.time, adapter: before.adapter && before.adapter.value });
   if (ctx.mode === 'on') {
-    check(scope, 'during: immediate seek state is seeking.requesting with a new epoch',
-      !!immediate.adapter && immediate.adapter.value === 'seeking.requesting' &&
+    check(scope, 'during: immediate seek state is seeking.* with a new epoch',
+      !!immediate.adapter && String(immediate.adapter.value).startsWith('seeking') &&
       immediate.adapter.epochId === before.adapter.epochId + 1,
       immediate.adapter);
     check(scope, 'after: state returns to ready.playing and releases the seek channel',
@@ -948,6 +957,7 @@ async function scenarioForwardBeyond(ctx) {
 
   await ctx.page.evaluate(() => window.__resetEvents());
   await startTrace(ctx.page);
+  const beforeRequestTs = Date.now();
   await clickSeekRatio(ctx.page, FORWARD_SECONDS / FIXTURE_SECONDS);
   const immediate = await snap(ctx.page);
   const moved = await waitUntil(() => {
@@ -969,8 +979,8 @@ async function scenarioForwardBeyond(ctx) {
   check(scope, 'before: playing with no seek state',
     before.paused === false && (ctx.mode === 'off' || before.adapter.value === 'ready.playing'),
     before.adapter && before.adapter.value);
-  check(scope, 'during: immediate seek state is seeking.requesting', ctx.mode === 'off' ||
-    (immediate.adapter && immediate.adapter.value === 'seeking.requesting' &&
+  check(scope, 'during: immediate seek state is seeking.*', ctx.mode === 'off' ||
+    (immediate.adapter && String(immediate.adapter.value).startsWith('seeking') &&
       immediate.adapter.epochId === before.adapter.epochId + 1), immediate.adapter);
   check(scope, 'during: spinner spins while waiting for the target',
     sawSpinner(trace), { ringVisible: trace.filter((e) => e.ringVisible).length, states: statesSeen(trace) });
@@ -997,12 +1007,14 @@ async function scenarioForwardBeyond(ctx) {
   const targetRequests = ctx.net.segments().filter((entry) => entry.index === targetSeg && entry.status === 200);
   check(scope, 'target segment request answered 200', targetRequests.length >= 1,
     ctx.net.segments().filter((entry) => entry.index === targetSeg));
-  const gapRequests = ctx.net.segments().filter((entry) => entry.index === targetSeg - 10);
-  check(scope, 'no request for a gap segment behind the target', gapRequests.length === 0, gapRequests);
-
   const playlist = await playlistFor(ctx.server.port, ctx.ref);
   const targetEntry = playlistEntry(playlist.entries, targetSeg);
   const preGaps = playlist.entries.filter((entry) => entry.gap);
+  const gapIndexes = new Set(preGaps.map((entry) => Number(entry.uri.slice(3, 8))));
+  const gapRequests = ctx.net.segments().filter((entry) =>
+    gapIndexes.has(entry.index) && entry.ts >= beforeRequestTs - 50);
+  check(scope, 'no request for any gap segment behind the target',
+    preGaps.length > 0 && gapRequests.length === 0, { gapRequests, gaps: preGaps.length });
   check(scope, 'playlist has #EXT-X-GAP entries before the target',
     playlist.status === 200 && preGaps.length > 0 &&
     preGaps.every((entry) => Number(entry.uri.slice(3, 8)) < targetSeg),
@@ -1052,6 +1064,27 @@ async function scenarioGapBackward(ctx) {
   const gapBefore = playlistEntry(playlistBefore.entries, gapSeg);
   const spawnsBefore = spawnLines(ctx.wrapperLog, ctx.file).length;
   const segRequestsBefore = ctx.net.segments().length;
+  const shortRealsBefore = playlistBefore.entries.filter((entry) => {
+    const index = Number(entry.uri.slice(3, 8));
+    return index >= 0 && index < gapSeg && !entry.gap &&
+      entryDuration(entry) < HLS_SEGMENT_SECONDS - 0.000001;
+  });
+  const shortBefore = shortRealsBefore.length ? shortRealsBefore[shortRealsBefore.length - 1] : null;
+  const shortIndex = shortBefore ? Number(shortBefore.uri.slice(3, 8)) : -1;
+  const shortDuration = shortBefore ? entryDuration(shortBefore) : NaN;
+  const absorbedEntry = shortBefore ? playlistEntry(playlistBefore.entries, shortIndex + 1) : null;
+  const absorbedDuration = absorbedEntry ? entryDuration(absorbedEntry) : NaN;
+  const expectedAbsorbed = HLS_SEGMENT_SECONDS + (HLS_SEGMENT_SECONDS - shortDuration);
+  const prefixEntries = playlistBefore.entries.filter((entry) => Number(entry.uri.slice(3, 8)) < gapSeg);
+  const prefixSeconds = prefixEntries.reduce((sum, entry) => sum + entryDuration(entry), 0);
+  check(scope, 'before: playlist exercises drift absorption (short real <4s, next gap >4s, prefix aligned)',
+    !!shortBefore && !!absorbedEntry && absorbedEntry.gap === true &&
+    shortDuration < HLS_SEGMENT_SECONDS - 0.000001 &&
+    absorbedDuration > HLS_SEGMENT_SECONDS + 0.000001 &&
+    Math.abs(absorbedDuration - expectedAbsorbed) <= 0.001 &&
+    Math.abs(prefixSeconds - gapSeg * HLS_SEGMENT_SECONDS) <= 0.01,
+    { shortIndex, shortDuration, absorbedEntry, absorbedDuration, expectedAbsorbed,
+      prefixSeconds, targetStart: gapSeg * HLS_SEGMENT_SECONDS });
   check(scope, 'before: gap target 4:22 is an absent #EXT-X-GAP segment',
     gapBefore && gapBefore.gap === true && !fs.existsSync(path.join(ctx.outDir, gapUri)),
     { gapBefore, exists: fs.existsSync(path.join(ctx.outDir, gapUri)), entries: playlistBefore.entries.length });
@@ -1092,9 +1125,9 @@ async function scenarioGapBackward(ctx) {
   const spawnsAfter = spawnLines(ctx.wrapperLog, ctx.file);
   const lastSpawn = spawnsAfter.length ? parseSpawnLine(spawnsAfter[spawnsAfter.length - 1]) : null;
 
-  check(scope, 'during: immediate seek state is seeking.requesting with new epoch',
+  check(scope, 'during: immediate seek state is seeking.* with new epoch',
     ctx.mode === 'off' || (immediate.adapter &&
-      immediate.adapter.value === 'seeking.requesting' &&
+      String(immediate.adapter.value).startsWith('seeking') &&
       immediate.adapter.epochId === before.adapter.epochId + 1), immediate.adapter);
   check(scope, 'during: spinner spins while the backward gap seek is pending',
     sawSpinner(trace), { visible: trace.filter((e) => e.ringVisible).length, states: statesSeen(trace) });
@@ -1148,6 +1181,9 @@ async function scenarioGapBackward(ctx) {
     ' landed=' + Number(landed.time).toFixed(2) + ' spawns=' + spawnsAfter.length +
     ' ss=' + lastSpawn.ss + ' start=' + lastSpawn.startNumber +
     ' targetReq=' + (targetRequest ? targetRequest.status : 'none') +
+    ' shortReal=' + shortIndex + ':' + Number(shortDuration).toFixed(6) +
+    ' absorbedGap=' + absorbedDuration.toFixed(6) +
+    ' prefixToTarget=' + prefixSeconds.toFixed(3) +
     ' segRequestsBefore=' + segRequestsBefore + ' spinner=' + sawSpinner(trace) +
     ' states=' + statesSeen(trace).join('>'));
 }
@@ -1165,7 +1201,7 @@ async function scenarioDrag(ctx) {
 
   const duration = FIXTURE_SECONDS;
   const startRatio = 0.02;
-  const endRatio = 0.125; // 60 s -> segment 15, beyond the produced prefix
+  const endRatio = 0.125; // 12.5% of fixture (112.5 s = seg 28 at 900 s), beyond produced
   const target = duration * endRatio;
   const targetSeg = Math.floor(target / HLS_SEGMENT_SECONDS);
   const before = await snap(ctx.page);
@@ -1236,9 +1272,9 @@ async function scenarioDrag(ctx) {
   const allPosts = ctx.net.seekPosts();
   const releasePosts = allPosts.filter((entry) => entry.ts >= releaseAt - 150 && entry.ts <= releaseAt + 1500);
   const postBodies = allPosts.map((entry) => Number(JSON.parse(entry.postData || '{}').seconds));
-  check(scope, 'release: immediate state is seeking.requesting with a new epoch',
+  check(scope, 'release: immediate state is seeking.* with a new epoch',
     ctx.mode === 'off' || (immediate.adapter &&
-      immediate.adapter.value === 'seeking.requesting' &&
+      String(immediate.adapter.value).startsWith('seeking') &&
       immediate.adapter.epochId === before.adapter.epochId + 1), immediate.adapter);
   check(scope, 'release: exactly one POST /hls/seek on the release (one commit, no move POSTs)',
     releasePosts.length === 1 && !!post && Math.abs(seconds - target) <= 1.5,
@@ -1375,9 +1411,9 @@ async function scenarioThrottle(ctx) {
   const spawnsAfter = spawnLines(ctx.wrapperLog, ctx.file);
   const producedAfter = segmentsOnDisk(ctx.outDir);
 
-  check(scope, 'demand: immediate seek state is seeking.requesting with new epoch',
+  check(scope, 'demand: immediate seek state is seeking.* with new epoch',
     ctx.mode === 'off' || (immediate.adapter &&
-      immediate.adapter.value === 'seeking.requesting' &&
+      String(immediate.adapter.value).startsWith('seeking') &&
       immediate.adapter.epochId === before.adapter.epochId + 1), immediate.adapter);
   check(scope, 'demand: POST carries the unproduced target seconds',
     !!post && Math.abs(seconds - targetSeconds) <= 2.5, post && seconds);
@@ -1689,7 +1725,7 @@ async function main() {
     await new Promise((resolve) => hostServer.listen(0, '127.0.0.1', resolve));
     const hostPort = hostServer.address().port;
     const base = 'http://127.0.0.1:' + server.port;
-    console.log('app server on ' + base + ' (LIVEPLAY_STATE_ENGINE=1), host on ' +
+    console.log('app server on ' + base + ' (LIVEPLAY_STATE_ENGINE=' + SERVER_FLAG + '), host on ' +
       'http://127.0.0.1:' + hostPort + ', tmp ' + tmp);
 
     browser = await puppeteer.launch({

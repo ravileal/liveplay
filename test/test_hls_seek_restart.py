@@ -283,9 +283,8 @@ class GapTimelineDriftTest(unittest.TestCase):
                 entry["extinf"] == "#EXTINF:4.000000,"
                 for entry in entries[13:65]
             ))
-            elapsed = sum(_duration(entry) for entry in entries[:65])
-            self.assertAlmostEqual(elapsed, 65 * 4.0, places=5)
             start_65 = sum(_duration(entry) for entry in entries[:65])
+            self.assertAlmostEqual(start_65, 65 * 4.0, places=5)
             self.assertAlmostEqual(start_65, 260.0, places=5)
             self.assertFalse(entries[65]["gap"])
             self.assertIn("#EXT-X-TARGETDURATION:7", text)

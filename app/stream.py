@@ -446,15 +446,16 @@ def _extinf_duration(line: str) -> float:
 
 
 def _gap_duration(sn: int, elapsed: float) -> float:
-    """Duration of the GAP entry for segment index *sn*.
+    """Duração da entrada GAP do índice de segmento *sn*.
 
-    Segment indices map to source time ``sn * HLS_SEGMENT_SECONDS`` (the seek
-    demand routes and ffmpeg ``-ss`` both use that grid). A real segment cut
-    short when a throttled remuxer is stopped/killed (e.g. 1.333 s instead of
-    4 s) would otherwise shift every later segment in the HLS timeline, so a
-    seek to 4:22 lands in the wrong segment. Absorb the drift into the next
-    gap so later real segments keep their nominal position; normal all-4 s
-    gaps stay exactly 4.000000.
+    Os índices de segmento mapeiam para o tempo de origem
+    ``sn * HLS_SEGMENT_SECONDS`` (as rotas de demanda de seek e o ``-ss`` do
+    ffmpeg usam essa grade). Um segmento real cortado curto quando o remuxer
+    throttled é parado/morto (ex.: 1.333 s em vez de 4 s) deslocaria todos os
+    segmentos seguintes no timeline do HLS, e um seek para 4:22 cairia no
+    segmento errado. O drift é absorvido no GAP seguinte para os segmentos
+    reais posteriores manterem a posição nominal; GAPs normais de 4 s
+    continuam exatamente 4.000000.
     """
     target_end = (int(sn) + 1) * HLS_SEGMENT_SECONDS
     duration = target_end - float(elapsed)
