@@ -16,8 +16,8 @@ contrato JSON v1 vive em `packages/state-engine/contract/`.
 - Integração no liveplay só existe nas ondas 5 (servidor) e 6 (player), atrás
   de flag com default desligado; até o fim da onda 4 o módulo é autocontido.
 - Estado atual da implementação: ondas 0 e 1 concluídas e camadas 3 (runtime
-  cliente, fase 2.1) e 4 (ponte servidor, fase 2.2) implementadas; a camada 5
-  abaixo descreve o contrato arquitetural que a fase 2.3 implementa.
+  cliente, fase 2.1), 4 (ponte servidor, fase 2.2) e 5 (strategies, fase 2.3)
+  implementadas.
 
 ## Camadas
 
@@ -125,13 +125,21 @@ contrato JSON v1 vive em `packages/state-engine/contract/`.
 
 ### 5. Consumo por strategy
 
-- `createStrategies(table)` resolve por caminho exato e depois por fallback
-  hierárquico (ex.: `ready.playing` → `ready`); caminho ausente lança
-  `StrategyNotFound` com o path.
-- Strategy expõe apenas `view` e `intents`: funções puras que descrevem a visão e
-  devolvem eventos; não acessam reducer nem estado mutável.
-- Cobertura obrigatória: todo estado/subestado dos charts tem strategy direta ou
-  herdada; estado desconhecido é erro explícito, nunca fallback silencioso.
+- `createStrategies(table)`/`create_strategies(table)` validam a tabela
+  (entradas só com `view` e `intents`), congelam strategies e devolvem um
+  registry imutável com `resolve(statePath)` e `render(state)`. `resolve` busca
+  o caminho exato e depois o ancestral mais próximo (ex.: `ready.playing` →
+  `ready`; filha sobrescreve o pai); caminho sem strategy na cadeia lança
+  `StrategyNotFound { code: "STRATEGY_NOT_FOUND", path }`.
+- Strategy expõe apenas `view` e `intents`: `view(state)` descreve a visão e
+  `intents.<nome>(payload?)` devolve um evento novo `{ type, payload }` clonado;
+  nenhuma função decide transição. `render(state)` valida `state.value`, resolve
+  a strategy e entrega à `view` uma cópia do estado, sem mutar a entrada, sem
+  chamar intents e sem tocar o reducer; a view é fresca a cada chamada.
+- Mapas de referência `playerStrategies`/`player_strategies` (13 estados de
+  `clientPlayer`) e `serverStrategies`/`server_strategies` (8 estados de
+  `serverDelivery`) cobrem todos os estados/subestados diretamente; estado
+  desconhecido é erro explícito, nunca fallback silencioso.
 
 ## Fluxo de dados
 
