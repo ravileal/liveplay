@@ -120,7 +120,6 @@ export function createEngine(ctx) {
   const useStateEngine = stateEngineEnabled(opts.stateEngine);
   let stateEngine = null;
   let pendingSeekIntent = null;
-  let stateEngineStoppedSession = false;
 
   function emitEngine(type, payload, epochId) {
     if (!stateEngine || state.destroyed) return;
@@ -1151,7 +1150,6 @@ export function createEngine(ctx) {
           return undefined;
         },
         stopSession() {
-          stateEngineStoppedSession = true;
           stopSession();
           return undefined;
         },
@@ -1168,13 +1166,8 @@ export function createEngine(ctx) {
     state.seekDemandAt = 0;
     savePosition();
     reportSnapshot();
-    if (stateEngine) {
-      stateEngineStoppedSession = false;
-      stateEngine.dispose();
-      if (!stateEngineStoppedSession) stopSession();
-    } else {
-      stopSession();
-    }
+    if (stateEngine) stateEngine.dispose();
+    else stopSession();
     clearTimers();
     destroyHls();
     unlistenAll();

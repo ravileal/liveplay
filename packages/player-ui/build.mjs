@@ -30,6 +30,15 @@ const BROWSER_ALIASES = {
   'node:path': './src/shims/node-path.js',
 };
 
+/* The contract JSON is the single source of truth: Node source/tests load it
+   from disk (Node 18 compatible, no JSON import attributes), and the browser
+   bundle receives the same chart as a build-time define. */
+const chartFile = join(here, '..', 'state-engine', 'contract', 'charts', 'client-player.json');
+const chartJson = JSON.stringify(JSON.parse(readFileSync(chartFile, 'utf8')));
+/* Keep the define as a string literal: the bundle parses it only when the
+   adapter is instantiated with the flag on, never at import. */
+const chartDefine = JSON.stringify(chartJson);
+
 const ARGS = [
   entry,
   '--bundle',
@@ -39,6 +48,7 @@ const ARGS = [
   '--legal-comments=none',
   '--log-level=warning',
   ...Object.entries(BROWSER_ALIASES).map(([from, to]) => `--alias:${from}=${to}`),
+  `--define:__CLIENT_PLAYER_CHART__=${chartDefine}`,
   `--outfile=${jsOut}`,
 ];
 
@@ -76,6 +86,7 @@ if (resolved.kind === 'module') {
     legalComments: 'none',
     logLevel: 'warning',
     alias: BROWSER_ALIASES,
+    define: { __CLIENT_PLAYER_CHART__: chartDefine },
     // Same working dir as the binary path below. Without it esbuild labels every module relative
     // to `process.cwd()` — so the gate (which runs this from the repo root) wrote
     // `packages/player-ui/src/...` into the bundle while the committed dist says `src/...`. The

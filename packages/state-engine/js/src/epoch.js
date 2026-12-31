@@ -1,6 +1,10 @@
 // Epoch guard and increment helpers for the pure state-engine reducer.
 // Pure and synchronous: no clock, random source, timers or I/O.
 
+function hasOwn(object, key) {
+  return Object.prototype.hasOwnProperty.call(object, key);
+}
+
 function isObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -45,7 +49,7 @@ function epochsEqual(left, right) {
 
 export function isCurrentEpoch(state, event) {
   if (!isObject(event)) return true;
-  if (!Object.hasOwn(event, "epochId")) return true;
+  if (!hasOwn(event, "epochId")) return true;
   const stateEpoch = isObject(state) ? state.epochId : undefined;
   return epochsEqual(event.epochId, stateEpoch);
 }

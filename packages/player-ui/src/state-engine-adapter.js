@@ -8,10 +8,11 @@
  *
  * The state-engine module stays isolated: this bridge imports it, never the
  * other way around. With `options.stateEngine` off the player does not create
- * this adapter and keeps the legacy path.
+ * this adapter and keeps the legacy path. Definition/strategies are lazy so
+ * importing the module does not execute the state-engine setup.
  */
 
-import clientPlayerChart from '../../state-engine/contract/charts/client-player.json' with { type: 'json' };
+import { loadClientPlayerChart } from './state-engine-chart.js';
 import {
   createDefinition,
   createRuntime,
@@ -44,22 +45,25 @@ export const PLAYER_EFFECT_OPS = Object.freeze([
   'stop-session',
 ]);
 
-export const PLAYER_DEFINITION = createDefinition({ charts: [clientPlayerChart] });
-export const PLAYER_STRATEGY_REGISTRY = createStrategies(playerStrategies);
-
 const ACTION_NAMES = Object.freeze({
   'load-source': 'loadSource',
   'start-load': 'startLoad',
   'send-seek-demand': 'sendSeekDemand',
   'refresh-loading': 'refreshLoading',
   'stop-session': 'stopSession',
-  'prefetch-segment': 'prefetchSegment',
 });
 
 /* Internal marker: actions that complete synchronously and produce no response
    event settle as a rejected promise so the runtime releases the channel
    without dispatching a malformed event. The rejection never escapes. */
-const LOCAL_EFFECT = Object.freeze({ local: true });
+class PlayerLocalEffectError extends Error {
+  constructor() {
+    super('Player effect completed without a response event');
+    this.name = 'PlayerLocalEffectError';
+    this.code = 'LOCAL_EFFECT';
+  }
+}
+const LOCAL_EFFECT = Object.freeze(new PlayerLocalEffectError());
 
 export class PlayerIntentError extends Error {
   constructor(statePath, intentName) {
@@ -73,6 +77,27 @@ export class PlayerIntentError extends Error {
 
 function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function hasOwn(object, key) {
+  return Object.prototype.hasOwnProperty.call(object, key);
+}
+
+let cachedDefinition = null;
+let cachedStrategyRegistry = null;
+
+export function getPlayerDefinition() {
+  if (cachedDefinition === null) {
+    cachedDefinition = createDefinition({ charts: [loadClientPlayerChart()] });
+  }
+  return cachedDefinition;
+}
+
+export function getPlayerStrategyRegistry() {
+  if (cachedStrategyRegistry === null) {
+    cachedStrategyRegistry = createStrategies(playerStrategies);
+  }
+  return cachedStrategyRegistry;
 }
 
 function asResponseEvent(value) {
@@ -89,7 +114,9 @@ function asResponseEvent(value) {
  *   refresh-loading  -> actions.refreshLoading
  *   stop-session     -> actions.stopSession
  * An action may return a response event (or a promise for one) to re-enter
- * the runtime; a synchronous/void local effect settles without a response. */
+ * the runtime; a synchronous/void local effect settles without a response.
+ * Unknown ops fall back to actions[effect.op] (no production chart op today
+ * beyond the five above). */
 export function createPlayerTransport(actions = {}) {
   if (!isObject(actions)) {
     throw new TypeError('createPlayerTransport requires an actions object');
@@ -123,8 +150,8 @@ export function createPlayerTransport(actions = {}) {
 function normalizeEvent(input, payload, epochId) {
   if (isObject(input)) {
     const event = { type: input.type };
-    if (Object.hasOwn(input, 'payload')) event.payload = input.payload;
-    if (Object.hasOwn(input, 'epochId')) event.epochId = input.epochId;
+    if (hasOwn(input, 'payload')) event.payload = input.payload;
+    if (hasOwn(input, 'epochId')) event.epochId = input.epochId;
     return event;
   }
   const event = { type: String(input) };
@@ -137,35 +164,32 @@ export function createStateEngineAdapter(options = {}) {
   if (!isObject(options)) {
     throw new TypeError('createStateEngineAdapter requires an options object');
   }
-  const definition = options.definition || PLAYER_DEFINITION;
+  const definition = options.definition || getPlayerDefinition();
   const chartId = options.chartId || PLAYER_CHART_ID;
-  const strategies = options.strategies || PLAYER_STRATEGY_REGISTRY;
+  const strategies = options.strategies || getPlayerStrategyRegistry();
   const providedTransport = options.transport || createPlayerTransport(options.actions || {});
   if (!isObject(providedTransport) || typeof providedTransport.send !== 'function') {
     throw new TypeError('createStateEngineAdapter requires a transport with send() or actions');
   }
 
-  let stopSessionSent = false;
-  const transport = {
-    send(effect, context) {
-      if (effect && effect.op === 'stop-session') stopSessionSent = true;
-      return providedTransport.send(effect, context);
-    },
-  };
-
   const runtime = createRuntime({
     definition,
     chartId,
-    transport,
+    transport: providedTransport,
     clock: options.clock,
     observer: options.observer,
     id: options.id || 'liveplay-player',
   });
 
   let disposed = false;
+  let lastPosition = null;
 
   function dispatch(input, payload, epochId) {
-    return runtime.dispatch(normalizeEvent(input, payload, epochId));
+    const event = normalizeEvent(input, payload, epochId);
+    if (isObject(event.payload) && typeof event.payload.position === 'number') {
+      lastPosition = event.payload.position;
+    }
+    return runtime.dispatch(event);
   }
 
   function getState() {
@@ -228,42 +252,22 @@ export function createStateEngineAdapter(options = {}) {
     return runtime.subscribe(fn);
   }
 
-  function sendStopSessionFallback() {
-    const state = runtime.getState();
-    const effect = {
-      op: 'stop-session',
-      channel: 'session',
-      key: 'session',
-      args: {},
-      epochId: state.epochId,
-    };
-    const controller = new AbortController();
-    try {
-      const pending = providedTransport.send(effect, {
-        signal: controller.signal,
-        epochId: effect.epochId,
-        key: effect.key,
-        channel: effect.channel,
-      });
-      if (pending && typeof pending.then === 'function') {
-        pending.then(() => undefined, () => undefined);
-      }
-    } catch (error) {
-      /* teardown never throws back into the host */
-    }
-    stopSessionSent = true;
-  }
-
   function dispose() {
     if (disposed) return;
     disposed = true;
-    stopSessionSent = false;
-    runtime.dispose();
-    // DISPOSE from `seeking` is rejected by the chart when payload.position is
-    // absent (the state exit derives the seek key from it). The channels were
-    // still cancelled/cleared by runtime.dispose(); make stop-session happen
-    // exactly once even on that path.
-    if (!stopSessionSent) sendStopSessionFallback();
+    const state = runtime.getState();
+    const seeking = typeof state.value === 'string' && state.value.startsWith('seeking');
+    if (seeking) {
+      // The chart's seeking exit cancels the seek channel with its keyFrom
+      // payload.position. Supply the last seek target so the reducer/chart own
+      // the DISPOSE transition (idle + stop-session) without a bypass.
+      runtime.dispose({
+        type: 'DISPOSE',
+        payload: { position: lastPosition === null ? 0 : lastPosition },
+      });
+    } else {
+      runtime.dispose();
+    }
   }
 
   return Object.freeze({

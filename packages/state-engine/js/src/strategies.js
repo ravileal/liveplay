@@ -5,6 +5,10 @@
 
 import { cloneJsonValue } from "./epoch.js";
 
+function hasOwn(object, key) {
+  return Object.prototype.hasOwnProperty.call(object, key);
+}
+
 function isObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -99,8 +103,8 @@ function normalizeStrategy(entry, statePath) {
   const keys = Object.keys(entry);
   if (
     keys.length !== 2 ||
-    !Object.hasOwn(entry, "view") ||
-    !Object.hasOwn(entry, "intents")
+    !hasOwn(entry, "view") ||
+    !hasOwn(entry, "intents")
   ) {
     throw new TypeError(`Strategy for ${statePath} must expose only view and intents`);
   }
@@ -157,7 +161,7 @@ export function createStrategies(table) {
     }
     let current = statePath;
     while (current.length > 0) {
-      if (Object.hasOwn(index, current)) return index[current];
+      if (hasOwn(index, current)) return index[current];
       const dot = current.lastIndexOf(".");
       if (dot < 0) break;
       current = current.slice(0, dot);

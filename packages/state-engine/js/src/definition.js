@@ -4,6 +4,10 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+function hasOwn(object, key) {
+  return Object.prototype.hasOwnProperty.call(object, key);
+}
+
 const CHART_KEYS = new Set([
   "id",
   "version",
@@ -58,7 +62,7 @@ function isPayloadPath(value) {
 function readPath(root, path) {
   let current = root;
   for (const part of path.split(".")) {
-    if (!isObject(current) || !Object.hasOwn(current, part)) return undefined;
+    if (!isObject(current) || !hasOwn(current, part)) return undefined;
     current = current[part];
   }
   return current;
@@ -68,7 +72,7 @@ export function resolveEffectKey(effect, channels, event) {
   if (isObject(effect) && isNonEmptyString(effect.key)) return effect.key;
   const channel =
     isObject(effect) && isNonEmptyString(effect.channel) && isObject(channels) &&
-    Object.hasOwn(channels, effect.channel)
+    hasOwn(channels, effect.channel)
       ? channels[effect.channel]
       : null;
   if (!isObject(channel) || !isNonEmptyString(channel.keyFrom)) {
@@ -157,7 +161,7 @@ function parseJsonValue(text, start) {
       }
       const keyResult = parseJsonString(text, cursor);
       const key = keyResult.value;
-      if (Object.hasOwn(object, key)) {
+      if (hasOwn(object, key)) {
         throw new StatechartError("DUPLICATE_KEY", key, `Duplicate key ${key}`);
       }
       cursor = skipJsonWhitespace(text, keyResult.next);
@@ -318,7 +322,7 @@ export function lintStatechart(chart) {
       if (!EFFECT_KEYS.has(key)) add("INVALID_CHART", `${effectPath}.${key}`);
     }
     if (!isNonEmptyString(effect.op)) add("MISSING_EFFECT_OP", `${effectPath}.op`);
-    if (!isNonEmptyString(effect.channel) || !Object.hasOwn(channels, effect.channel)) {
+    if (!isNonEmptyString(effect.channel) || !hasOwn(channels, effect.channel)) {
       add("UNKNOWN_CHANNEL", `${effectPath}.channel`);
     } else if ("key" in effect) {
       if (!isNonEmptyString(effect.key)) add("INVALID_CHART", `${effectPath}.key`);
@@ -388,7 +392,7 @@ export function lintStatechart(chart) {
           } else {
             if (!isNonEmptyString(state.initial)) {
               add("MISSING_INITIAL", `${definitionPath}.initial`);
-            } else if (!Object.hasOwn(state.substates, state.initial)) {
+            } else if (!hasOwn(state.substates, state.initial)) {
               add("UNKNOWN_STATE", `${definitionPath}.initial`);
             }
             const nextAncestors = new Set(ancestorNames);
@@ -569,7 +573,7 @@ export function createDefinition({ charts, guards } = {}) {
       }
     }
     validateStatechart(chart);
-    if (Object.hasOwn(chartsById, chart.id)) {
+    if (hasOwn(chartsById, chart.id)) {
       throw new StatechartError("DUPLICATE_CHART_ID", "id", `Duplicate chart id: ${chart.id}`);
     }
     chartsById[chart.id] = chart;
@@ -620,7 +624,7 @@ export function statePath(definition, chartId, statePathValue) {
   if (
     !isObject(definition) ||
     !isObject(definition.charts) ||
-    !Object.hasOwn(definition.charts, chartId)
+    !hasOwn(definition.charts, chartId)
   ) {
     throw new StatechartError("UNKNOWN_CHART", String(chartId), `Unknown chart: ${chartId}`);
   }
@@ -633,7 +637,7 @@ export function statePath(definition, chartId, statePathValue) {
   let state = null;
   for (let index = 0; index < parts.length; index += 1) {
     const name = parts[index];
-    if (!isObject(states) || !Object.hasOwn(states, name) || !isObject(states[name])) {
+    if (!isObject(states) || !hasOwn(states, name) || !isObject(states[name])) {
       throw new StatechartError(
         "UNKNOWN_STATE",
         statePathValue,

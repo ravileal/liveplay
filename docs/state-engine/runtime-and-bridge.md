@@ -86,10 +86,14 @@ reentregaria ao reducer; `cancel` usa `channel`/`epochId` como o
 `ENDED` aceito que leva o estado a `ended` cancela todos os canais ativos
 (`cancelAll`), notifica o observer e em seguida limpa entradas e assinaturas do
 observer; o runtime não é descartado e um `LOAD` posterior pode abrir nova
-sessão e novas assinaturas. `dispose()` cancela todos os canais antes de
-aplicar o evento `DISPOSE`; os efeitos de teardown saem com signal novo não
-abortado e respostas tardias são ignoradas. `clock` é aceito/validado, mas o
-runtime atual não agenda timers.
+sessão e novas assinaturas. `dispose(event?)` cancela todos os canais antes de
+aplicar o evento `DISPOSE` (ou o evento explícito recebido, ex.:
+`{type:'DISPOSE', payload:{position}}` para o exit de `seeking` derivar a chave
+do canal `seek`); os efeitos de teardown saem com signal novo não abortado e
+respostas tardias são ignoradas. `dispose()` sem argumento continua emitindo
+`{type:'DISPOSE'}` e é rejeitado pelo reducer quando o exit exige payload; o
+teardown de canais/observers ocorre nos dois casos. `clock` é aceito/validado,
+mas o runtime atual não agenda timers.
 
 ## Fluxo servidor (bridge) e single-flight
 

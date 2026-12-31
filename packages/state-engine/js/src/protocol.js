@@ -5,6 +5,10 @@
 import { parseStatechartJson } from "./definition.js";
 import { cloneJsonValue, normalizeEpochId } from "./epoch.js";
 
+function hasOwn(object, key) {
+  return Object.prototype.hasOwnProperty.call(object, key);
+}
+
 const REQUEST_FIELDS = new Set(["channel", "key", "epochId", "event"]);
 const CANCEL_FIELDS = new Set(["channel", "epochId"]);
 const RESPONSE_FIELDS = new Set(["event"]);
@@ -32,7 +36,7 @@ function fail(code, path, message) {
 }
 
 function requireField(object, field, missingPath = field) {
-  if (!Object.hasOwn(object, field)) {
+  if (!hasOwn(object, field)) {
     fail("MISSING_FIELD", missingPath, `Missing required field: ${missingPath}`);
   }
   return object[field];
@@ -71,10 +75,10 @@ function validateEvent(value, errorPath) {
   }
   const type = requireNonEmptyString(value, "type", `${errorPath}.type`);
   const event = { type };
-  if (Object.hasOwn(value, "epochId")) {
+  if (hasOwn(value, "epochId")) {
     event.epochId = normalizeEpochValue(value.epochId, `${errorPath}.epochId`);
   }
-  if (Object.hasOwn(value, "payload")) {
+  if (hasOwn(value, "payload")) {
     if (!isObject(value.payload)) {
       fail("INVALID_FIELD", `${errorPath}.payload`, `${errorPath}.payload must be an object`);
     }
@@ -91,7 +95,7 @@ export function validateRequest(value) {
   const channel = requireNonEmptyString(value, "channel", "channel");
   const key = requireNonEmptyString(value, "key", "key");
   const epochId = normalizeEpochValue(requireField(value, "epochId"), "epochId");
-  if (!Object.hasOwn(value, "event")) {
+  if (!hasOwn(value, "event")) {
     fail("MISSING_FIELD", "event", "Missing required field: event");
   }
   const event = validateEvent(value.event, "event");
@@ -105,7 +109,7 @@ export function validateCancel(value) {
   }
   const channel = requireNonEmptyString(value, "channel", "channel");
   const cancel = { channel };
-  if (Object.hasOwn(value, "epochId")) {
+  if (hasOwn(value, "epochId")) {
     cancel.epochId = normalizeEpochValue(value.epochId, "epochId");
   }
   rejectUnknownFields(value, CANCEL_FIELDS, "");
@@ -116,7 +120,7 @@ export function validateResponse(value) {
   if (!isObject(value)) {
     fail("INVALID_ENVELOPE", "$", "Response envelope must be an object");
   }
-  if (!Object.hasOwn(value, "event")) {
+  if (!hasOwn(value, "event")) {
     fail("MISSING_FIELD", "event", "Missing required field: event");
   }
   const event = validateEvent(value.event, "event");

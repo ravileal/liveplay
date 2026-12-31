@@ -17,6 +17,10 @@ import {
   stateAt,
 } from "./transition.js";
 
+function hasOwn(object, key) {
+  return Object.prototype.hasOwnProperty.call(object, key);
+}
+
 function isObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -37,7 +41,7 @@ function chartsOf(definition) {
 
 export function createInitialState(definition, chartId) {
   const charts = chartsOf(definition);
-  if (!isNonEmptyString(chartId) || !Object.hasOwn(charts, chartId)) {
+  if (!isNonEmptyString(chartId) || !hasOwn(charts, chartId)) {
     throw new StatechartError(
       "UNKNOWN_CHART",
       String(chartId),
@@ -113,7 +117,7 @@ export function createReducer(definition, chartId = null) {
   const charts = chartsOf(definition);
   let allowedIds;
   if (chartId !== null && chartId !== undefined) {
-    if (!isNonEmptyString(chartId) || !Object.hasOwn(charts, chartId)) {
+    if (!isNonEmptyString(chartId) || !hasOwn(charts, chartId)) {
       throw new StatechartError(
         "UNKNOWN_CHART",
         String(chartId),

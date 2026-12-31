@@ -13,13 +13,17 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 
 import { createDocument } from './dom-stub.mjs';
 import { mount } from '../packages/player-ui/dist/player-ui.js';
 import {
   createPlayerTransport,
   createStateEngineAdapter,
+  getPlayerDefinition,
 } from '../packages/player-ui/src/state-engine-adapter.js';
+import { loadClientPlayerChart } from '../packages/player-ui/src/state-engine-chart.js';
 import { FakeTransport } from '../packages/state-engine/test-harness/js/fake-transport.js';
 import { FakeClock } from '../packages/state-engine/test-harness/js/fake-clock.js';
 import { RecordingObserver } from '../packages/state-engine/test-harness/js/recording-observer.js';
@@ -27,7 +31,13 @@ import { RecordingObserver } from '../packages/state-engine/test-harness/js/reco
 const BASE = 'http://host:8498';
 const TOKEN = 's3cret';
 const TORRENT = { kind: 'torrent', hash: 'abc123def456', index: 0 };
+const LOCAL = { kind: 'local', ref: 'bG9jYWwvbW92aWUubXA0' };
 const TOTAL = 640;
+const DIST_URL = new URL('../packages/player-ui/dist/player-ui.js', import.meta.url);
+const CONTRACT_CHART_URL = new URL(
+  '../packages/state-engine/contract/charts/client-player.json',
+  import.meta.url,
+);
 
 async function flush(turns = 20) {
   for (let i = 0; i < turns; i += 1) await Promise.resolve();
@@ -465,11 +475,12 @@ test('dispose aborts all active channels, sends stop-session once and ignores la
 
   adapter.dispose();
 
-  // DEPOIS: all channels cancelled before stop-session, live stop signal.
-  // The chart rejects payload-less DISPOSE from seeking (documented module
-  // behaviour); the adapter still cancelled everything and stopped the session.
+  // DEPOIS: all channels cancelled before stop-session, live stop signal;
+  // the adapter supplies the last seek position so the chart owns DISPOSE and
+  // lands idle with a single stop-session effect.
   assert.equal(adapter.isDisposed(), true);
-  assert.equal(adapter.getState().value, 'seeking.requesting');
+  assert.equal(adapter.getState().value, 'idle');
+  assert.equal(adapter.view().status, 'idle');
   assert.deepEqual(adapter.activeChannels(), []);
   assert.equal(seekCall.context.signal.aborted, true);
   for (const call of pendingBefore) {
@@ -493,7 +504,7 @@ test('dispose aborts all active channels, sends stop-session once and ignores la
   });
   await flush();
   assert.equal(transport.calls.length, totalAfterDispose, 'no request after dispose');
-  assert.equal(adapter.getState().value, 'seeking.requesting');
+  assert.equal(adapter.getState().value, 'idle');
   assert.equal(observer.entries.length, 0, 'dispose cleared recorded observer entries');
   assert.equal(observer.size, 0);
   assert.ok(entriesBefore > 0, 'there were entries before dispose');
@@ -640,7 +651,7 @@ function setupMount(options = {}) {
   const player = mount(container, {
     baseUrl: BASE,
     token: TOKEN,
-    target: TORRENT,
+    target: options.target || TORRENT,
     autoplay: false,
     fetch: fetchImpl,
     stateEngine,
@@ -777,7 +788,8 @@ test('flag on: destroy cancels the active channel/fetch and calls stop-session o
     assert.equal(post.aborted, true);
     assert.deepEqual(adapter.activeChannels(), []);
     assert.equal(adapter.isDisposed(), true);
-    assert.equal(adapter.getState().value, 'seeking.requesting');
+    assert.equal(adapter.getState().value, 'idle');
+    assert.equal(adapter.view().status, 'idle');
     const stops = fetchImpl.stops();
     assert.equal(stops.length, 1, 'DEPOIS: exactly one stop-session DELETE');
     assert.equal(stops[0].path, `/api/torrents/${TORRENT.hash}/0/hls`);
@@ -809,5 +821,146 @@ test('stateEngine=false keeps the legacy player path and creates no adapter', as
     assert.equal(fetchImpl.stops().length, 1, 'legacy destroy still stops the session once');
   } finally {
     env.player.destroy();
+  }
+});
+
+test('flag on: manual adapter dispose followed by destroy sends stop-session exactly once', async () => {
+  const fetchImpl = makeFetch({ deferSeek: true });
+  const env = setupMount({ fetch: fetchImpl });
+  try {
+    await flush();
+    const adapter = env.player.stateEngine;
+    seekBar(env, 300);
+    assert.equal(adapter.getState().value, 'seeking.requesting');
+    assert.equal(fetchImpl.stops().length, 0, 'ANTES: no stop yet');
+    adapter.dispose();
+    assert.equal(adapter.getState().value, 'idle');
+    assert.equal(adapter.activeChannels().length, 0);
+    assert.equal(fetchImpl.stops().length, 1, 'manual dispose sends one stop-session');
+    env.player.destroy();
+    assert.equal(fetchImpl.stops().length, 1, 'destroy after disposed adapter adds no duplicate stop');
+    assert.equal(adapter.getState().value, 'idle');
+    assert.equal(adapter.isDisposed(), true);
+  } finally {
+    env.player.destroy();
+  }
+});
+
+test('contract chart loader keeps Node 18 compatibility and the contract as the single source', () => {
+  const adapterSource = readFileSync(
+    new URL('../packages/player-ui/src/state-engine-adapter.js', import.meta.url),
+    'utf8',
+  );
+  assert.equal(/\bwith\s*\{\s*type\s*:\s*['"]json['"]\s*\}/.test(adapterSource), false);
+  assert.equal(/\bassert\s*\{\s*type\s*:\s*['"]json['"]\s*\}/.test(adapterSource), false);
+  const contractChart = JSON.parse(readFileSync(CONTRACT_CHART_URL, 'utf8'));
+  assert.deepEqual(loadClientPlayerChart(), contractChart);
+  assert.deepEqual(getPlayerDefinition().charts.clientPlayer, contractChart);
+  assert.equal(getPlayerDefinition().charts.clientPlayer.id, 'clientPlayer');
+});
+
+test('dist has no Object.hasOwn and mounts flag-off when Object.hasOwn is unavailable', () => {
+  const distSource = readFileSync(DIST_URL, 'utf8');
+  assert.equal(/\bObject\.hasOwn\b/.test(distSource), false, 'dist must not reference ES2022 Object.hasOwn');
+  const domStubUrl = new URL('./dom-stub.mjs', import.meta.url).href;
+  const script = `
+    Object.hasOwn = undefined;
+    const { createDocument } = await import(${JSON.stringify(domStubUrl)});
+    const { mount } = await import(${JSON.stringify(DIST_URL.href)});
+    const { doc } = createDocument();
+    const container = doc.createElement('div');
+    doc.body.appendChild(container);
+    const player = mount(container, {
+      baseUrl: 'http://host:8498',
+      target: { kind: 'torrent', hash: 'abc123def456', index: 0 },
+      autoplay: false,
+      stateEngine: false,
+      fetch: () => Promise.resolve({
+        ok: false, status: 404,
+        json: () => Promise.reject(new Error('404')),
+        text: () => Promise.resolve(''),
+      }),
+    });
+    if (player.stateEngine !== null) throw new Error('adapter created with flag off');
+    player.destroy();
+    process.stdout.write('ok');
+  `;
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, 'ok');
+});
+
+test('flag on documented gaps: seek from loading/ended/error is dropped and retry from stalled bypasses the chart', async () => {
+  // loading.manifest (local fallback has no manifest event): seek is rejected.
+  const loadingEnv = setupMount({ target: LOCAL, fetch: makeFetch() });
+  try {
+    await flush();
+    const adapter = loadingEnv.player.stateEngine;
+    assert.equal(adapter.getState().value, 'loading.manifest', 'ANTES: loading');
+    assert.equal(loadingEnv.fetch.seekPosts().length, 0);
+    assert.equal(loadingEnv.sets.length, 0);
+    seekBar(loadingEnv, 300);
+    assert.equal(adapter.getState().value, 'loading.manifest', 'DURANTE/DEPOIS: state unchanged');
+    assert.equal(loadingEnv.fetch.seekPosts().length, 0, 'no demand from forbidden SEEK');
+    assert.equal(loadingEnv.sets.length, 0, 'no currentTime write from forbidden SEEK');
+    assert.equal(adapter.view().status, 'loading');
+  } finally {
+    loadingEnv.player.destroy();
+  }
+
+  // ended: SEEK is not a chart transition; the legacy seek is dropped.
+  const endedEnv = setupMount({ fetch: makeFetch() });
+  try {
+    await flush();
+    const adapter = endedEnv.player.stateEngine;
+    adapter.dispatch('ENDED', { position: 0 });
+    assert.equal(adapter.getState().value, 'ended', 'ANTES: ended');
+    seekBar(endedEnv, 300);
+    assert.equal(adapter.getState().value, 'ended', 'DURANTE/DEPOIS: ended unchanged');
+    assert.equal(endedEnv.fetch.seekPosts().length, 0);
+    assert.equal(endedEnv.sets.length, 0);
+    assert.equal(adapter.view().status, 'ended');
+  } finally {
+    endedEnv.player.destroy();
+  }
+
+  // error: SEEK is rejected; no target is applied.
+  const errorEnv = setupMount({ fetch: makeFetch() });
+  try {
+    await flush();
+    const adapter = errorEnv.player.stateEngine;
+    adapter.dispatch('FAILED', { transient: false });
+    assert.equal(adapter.getState().value, 'error', 'ANTES: error');
+    seekBar(errorEnv, 300);
+    assert.equal(adapter.getState().value, 'error', 'DURANTE/DEPOIS: error unchanged');
+    assert.equal(errorEnv.fetch.seekPosts().length, 0);
+    assert.equal(errorEnv.sets.length, 0);
+    assert.equal(adapter.view().status, 'error');
+  } finally {
+    errorEnv.player.destroy();
+  }
+
+  // stalled: retry() dispatches LOAD (rejected), falls back to startHls and
+  // leaves the chart state stalled until the next BUFFER_READY.
+  const stalledEnv = setupMount({ fetch: makeFetch() });
+  try {
+    await flush();
+    const adapter = stalledEnv.player.stateEngine;
+    adapter.dispatch('BUFFER_EMPTY');
+    assert.equal(adapter.getState().value, 'stalled', 'ANTES: stalled');
+    const retry = stalledEnv.wrap.querySelector('#player-retry');
+    assert.ok(retry);
+    retry.dispatchEvent({ type: 'click', target: retry });
+    assert.equal(adapter.getState().value, 'stalled', 'DURANTE: LOAD rejected, state remains stalled');
+    assert.equal(adapter.getState().value !== 'loading.manifest', true);
+    assert.equal(stalledEnv.video.src.indexOf('/stream/') >= 0, true, 'fallback startHls ran');
+    adapter.dispatch('BUFFER_READY');
+    assert.equal(adapter.getState().value, 'ready.playing', 'DEPOIS: BUFFER_READY recovers');
+    assert.equal(stalledEnv.fetch.seekPosts().length, 0);
+    assert.equal(adapter.view().status, 'playing');
+  } finally {
+    stalledEnv.player.destroy();
   }
 });

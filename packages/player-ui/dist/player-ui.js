@@ -16223,504 +16223,60 @@ function staleGapAt(detailsList, seconds) {
   return false;
 }
 
-// ../state-engine/contract/charts/client-player.json
-var client_player_default = {
-  id: "clientPlayer",
-  version: 1,
-  initial: "idle",
-  events: [
-    "LOAD",
-    "MANIFEST_READY",
-    "PLAY",
-    "PAUSE",
-    "SEEK",
-    "SEGMENT_PENDING",
-    "SEGMENT_READY",
-    "BUFFER_EMPTY",
-    "BUFFER_READY",
-    "FAILED",
-    "ENDED",
-    "DISPOSE"
-  ],
-  channels: {
-    manifest: {},
-    seek: {
-      keyFrom: "payload.position"
-    },
-    playback: {},
-    prefetch: {
-      keyFrom: "payload.segment"
-    },
-    session: {}
-  },
-  guards: {
-    hasSeekTarget: {
-      op: "exists",
-      path: "payload.position"
-    },
-    isTransientFailure: {
-      op: "eq",
-      path: "payload.transient",
-      value: true
-    },
-    isTerminalFailure: {
-      op: "ne",
-      path: "payload.transient",
-      value: true
-    }
-  },
-  states: {
-    idle: {},
-    loading: {
-      initial: "manifest",
-      entry: [
-        {
-          op: "load-source",
-          channel: "manifest",
-          key: "manifest",
-          args: {}
-        },
-        {
-          op: "refresh-loading",
-          channel: "playback",
-          key: "loading",
-          args: {
-            visible: true
-          }
-        }
-      ],
-      exit: [
-        {
-          op: "cancel",
-          channel: "manifest",
-          key: "manifest",
-          args: {}
-        }
-      ],
-      substates: {
-        manifest: {},
-        buffering: {}
-      }
-    },
-    ready: {
-      initial: "playing",
-      substates: {
-        playing: {},
-        paused: {}
-      }
-    },
-    seeking: {
-      initial: "requesting",
-      exit: [
-        {
-          op: "cancel",
-          channel: "seek",
-          args: {}
-        }
-      ],
-      substates: {
-        requesting: {},
-        waiting: {}
-      }
-    },
-    stalled: {
-      entry: [
-        {
-          op: "refresh-loading",
-          channel: "playback",
-          key: "loading",
-          args: {
-            visible: true
-          }
-        }
-      ],
-      exit: [
-        {
-          op: "refresh-loading",
-          channel: "playback",
-          key: "loading",
-          args: {
-            visible: false
-          }
-        }
-      ]
-    },
-    ended: {
-      entry: [
-        {
-          op: "refresh-loading",
-          channel: "playback",
-          key: "loading",
-          args: {
-            visible: false
-          }
-        }
-      ]
-    },
-    error: {
-      entry: [
-        {
-          op: "refresh-loading",
-          channel: "playback",
-          key: "loading",
-          args: {
-            visible: false
-          }
-        }
-      ]
-    }
-  },
-  transitions: [
-    {
-      from: "idle",
-      event: "LOAD",
-      target: "loading",
-      startsEpoch: true
-    },
-    {
-      from: "loading",
-      event: "MANIFEST_READY",
-      target: "ready.playing",
-      effects: [
-        {
-          op: "start-load",
-          channel: "manifest",
-          key: "manifest",
-          args: {}
-        },
-        {
-          op: "refresh-loading",
-          channel: "playback",
-          key: "loading",
-          args: {
-            visible: false
-          }
-        }
-      ]
-    },
-    {
-      from: "loading",
-      event: "FAILED",
-      target: "error"
-    },
-    {
-      from: "loading",
-      event: "ENDED",
-      target: "ended"
-    },
-    {
-      from: "loading",
-      event: "DISPOSE",
-      target: "idle",
-      effects: [
-        {
-          op: "stop-session",
-          channel: "session",
-          key: "session",
-          args: {}
-        }
-      ]
-    },
-    {
-      from: "ready.paused",
-      event: "PLAY",
-      target: "ready.playing"
-    },
-    {
-      from: "ready.playing",
-      event: "PAUSE",
-      target: "ready.paused"
-    },
-    {
-      from: "ready",
-      event: "SEEK",
-      guard: "hasSeekTarget",
-      target: "seeking.requesting",
-      startsEpoch: true,
-      effects: [
-        {
-          op: "cancel",
-          channel: "seek",
-          args: {}
-        },
-        {
-          op: "send-seek-demand",
-          channel: "seek",
-          args: {}
-        },
-        {
-          op: "refresh-loading",
-          channel: "playback",
-          key: "loading",
-          args: {
-            visible: true
-          }
-        }
-      ]
-    },
-    {
-      from: "seeking",
-      event: "SEEK",
-      guard: "hasSeekTarget",
-      target: "seeking.requesting",
-      startsEpoch: true,
-      effects: [
-        {
-          op: "cancel",
-          channel: "seek",
-          args: {}
-        },
-        {
-          op: "send-seek-demand",
-          channel: "seek",
-          args: {}
-        },
-        {
-          op: "refresh-loading",
-          channel: "playback",
-          key: "loading",
-          args: {
-            visible: true
-          }
-        }
-      ]
-    },
-    {
-      from: "stalled",
-      event: "SEEK",
-      guard: "hasSeekTarget",
-      target: "seeking.requesting",
-      startsEpoch: true,
-      effects: [
-        {
-          op: "cancel",
-          channel: "seek",
-          args: {}
-        },
-        {
-          op: "send-seek-demand",
-          channel: "seek",
-          args: {}
-        },
-        {
-          op: "refresh-loading",
-          channel: "playback",
-          key: "loading",
-          args: {
-            visible: true
-          }
-        }
-      ]
-    },
-    {
-      from: "seeking",
-      event: "SEGMENT_PENDING",
-      target: "seeking.waiting"
-    },
-    {
-      from: "seeking",
-      event: "SEGMENT_READY",
-      target: "ready.playing",
-      effects: [
-        {
-          op: "refresh-loading",
-          channel: "playback",
-          key: "loading",
-          args: {
-            visible: false
-          }
-        }
-      ]
-    },
-    {
-      from: "ready",
-      event: "BUFFER_EMPTY",
-      target: "stalled"
-    },
-    {
-      from: "stalled",
-      event: "BUFFER_READY",
-      target: "ready.playing",
-      effects: [
-        {
-          op: "refresh-loading",
-          channel: "playback",
-          key: "loading",
-          args: {
-            visible: false
-          }
-        }
-      ]
-    },
-    {
-      from: "ready",
-      event: "FAILED",
-      guard: "isTransientFailure",
-      target: "stalled",
-      effects: [
-        {
-          op: "start-load",
-          channel: "manifest",
-          key: "manifest",
-          args: {}
-        }
-      ]
-    },
-    {
-      from: "ready",
-      event: "FAILED",
-      guard: "isTerminalFailure",
-      target: "error"
-    },
-    {
-      from: "seeking",
-      event: "FAILED",
-      guard: "isTransientFailure",
-      target: "stalled",
-      effects: [
-        {
-          op: "start-load",
-          channel: "manifest",
-          key: "manifest",
-          args: {}
-        }
-      ]
-    },
-    {
-      from: "seeking",
-      event: "FAILED",
-      guard: "isTerminalFailure",
-      target: "error"
-    },
-    {
-      from: "stalled",
-      event: "FAILED",
-      guard: "isTransientFailure",
-      target: "stalled",
-      effects: [
-        {
-          op: "start-load",
-          channel: "manifest",
-          key: "manifest",
-          args: {}
-        }
-      ]
-    },
-    {
-      from: "stalled",
-      event: "FAILED",
-      guard: "isTerminalFailure",
-      target: "error"
-    },
-    {
-      from: "ready",
-      event: "ENDED",
-      target: "ended"
-    },
-    {
-      from: "seeking",
-      event: "ENDED",
-      target: "ended"
-    },
-    {
-      from: "stalled",
-      event: "ENDED",
-      target: "ended"
-    },
-    {
-      from: "ended",
-      event: "LOAD",
-      target: "loading",
-      startsEpoch: true
-    },
-    {
-      from: "error",
-      event: "LOAD",
-      target: "loading",
-      startsEpoch: true
-    },
-    {
-      from: "idle",
-      event: "DISPOSE",
-      target: "idle",
-      effects: [
-        {
-          op: "stop-session",
-          channel: "session",
-          key: "session",
-          args: {}
-        }
-      ]
-    },
-    {
-      from: "ready",
-      event: "DISPOSE",
-      target: "idle",
-      effects: [
-        {
-          op: "stop-session",
-          channel: "session",
-          key: "session",
-          args: {}
-        }
-      ]
-    },
-    {
-      from: "seeking",
-      event: "DISPOSE",
-      target: "idle",
-      effects: [
-        {
-          op: "stop-session",
-          channel: "session",
-          key: "session",
-          args: {}
-        }
-      ]
-    },
-    {
-      from: "stalled",
-      event: "DISPOSE",
-      target: "idle",
-      effects: [
-        {
-          op: "stop-session",
-          channel: "session",
-          key: "session",
-          args: {}
-        }
-      ]
-    },
-    {
-      from: "ended",
-      event: "DISPOSE",
-      target: "idle",
-      effects: [
-        {
-          op: "stop-session",
-          channel: "session",
-          key: "session",
-          args: {}
-        }
-      ]
-    },
-    {
-      from: "error",
-      event: "DISPOSE",
-      target: "idle",
-      effects: [
-        {
-          op: "stop-session",
-          channel: "session",
-          key: "session",
-          args: {}
-        }
-      ]
-    }
-  ]
-};
+// src/shims/node-fs.js
+function unavailable() {
+  throw new Error("node:fs is unavailable in the player bundle");
+}
+function existsSync() {
+  return unavailable();
+}
+function readFileSync() {
+  return unavailable();
+}
+
+// src/shims/node-path.js
+function unavailable2() {
+  throw new Error("node:path is unavailable in the player bundle");
+}
+function dirname() {
+  return unavailable2();
+}
+function resolve() {
+  return unavailable2();
+}
+
+// src/state-engine-chart.js
+var cachedChart = null;
+function findContractChart() {
+  let directory = process.cwd();
+  for (; ; ) {
+    const candidate = resolve(
+      directory,
+      "packages/state-engine/contract/charts/client-player.json"
+    );
+    if (existsSync(candidate)) return candidate;
+    const parent = dirname(directory);
+    if (parent === directory) break;
+    directory = parent;
+  }
+  throw new Error(
+    "client-player.json not found from " + process.cwd() + " (run from the repository root)"
+  );
+}
+function loadClientPlayerChart() {
+  if (cachedChart !== null) return cachedChart;
+  if (true) {
+    cachedChart = true ? JSON.parse('{"id":"clientPlayer","version":1,"initial":"idle","events":["LOAD","MANIFEST_READY","PLAY","PAUSE","SEEK","SEGMENT_PENDING","SEGMENT_READY","BUFFER_EMPTY","BUFFER_READY","FAILED","ENDED","DISPOSE"],"channels":{"manifest":{},"seek":{"keyFrom":"payload.position"},"playback":{},"prefetch":{"keyFrom":"payload.segment"},"session":{}},"guards":{"hasSeekTarget":{"op":"exists","path":"payload.position"},"isTransientFailure":{"op":"eq","path":"payload.transient","value":true},"isTerminalFailure":{"op":"ne","path":"payload.transient","value":true}},"states":{"idle":{},"loading":{"initial":"manifest","entry":[{"op":"load-source","channel":"manifest","key":"manifest","args":{}},{"op":"refresh-loading","channel":"playback","key":"loading","args":{"visible":true}}],"exit":[{"op":"cancel","channel":"manifest","key":"manifest","args":{}}],"substates":{"manifest":{},"buffering":{}}},"ready":{"initial":"playing","substates":{"playing":{},"paused":{}}},"seeking":{"initial":"requesting","exit":[{"op":"cancel","channel":"seek","args":{}}],"substates":{"requesting":{},"waiting":{}}},"stalled":{"entry":[{"op":"refresh-loading","channel":"playback","key":"loading","args":{"visible":true}}],"exit":[{"op":"refresh-loading","channel":"playback","key":"loading","args":{"visible":false}}]},"ended":{"entry":[{"op":"refresh-loading","channel":"playback","key":"loading","args":{"visible":false}}]},"error":{"entry":[{"op":"refresh-loading","channel":"playback","key":"loading","args":{"visible":false}}]}},"transitions":[{"from":"idle","event":"LOAD","target":"loading","startsEpoch":true},{"from":"loading","event":"MANIFEST_READY","target":"ready.playing","effects":[{"op":"start-load","channel":"manifest","key":"manifest","args":{}},{"op":"refresh-loading","channel":"playback","key":"loading","args":{"visible":false}}]},{"from":"loading","event":"FAILED","target":"error"},{"from":"loading","event":"ENDED","target":"ended"},{"from":"loading","event":"DISPOSE","target":"idle","effects":[{"op":"stop-session","channel":"session","key":"session","args":{}}]},{"from":"ready.paused","event":"PLAY","target":"ready.playing"},{"from":"ready.playing","event":"PAUSE","target":"ready.paused"},{"from":"ready","event":"SEEK","guard":"hasSeekTarget","target":"seeking.requesting","startsEpoch":true,"effects":[{"op":"cancel","channel":"seek","args":{}},{"op":"send-seek-demand","channel":"seek","args":{}},{"op":"refresh-loading","channel":"playback","key":"loading","args":{"visible":true}}]},{"from":"seeking","event":"SEEK","guard":"hasSeekTarget","target":"seeking.requesting","startsEpoch":true,"effects":[{"op":"cancel","channel":"seek","args":{}},{"op":"send-seek-demand","channel":"seek","args":{}},{"op":"refresh-loading","channel":"playback","key":"loading","args":{"visible":true}}]},{"from":"stalled","event":"SEEK","guard":"hasSeekTarget","target":"seeking.requesting","startsEpoch":true,"effects":[{"op":"cancel","channel":"seek","args":{}},{"op":"send-seek-demand","channel":"seek","args":{}},{"op":"refresh-loading","channel":"playback","key":"loading","args":{"visible":true}}]},{"from":"seeking","event":"SEGMENT_PENDING","target":"seeking.waiting"},{"from":"seeking","event":"SEGMENT_READY","target":"ready.playing","effects":[{"op":"refresh-loading","channel":"playback","key":"loading","args":{"visible":false}}]},{"from":"ready","event":"BUFFER_EMPTY","target":"stalled"},{"from":"stalled","event":"BUFFER_READY","target":"ready.playing","effects":[{"op":"refresh-loading","channel":"playback","key":"loading","args":{"visible":false}}]},{"from":"ready","event":"FAILED","guard":"isTransientFailure","target":"stalled","effects":[{"op":"start-load","channel":"manifest","key":"manifest","args":{}}]},{"from":"ready","event":"FAILED","guard":"isTerminalFailure","target":"error"},{"from":"seeking","event":"FAILED","guard":"isTransientFailure","target":"stalled","effects":[{"op":"start-load","channel":"manifest","key":"manifest","args":{}}]},{"from":"seeking","event":"FAILED","guard":"isTerminalFailure","target":"error"},{"from":"stalled","event":"FAILED","guard":"isTransientFailure","target":"stalled","effects":[{"op":"start-load","channel":"manifest","key":"manifest","args":{}}]},{"from":"stalled","event":"FAILED","guard":"isTerminalFailure","target":"error"},{"from":"ready","event":"ENDED","target":"ended"},{"from":"seeking","event":"ENDED","target":"ended"},{"from":"stalled","event":"ENDED","target":"ended"},{"from":"ended","event":"LOAD","target":"loading","startsEpoch":true},{"from":"error","event":"LOAD","target":"loading","startsEpoch":true},{"from":"idle","event":"DISPOSE","target":"idle","effects":[{"op":"stop-session","channel":"session","key":"session","args":{}}]},{"from":"ready","event":"DISPOSE","target":"idle","effects":[{"op":"stop-session","channel":"session","key":"session","args":{}}]},{"from":"seeking","event":"DISPOSE","target":"idle","effects":[{"op":"stop-session","channel":"session","key":"session","args":{}}]},{"from":"stalled","event":"DISPOSE","target":"idle","effects":[{"op":"stop-session","channel":"session","key":"session","args":{}}]},{"from":"ended","event":"DISPOSE","target":"idle","effects":[{"op":"stop-session","channel":"session","key":"session","args":{}}]},{"from":"error","event":"DISPOSE","target":"idle","effects":[{"op":"stop-session","channel":"session","key":"session","args":{}}]}]}') : '{"id":"clientPlayer","version":1,"initial":"idle","events":["LOAD","MANIFEST_READY","PLAY","PAUSE","SEEK","SEGMENT_PENDING","SEGMENT_READY","BUFFER_EMPTY","BUFFER_READY","FAILED","ENDED","DISPOSE"],"channels":{"manifest":{},"seek":{"keyFrom":"payload.position"},"playback":{},"prefetch":{"keyFrom":"payload.segment"},"session":{}},"guards":{"hasSeekTarget":{"op":"exists","path":"payload.position"},"isTransientFailure":{"op":"eq","path":"payload.transient","value":true},"isTerminalFailure":{"op":"ne","path":"payload.transient","value":true}},"states":{"idle":{},"loading":{"initial":"manifest","entry":[{"op":"load-source","channel":"manifest","key":"manifest","args":{}},{"op":"refresh-loading","channel":"playback","key":"loading","args":{"visible":true}}],"exit":[{"op":"cancel","channel":"manifest","key":"manifest","args":{}}],"substates":{"manifest":{},"buffering":{}}},"ready":{"initial":"playing","substates":{"playing":{},"paused":{}}},"seeking":{"initial":"requesting","exit":[{"op":"cancel","channel":"seek","args":{}}],"substates":{"requesting":{},"waiting":{}}},"stalled":{"entry":[{"op":"refresh-loading","channel":"playback","key":"loading","args":{"visible":true}}],"exit":[{"op":"refresh-loading","channel":"playback","key":"loading","args":{"visible":false}}]},"ended":{"entry":[{"op":"refresh-loading","channel":"playback","key":"loading","args":{"visible":false}}]},"error":{"entry":[{"op":"refresh-loading","channel":"playback","key":"loading","args":{"visible":false}}]}},"transitions":[{"from":"idle","event":"LOAD","target":"loading","startsEpoch":true},{"from":"loading","event":"MANIFEST_READY","target":"ready.playing","effects":[{"op":"start-load","channel":"manifest","key":"manifest","args":{}},{"op":"refresh-loading","channel":"playback","key":"loading","args":{"visible":false}}]},{"from":"loading","event":"FAILED","target":"error"},{"from":"loading","event":"ENDED","target":"ended"},{"from":"loading","event":"DISPOSE","target":"idle","effects":[{"op":"stop-session","channel":"session","key":"session","args":{}}]},{"from":"ready.paused","event":"PLAY","target":"ready.playing"},{"from":"ready.playing","event":"PAUSE","target":"ready.paused"},{"from":"ready","event":"SEEK","guard":"hasSeekTarget","target":"seeking.requesting","startsEpoch":true,"effects":[{"op":"cancel","channel":"seek","args":{}},{"op":"send-seek-demand","channel":"seek","args":{}},{"op":"refresh-loading","channel":"playback","key":"loading","args":{"visible":true}}]},{"from":"seeking","event":"SEEK","guard":"hasSeekTarget","target":"seeking.requesting","startsEpoch":true,"effects":[{"op":"cancel","channel":"seek","args":{}},{"op":"send-seek-demand","channel":"seek","args":{}},{"op":"refresh-loading","channel":"playback","key":"loading","args":{"visible":true}}]},{"from":"stalled","event":"SEEK","guard":"hasSeekTarget","target":"seeking.requesting","startsEpoch":true,"effects":[{"op":"cancel","channel":"seek","args":{}},{"op":"send-seek-demand","channel":"seek","args":{}},{"op":"refresh-loading","channel":"playback","key":"loading","args":{"visible":true}}]},{"from":"seeking","event":"SEGMENT_PENDING","target":"seeking.waiting"},{"from":"seeking","event":"SEGMENT_READY","target":"ready.playing","effects":[{"op":"refresh-loading","channel":"playback","key":"loading","args":{"visible":false}}]},{"from":"ready","event":"BUFFER_EMPTY","target":"stalled"},{"from":"stalled","event":"BUFFER_READY","target":"ready.playing","effects":[{"op":"refresh-loading","channel":"playback","key":"loading","args":{"visible":false}}]},{"from":"ready","event":"FAILED","guard":"isTransientFailure","target":"stalled","effects":[{"op":"start-load","channel":"manifest","key":"manifest","args":{}}]},{"from":"ready","event":"FAILED","guard":"isTerminalFailure","target":"error"},{"from":"seeking","event":"FAILED","guard":"isTransientFailure","target":"stalled","effects":[{"op":"start-load","channel":"manifest","key":"manifest","args":{}}]},{"from":"seeking","event":"FAILED","guard":"isTerminalFailure","target":"error"},{"from":"stalled","event":"FAILED","guard":"isTransientFailure","target":"stalled","effects":[{"op":"start-load","channel":"manifest","key":"manifest","args":{}}]},{"from":"stalled","event":"FAILED","guard":"isTerminalFailure","target":"error"},{"from":"ready","event":"ENDED","target":"ended"},{"from":"seeking","event":"ENDED","target":"ended"},{"from":"stalled","event":"ENDED","target":"ended"},{"from":"ended","event":"LOAD","target":"loading","startsEpoch":true},{"from":"error","event":"LOAD","target":"loading","startsEpoch":true},{"from":"idle","event":"DISPOSE","target":"idle","effects":[{"op":"stop-session","channel":"session","key":"session","args":{}}]},{"from":"ready","event":"DISPOSE","target":"idle","effects":[{"op":"stop-session","channel":"session","key":"session","args":{}}]},{"from":"seeking","event":"DISPOSE","target":"idle","effects":[{"op":"stop-session","channel":"session","key":"session","args":{}}]},{"from":"stalled","event":"DISPOSE","target":"idle","effects":[{"op":"stop-session","channel":"session","key":"session","args":{}}]},{"from":"ended","event":"DISPOSE","target":"idle","effects":[{"op":"stop-session","channel":"session","key":"session","args":{}}]},{"from":"error","event":"DISPOSE","target":"idle","effects":[{"op":"stop-session","channel":"session","key":"session","args":{}}]}]}';
+    return cachedChart;
+  }
+  cachedChart = JSON.parse(readFileSync(findContractChart(), "utf8"));
+  return cachedChart;
+}
 
 // ../state-engine/js/src/definition.js
+function hasOwn(object, key) {
+  return Object.prototype.hasOwnProperty.call(object, key);
+}
 var CHART_KEYS = /* @__PURE__ */ new Set([
   "id",
   "version",
@@ -16766,14 +16322,14 @@ function isPayloadPath(value) {
 function readPath(root, path) {
   let current = root;
   for (const part of path.split(".")) {
-    if (!isObject(current) || !Object.hasOwn(current, part)) return void 0;
+    if (!isObject(current) || !hasOwn(current, part)) return void 0;
     current = current[part];
   }
   return current;
 }
 function resolveEffectKey(effect, channels, event) {
   if (isObject(effect) && isNonEmptyString(effect.key)) return effect.key;
-  const channel = isObject(effect) && isNonEmptyString(effect.channel) && isObject(channels) && Object.hasOwn(channels, effect.channel) ? channels[effect.channel] : null;
+  const channel = isObject(effect) && isNonEmptyString(effect.channel) && isObject(channels) && hasOwn(channels, effect.channel) ? channels[effect.channel] : null;
   if (!isObject(channel) || !isNonEmptyString(channel.keyFrom)) {
     throw new StatechartError(
       "MISSING_EFFECT_KEY",
@@ -16886,7 +16442,7 @@ function lintStatechart(chart) {
       if (!EFFECT_KEYS.has(key)) add("INVALID_CHART", `${effectPath}.${key}`);
     }
     if (!isNonEmptyString(effect.op)) add("MISSING_EFFECT_OP", `${effectPath}.op`);
-    if (!isNonEmptyString(effect.channel) || !Object.hasOwn(channels, effect.channel)) {
+    if (!isNonEmptyString(effect.channel) || !hasOwn(channels, effect.channel)) {
       add("UNKNOWN_CHANNEL", `${effectPath}.channel`);
     } else if ("key" in effect) {
       if (!isNonEmptyString(effect.key)) add("INVALID_CHART", `${effectPath}.key`);
@@ -16954,7 +16510,7 @@ function lintStatechart(chart) {
           } else {
             if (!isNonEmptyString(state.initial)) {
               add("MISSING_INITIAL", `${definitionPath}.initial`);
-            } else if (!Object.hasOwn(state.substates, state.initial)) {
+            } else if (!hasOwn(state.substates, state.initial)) {
               add("UNKNOWN_STATE", `${definitionPath}.initial`);
             }
             const nextAncestors = new Set(ancestorNames);
@@ -17122,7 +16678,7 @@ function createDefinition({ charts, guards } = {}) {
       }
     }
     validateStatechart(chart);
-    if (Object.hasOwn(chartsById, chart.id)) {
+    if (hasOwn(chartsById, chart.id)) {
       throw new StatechartError("DUPLICATE_CHART_ID", "id", `Duplicate chart id: ${chart.id}`);
     }
     chartsById[chart.id] = chart;
@@ -17131,6 +16687,9 @@ function createDefinition({ charts, guards } = {}) {
 }
 
 // ../state-engine/js/src/epoch.js
+function hasOwn2(object, key) {
+  return Object.prototype.hasOwnProperty.call(object, key);
+}
 function isObject2(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -17171,7 +16730,7 @@ function epochsEqual(left, right) {
 }
 function isCurrentEpoch(state, event) {
   if (!isObject2(event)) return true;
-  if (!Object.hasOwn(event, "epochId")) return true;
+  if (!hasOwn2(event, "epochId")) return true;
   const stateEpoch = isObject2(state) ? state.epochId : void 0;
   return epochsEqual(event.epochId, stateEpoch);
 }
@@ -17191,6 +16750,9 @@ function bumpEpoch(state) {
 }
 
 // ../state-engine/js/src/transition.js
+function hasOwn3(object, key) {
+  return Object.prototype.hasOwnProperty.call(object, key);
+}
 function isObject3(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -17202,7 +16764,7 @@ function stateAt(chart, statePath2) {
   let states = chart.states;
   let state = null;
   for (const name of statePath2.split(".")) {
-    if (!isObject3(states) || !Object.hasOwn(states, name) || !isObject3(states[name])) {
+    if (!isObject3(states) || !hasOwn3(states, name) || !isObject3(states[name])) {
       return null;
     }
     state = states[name];
@@ -17218,7 +16780,7 @@ function resolveLeaf(chart, startPath) {
   let steps = 0;
   while (isObject3(state.substates) && Object.keys(state.substates).length > 0) {
     const initial = state.initial;
-    if (!isNonEmptyString2(initial) || !Object.hasOwn(state.substates, initial) || !isObject3(state.substates[initial])) {
+    if (!isNonEmptyString2(initial) || !hasOwn3(state.substates, initial) || !isObject3(state.substates[initial])) {
       return null;
     }
     currentPath = `${currentPath}.${initial}`;
@@ -17241,7 +16803,7 @@ function deepEqual(left, right) {
     const rightKeys = Object.keys(right);
     if (leftKeys.length !== rightKeys.length) return false;
     for (const key of leftKeys) {
-      if (!Object.hasOwn(right, key) || !deepEqual(left[key], right[key])) return false;
+      if (!hasOwn3(right, key) || !deepEqual(left[key], right[key])) return false;
     }
     return true;
   }
@@ -17254,10 +16816,10 @@ function readScopePath(event, context, dottedPath) {
     payload: isObject3(event.payload) ? event.payload : {},
     context: isObject3(context) ? context : {}
   };
-  if (Object.hasOwn(event, "epochId")) scope.epochId = event.epochId;
+  if (hasOwn3(event, "epochId")) scope.epochId = event.epochId;
   let current = scope;
   for (const part of dottedPath.split(".")) {
-    if (!isObject3(current) || !Object.hasOwn(current, part)) {
+    if (!isObject3(current) || !hasOwn3(current, part)) {
       return { found: false, value: void 0 };
     }
     current = current[part];
@@ -17266,7 +16828,7 @@ function readScopePath(event, context, dottedPath) {
 }
 function guardPasses(chart, guardName, event, context) {
   const guards = isObject3(chart) ? chart.guards : null;
-  if (!isObject3(guards) || !isNonEmptyString2(guardName) || !Object.hasOwn(guards, guardName)) {
+  if (!isObject3(guards) || !isNonEmptyString2(guardName) || !hasOwn3(guards, guardName)) {
     return false;
   }
   const guard = guards[guardName];
@@ -17276,10 +16838,10 @@ function guardPasses(chart, guardName, event, context) {
     return found && value !== null && value !== void 0;
   }
   if (guard.op === "eq") {
-    return found && Object.hasOwn(guard, "value") && deepEqual(value, guard.value);
+    return found && hasOwn3(guard, "value") && deepEqual(value, guard.value);
   }
   if (guard.op === "ne") {
-    if (!Object.hasOwn(guard, "value")) return false;
+    if (!hasOwn3(guard, "value")) return false;
     return !found || !deepEqual(value, guard.value);
   }
   if (guard.op === "in") {
@@ -17306,7 +16868,7 @@ function findMatchingTransition(chart, statePath2, event, context) {
     for (const transition of chart.transitions) {
       if (!isObject3(transition)) continue;
       if (transition.from !== fromPath || transition.event !== event.type) continue;
-      if (Object.hasOwn(transition, "guard") && !guardPasses(chart, transition.guard, event, context)) {
+      if (hasOwn3(transition, "guard") && !guardPasses(chart, transition.guard, event, context)) {
         continue;
       }
       return transition;
@@ -17343,6 +16905,9 @@ function describeTransition(chart, statePath2, transition) {
 }
 
 // ../state-engine/js/src/reducer.js
+function hasOwn4(object, key) {
+  return Object.prototype.hasOwnProperty.call(object, key);
+}
 function isObject4(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -17360,7 +16925,7 @@ function chartsOf(definition) {
 }
 function createInitialState(definition, chartId) {
   const charts = chartsOf(definition);
-  if (!isNonEmptyString3(chartId) || !Object.hasOwn(charts, chartId)) {
+  if (!isNonEmptyString3(chartId) || !hasOwn4(charts, chartId)) {
     throw new StatechartError(
       "UNKNOWN_CHART",
       String(chartId),
@@ -17426,7 +16991,7 @@ function createReducer(definition, chartId = null) {
   const charts = chartsOf(definition);
   let allowedIds;
   if (chartId !== null && chartId !== void 0) {
-    if (!isNonEmptyString3(chartId) || !Object.hasOwn(charts, chartId)) {
+    if (!isNonEmptyString3(chartId) || !hasOwn4(charts, chartId)) {
       throw new StatechartError(
         "UNKNOWN_CHART",
         String(chartId),
@@ -17801,12 +17366,13 @@ function createRuntime(options = {}) {
   function activeChannels() {
     return cancellation.activeChannels();
   }
-  function dispose() {
+  function dispose(disposeEvent) {
     if (disposed || disposing) return;
     disposing = true;
     cancellation.cancelAll();
     if (!draining) {
-      queue.push({ type: "DISPOSE" });
+      const event = disposeEvent !== null && disposeEvent !== void 0 && typeof disposeEvent === "object" && typeof disposeEvent.type === "string" && disposeEvent.type.length > 0 ? disposeEvent : { type: "DISPOSE" };
+      queue.push(event);
       drain();
     }
     disposed = true;
@@ -17819,6 +17385,9 @@ function createRuntime(options = {}) {
 }
 
 // ../state-engine/js/src/strategies.js
+function hasOwn5(object, key) {
+  return Object.prototype.hasOwnProperty.call(object, key);
+}
 function isObject5(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -17902,7 +17471,7 @@ function normalizeStrategy(entry, statePath2) {
     throw new TypeError(`Strategy for ${statePath2} must be an object`);
   }
   const keys = Object.keys(entry);
-  if (keys.length !== 2 || !Object.hasOwn(entry, "view") || !Object.hasOwn(entry, "intents")) {
+  if (keys.length !== 2 || !hasOwn5(entry, "view") || !hasOwn5(entry, "intents")) {
     throw new TypeError(`Strategy for ${statePath2} must expose only view and intents`);
   }
   const { view, intents } = entry;
@@ -17950,13 +17519,13 @@ function createStrategies(table) {
     });
   }
   Object.freeze(index);
-  function resolve(statePath2) {
+  function resolve2(statePath2) {
     if (typeof statePath2 !== "string" || statePath2.length === 0) {
       throw new TypeError("State path must be a non-empty string");
     }
     let current = statePath2;
     while (current.length > 0) {
-      if (Object.hasOwn(index, current)) return index[current];
+      if (hasOwn5(index, current)) return index[current];
       const dot = current.lastIndexOf(".");
       if (dot < 0) break;
       current = current.slice(0, dot);
@@ -17964,11 +17533,11 @@ function createStrategies(table) {
     throw new StrategyNotFound(statePath2);
   }
   function render(state) {
-    const strategy = resolve(stateValueOf(state));
+    const strategy = resolve2(stateValueOf(state));
     const snapshot = cloneJsonValue(state);
     return strategy.view(snapshot);
   }
-  return Object.freeze({ resolve, render });
+  return Object.freeze({ resolve: resolve2, render });
 }
 var playerStrategies = Object.freeze({
   idle: createStrategy(playerTemplate("idle"), {
@@ -18116,17 +17685,21 @@ var PLAYER_EFFECT_OPS = Object.freeze([
   "refresh-loading",
   "stop-session"
 ]);
-var PLAYER_DEFINITION = createDefinition({ charts: [client_player_default] });
-var PLAYER_STRATEGY_REGISTRY = createStrategies(playerStrategies);
 var ACTION_NAMES = Object.freeze({
   "load-source": "loadSource",
   "start-load": "startLoad",
   "send-seek-demand": "sendSeekDemand",
   "refresh-loading": "refreshLoading",
-  "stop-session": "stopSession",
-  "prefetch-segment": "prefetchSegment"
+  "stop-session": "stopSession"
 });
-var LOCAL_EFFECT = Object.freeze({ local: true });
+var PlayerLocalEffectError = class extends Error {
+  constructor() {
+    super("Player effect completed without a response event");
+    this.name = "PlayerLocalEffectError";
+    this.code = "LOCAL_EFFECT";
+  }
+};
+var LOCAL_EFFECT = Object.freeze(new PlayerLocalEffectError());
 var PlayerIntentError = class extends Error {
   constructor(statePath2, intentName) {
     super(`Intent "${intentName}" is not available in state ${statePath2}`);
@@ -18138,6 +17711,23 @@ var PlayerIntentError = class extends Error {
 };
 function isObject6(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function hasOwn6(object, key) {
+  return Object.prototype.hasOwnProperty.call(object, key);
+}
+var cachedDefinition = null;
+var cachedStrategyRegistry = null;
+function getPlayerDefinition() {
+  if (cachedDefinition === null) {
+    cachedDefinition = createDefinition({ charts: [loadClientPlayerChart()] });
+  }
+  return cachedDefinition;
+}
+function getPlayerStrategyRegistry() {
+  if (cachedStrategyRegistry === null) {
+    cachedStrategyRegistry = createStrategies(playerStrategies);
+  }
+  return cachedStrategyRegistry;
 }
 function asResponseEvent(value) {
   if (isObject6(value) && typeof value.type === "string" && value.type.length > 0) {
@@ -18177,8 +17767,8 @@ function createPlayerTransport(actions = {}) {
 function normalizeEvent(input, payload, epochId) {
   if (isObject6(input)) {
     const event2 = { type: input.type };
-    if (Object.hasOwn(input, "payload")) event2.payload = input.payload;
-    if (Object.hasOwn(input, "epochId")) event2.epochId = input.epochId;
+    if (hasOwn6(input, "payload")) event2.payload = input.payload;
+    if (hasOwn6(input, "epochId")) event2.epochId = input.epochId;
     return event2;
   }
   const event = { type: String(input) };
@@ -18190,31 +17780,29 @@ function createStateEngineAdapter(options = {}) {
   if (!isObject6(options)) {
     throw new TypeError("createStateEngineAdapter requires an options object");
   }
-  const definition = options.definition || PLAYER_DEFINITION;
+  const definition = options.definition || getPlayerDefinition();
   const chartId = options.chartId || PLAYER_CHART_ID;
-  const strategies = options.strategies || PLAYER_STRATEGY_REGISTRY;
+  const strategies = options.strategies || getPlayerStrategyRegistry();
   const providedTransport = options.transport || createPlayerTransport(options.actions || {});
   if (!isObject6(providedTransport) || typeof providedTransport.send !== "function") {
     throw new TypeError("createStateEngineAdapter requires a transport with send() or actions");
   }
-  let stopSessionSent = false;
-  const transport = {
-    send(effect, context) {
-      if (effect && effect.op === "stop-session") stopSessionSent = true;
-      return providedTransport.send(effect, context);
-    }
-  };
   const runtime = createRuntime({
     definition,
     chartId,
-    transport,
+    transport: providedTransport,
     clock: options.clock,
     observer: options.observer,
     id: options.id || "liveplay-player"
   });
   let disposed = false;
+  let lastPosition = null;
   function dispatch(input, payload, epochId) {
-    return runtime.dispatch(normalizeEvent(input, payload, epochId));
+    const event = normalizeEvent(input, payload, epochId);
+    if (isObject6(event.payload) && typeof event.payload.position === "number") {
+      lastPosition = event.payload.position;
+    }
+    return runtime.dispatch(event);
   }
   function getState() {
     return runtime.getState();
@@ -18265,36 +17853,19 @@ function createStateEngineAdapter(options = {}) {
   function subscribe(fn) {
     return runtime.subscribe(fn);
   }
-  function sendStopSessionFallback() {
-    const state = runtime.getState();
-    const effect = {
-      op: "stop-session",
-      channel: "session",
-      key: "session",
-      args: {},
-      epochId: state.epochId
-    };
-    const controller = new AbortController();
-    try {
-      const pending = providedTransport.send(effect, {
-        signal: controller.signal,
-        epochId: effect.epochId,
-        key: effect.key,
-        channel: effect.channel
-      });
-      if (pending && typeof pending.then === "function") {
-        pending.then(() => void 0, () => void 0);
-      }
-    } catch (error) {
-    }
-    stopSessionSent = true;
-  }
   function dispose() {
     if (disposed) return;
     disposed = true;
-    stopSessionSent = false;
-    runtime.dispose();
-    if (!stopSessionSent) sendStopSessionFallback();
+    const state = runtime.getState();
+    const seeking = typeof state.value === "string" && state.value.startsWith("seeking");
+    if (seeking) {
+      runtime.dispose({
+        type: "DISPOSE",
+        payload: { position: lastPosition === null ? 0 : lastPosition }
+      });
+    } else {
+      runtime.dispose();
+    }
   }
   return Object.freeze({
     dispatch,
@@ -18412,7 +17983,6 @@ function createEngine(ctx) {
   const useStateEngine = stateEngineEnabled(opts.stateEngine);
   let stateEngine = null;
   let pendingSeekIntent = null;
-  let stateEngineStoppedSession = false;
   function emitEngine(type, payload, epochId) {
     if (!stateEngine || state.destroyed) return;
     const event = { type };
@@ -18424,7 +17994,7 @@ function createEngine(ctx) {
     return stateEngine ? stateEngine.getState().epochId : void 0;
   }
   function waitForAbort(signal, onAbort) {
-    return new Promise((resolve, reject2) => {
+    return new Promise((resolve2, reject2) => {
       const abort = () => {
         try {
           if (onAbort) onAbort();
@@ -19255,7 +18825,6 @@ function createEngine(ctx) {
           return void 0;
         },
         stopSession() {
-          stateEngineStoppedSession = true;
           stopSession();
           return void 0;
         }
@@ -19271,13 +18840,8 @@ function createEngine(ctx) {
     state.seekDemandAt = 0;
     savePosition();
     reportSnapshot();
-    if (stateEngine) {
-      stateEngineStoppedSession = false;
-      stateEngine.dispose();
-      if (!stateEngineStoppedSession) stopSession();
-    } else {
-      stopSession();
-    }
+    if (stateEngine) stateEngine.dispose();
+    else stopSession();
     clearTimers();
     destroyHls();
     unlistenAll();

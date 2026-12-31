@@ -199,14 +199,22 @@ export function createRuntime(options = {}) {
     return cancellation.activeChannels();
   }
 
-  function dispose() {
+  function dispose(disposeEvent) {
     if (disposed || disposing) return;
     disposing = true;
     // Cancel pre-existing channels before the DISPOSE transition is applied;
     // its cleanup effects run on fresh untracked signals below.
     cancellation.cancelAll();
     if (!draining) {
-      queue.push({ type: "DISPOSE" });
+      const event =
+        disposeEvent !== null &&
+        disposeEvent !== undefined &&
+        typeof disposeEvent === "object" &&
+        typeof disposeEvent.type === "string" &&
+        disposeEvent.type.length > 0
+          ? disposeEvent
+          : { type: "DISPOSE" };
+      queue.push(event);
       drain();
     }
     disposed = true;

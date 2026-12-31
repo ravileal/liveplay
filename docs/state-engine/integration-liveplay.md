@@ -113,10 +113,21 @@ O adapter (`packages/player-ui/src/state-engine-adapter.js`) importa o módulo
 isolado e o chart `clientPlayer` sem alterar `packages/state-engine/`:
 `createStateEngineAdapter`, `createPlayerTransport`, `createDefinition`,
 `createRuntime`, `createStrategies` e `playerStrategies` são usados por
-`createRuntime`/reducer/strategies reais. O build do player resolve os builtins
-`node:fs`/`node:path` (usados só pelo loader de contrato em Node) para shims
-inertes em `src/shims/`; o bundle não carrega I/O de Node e o módulo continua
-extraível.
+`createRuntime`/reducer/strategies reais. A definição e o registry de
+strategies são criados lazily só quando o adapter é instanciado com a flag
+ligada (`getPlayerDefinition`/`getPlayerStrategyRegistry`); importar o módulo
+com a flag desligada não executa o setup do motor.
+
+O chart vem do contrato por `packages/player-ui/src/state-engine-chart.js`: em
+Node (fonte/testes) o loader lê `packages/state-engine/contract/charts/client-player.json`
+com `node:fs` (compatível com Node 18, sem import attributes `with`/`assert`);
+no bundle o `build.mjs` lê o mesmo JSON e injeta em `__CLIENT_PLAYER_CHART__`,
+sem cópia do chart fora do contrato. O build resolve os builtins
+`node:fs`/`node:path` (usados só por loader em Node) para shims inertes em
+`src/shims/`; o bundle não carrega I/O de Node e o módulo continua extraível.
+O núcleo JS usa `hasOwnProperty.call` no lugar de `Object.hasOwn` (ES2019):
+`dist/player-ui.js` tem 0 ocorrências de `Object.hasOwn`, compatível com
+browsers/TV antigos mesmo na flag off.
 
 | Origem no player | Evento/estado do chart `clientPlayer` | Efeito / função existente delegada |
 | --- | --- | --- |
@@ -129,7 +140,7 @@ extraível.
 | `video` `waiting`/`stalled`; `canplay`/`playing`/`FRAG_LOADED` | `BUFFER_EMPTY` ↔ `BUFFER_READY` (`stalled`) | `refresh-loading` |
 | `Hls.ERROR` fatal / `video.error` | `FAILED` com `{transient}` → `stalled` (retry) ou `error` | `start-load` no transitório; `refresh-loading` |
 | `video` `ended` | `ENDED` → `ended` | cancela canais e limpa observers; sem stop de sessão |
-| `player.destroy()` | `DISPOSE` → `idle` (quando aceito) | `stop-session` → `stopSession()` (`DELETE` da sessão), uma única vez |
+| `player.destroy()` | `DISPOSE` → `idle` (inclusive a partir de `seeking`, com `payload.position` da última posição) | `stop-session` → `stopSession()` (`DELETE` da sessão), uma única vez |
 
 Estratégias: `view()`/`chromeView()` devolvem a visão do estado
 (`status`, `spinner`, `controls`, `canPlay`, `canPause`, `canSeek`, `canRetry`,
@@ -147,11 +158,14 @@ Cancelamento e epoch: o runtime mantém no máximo um pedido ativo por canal
 `start-load` abortam com `hls.stopLoad()`. Mesmo se o abort perder corrida, o
 `epochId` do reducer rejeita a resposta antiga com `STALE_EPOCH` sem mudar
 estado, view ou observer. `destroy()` chama `dispose()` (cancela todos os
-canais, limpa observers/timers do runtime) e garante exatamente um
-`stopSession()` — inclusive quando o chart rejeita `DISPOSE` sem
-`payload.position` a partir de `seeking` (comportamento documentado do módulo),
-via fallback do adapter. O `pendingSeek` da barra/pill continua fazendo um único
-commit no `pointerup`: 40 `pointermove` não disparam `SEEK`/POST.
+canais, limpa observers/timers do runtime). A partir de `seeking`, o adapter
+guarda a última `position` e chama `runtime.dispose({type:'DISPOSE',
+payload:{position}})` para o exit do chart derivar a chave do canal `seek`; o
+chart/reducer fazem a transição até `idle` e emitem exatamente um
+`stop-session`/`stopSession()` (sem fallback sintético). Se `adapter.dispose()`
+já foi chamado antes de `player.destroy()`, o destroy repete apenas o dispose
+idempotente e não duplica o stop. O `pendingSeek` da barra/pill continua fazendo
+um único commit no `pointerup`: 40 `pointermove` não disparam `SEEK`/POST.
 
 Testes (flag off continua a referência):
 
@@ -160,21 +174,43 @@ node --test test/state-engine-adapter.test.mjs test/state-engine-journey.test.mj
 node --test test/*.mjs
 ```
 
-Evidência medida (SE6.1): focado = `26 passed` (10 casos de adapter/integração
-com `dom-stub`/fetch fake/`hls` fake + 15 cenários J1–J11 + cobertura do
+Evidência medida (SE6.1 + review round 1): focado = `30 passed` (14 casos de
+adapter/integração com `dom-stub`/fetch fake/`hls` fake/loader Node 18/bundle
+sem `Object.hasOwn`/gaps documentados + 15 cenários J1–J11 + cobertura do
 catálogo, cada cenário repetido 5× com antes/durante/depois e positivo/negativo
 e auditoria pós-dispose de tokens/observer/timers/workers); suíte node
-completa = `276 passed`; gate completo =
-`GATE: PASS 1249 tests (pytest 411, node 276, state-engine 562)`;
+completa = `280 passed`; gate completo =
+`GATE: PASS 1255 tests (pytest 411, node 280, state-engine 564)`;
 `dist/player-ui.js` reconstruído duas vezes com sha256 idêntico
-`9872e1e9faa1898708fc4009d66e7e64a37dba3e37367336e8b7a4550ad72f98`.
-Nenhuma mudança visual pretendida: sem alteração de template/CSS ou regra do
-anel; os testes novos usam DOM simulado e o caminho visual legado permanece.
+`16d6a49719f56545daef048beedf45ed5fff511fdddb6fbbb8a35208dc02b5e0`;
+`grep -c 'Object\.hasOwn' packages/player-ui/dist/player-ui.js` = `0`; mount
+flag-off em subprocesso com `Object.hasOwn = undefined` passa; `contract: ok
+charts=2 schemas=2 vectors=12`, `coverage: states=21 transitions=95
+forbidden=133 covered=228 missing=0`, `journeys: scenarios=33
+transitions_required=34 transitions_covered=34 missing=0`, `vectors: ok
+count=228`; `verify-isolation` = `PASS extracted test-all` (`STATE-ENGINE: PASS
+564 tests (pytest 264, node 300)`). Nenhuma mudança visual pretendida: sem
+alteração de template/CSS ou regra do anel; os testes novos usam DOM simulado e
+o caminho visual legado permanece.
 
-Limites: `clientPlayer` v1 não tem canal/evento `PREFETCH` próprio; J11 segue
-coberto pelo chart mínimo de teste do módulo (follow-up registrado). A flag do
-player é independente da flag do servidor e o rollback é desligar
-`stateEngine` (caminho legado sem migração); `CONTRACT`/`VERSION` não mudam.
+Limites:
+- `clientPlayer` v1 não tem canal/evento `PREFETCH` próprio; J11 segue coberto
+  pelo chart mínimo de teste do módulo (follow-up registrado). `prefetch-segment`
+  não tem mapeamento próprio no transport do adapter; ops desconhecidos caem em
+  `actions[effect.op]` se um chart futuro precisar.
+- Dívida flag-on pré-6.2 (comportamento atual pinado em teste): `seekTo()` com
+  flag on só emite `SEEK`; de `loading`/`ended`/`error` o chart rejeita e o alvo
+  é descartado (sem fallback legado). `retry()` a partir de `stalled` emite
+  `LOAD` (rejeitado) e cai em `startHls` direto, deixando o estado `stalled`
+  até o próximo `BUFFER_READY`. Resolver na paridade/6.2 sem mascarar
+  transição.
+- `cancelSeek()` standalone (segunda pressão na pill/pointerdown) com flag on
+  cancela o guard local; o chart não tem evento `CANCEL`, então o estado do
+  adapter converge no próximo `SEEK`/`ENDED`/`DISPOSE`.
+- Node mínimo segue `engines >=18`; o carregamento do chart evita import
+  attributes e o bundle não referencia `Object.hasOwn` (ES2019).
+- A flag do player é independente da flag do servidor e o rollback é desligar
+  `stateEngine` (caminho legado sem migração); `CONTRACT`/`VERSION` não mudam.
 
 ## E2E servidor real (ffmpeg/arquivo real)
 

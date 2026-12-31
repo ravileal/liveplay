@@ -1,6 +1,10 @@
 // Pure transition resolution shared by the reducer and the contract vector
 // generator. No I/O, timers, clock or random source; inputs are never mutated.
 
+function hasOwn(object, key) {
+  return Object.prototype.hasOwnProperty.call(object, key);
+}
+
 function isObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -14,7 +18,7 @@ export function stateAt(chart, statePath) {
   let states = chart.states;
   let state = null;
   for (const name of statePath.split(".")) {
-    if (!isObject(states) || !Object.hasOwn(states, name) || !isObject(states[name])) {
+    if (!isObject(states) || !hasOwn(states, name) || !isObject(states[name])) {
       return null;
     }
     state = states[name];
@@ -33,7 +37,7 @@ export function resolveLeaf(chart, startPath) {
     const initial = state.initial;
     if (
       !isNonEmptyString(initial) ||
-      !Object.hasOwn(state.substates, initial) ||
+      !hasOwn(state.substates, initial) ||
       !isObject(state.substates[initial])
     ) {
       return null;
@@ -59,7 +63,7 @@ function deepEqual(left, right) {
     const rightKeys = Object.keys(right);
     if (leftKeys.length !== rightKeys.length) return false;
     for (const key of leftKeys) {
-      if (!Object.hasOwn(right, key) || !deepEqual(left[key], right[key])) return false;
+      if (!hasOwn(right, key) || !deepEqual(left[key], right[key])) return false;
     }
     return true;
   }
@@ -73,10 +77,10 @@ function readScopePath(event, context, dottedPath) {
     payload: isObject(event.payload) ? event.payload : {},
     context: isObject(context) ? context : {},
   };
-  if (Object.hasOwn(event, "epochId")) scope.epochId = event.epochId;
+  if (hasOwn(event, "epochId")) scope.epochId = event.epochId;
   let current = scope;
   for (const part of dottedPath.split(".")) {
-    if (!isObject(current) || !Object.hasOwn(current, part)) {
+    if (!isObject(current) || !hasOwn(current, part)) {
       return { found: false, value: undefined };
     }
     current = current[part];
@@ -86,7 +90,7 @@ function readScopePath(event, context, dottedPath) {
 
 export function guardPasses(chart, guardName, event, context) {
   const guards = isObject(chart) ? chart.guards : null;
-  if (!isObject(guards) || !isNonEmptyString(guardName) || !Object.hasOwn(guards, guardName)) {
+  if (!isObject(guards) || !isNonEmptyString(guardName) || !hasOwn(guards, guardName)) {
     return false;
   }
   const guard = guards[guardName];
@@ -96,10 +100,10 @@ export function guardPasses(chart, guardName, event, context) {
     return found && value !== null && value !== undefined;
   }
   if (guard.op === "eq") {
-    return found && Object.hasOwn(guard, "value") && deepEqual(value, guard.value);
+    return found && hasOwn(guard, "value") && deepEqual(value, guard.value);
   }
   if (guard.op === "ne") {
-    if (!Object.hasOwn(guard, "value")) return false;
+    if (!hasOwn(guard, "value")) return false;
     return !found || !deepEqual(value, guard.value);
   }
   if (guard.op === "in") {
@@ -130,7 +134,7 @@ export function findMatchingTransition(chart, statePath, event, context) {
       if (!isObject(transition)) continue;
       if (transition.from !== fromPath || transition.event !== event.type) continue;
       if (
-        Object.hasOwn(transition, "guard") &&
+        hasOwn(transition, "guard") &&
         !guardPasses(chart, transition.guard, event, context)
       ) {
         continue;

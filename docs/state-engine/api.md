@@ -146,7 +146,9 @@ idênticos entre JS e Python (vetores em `contract/vectors/`).
     observer.
   - `ENDED` aceito que chega a `ended` cancela todos os canais, notifica e
     limpa observers/assinaturas; novo `LOAD` continua possível.
-  - `dispose()` é idempotente: cancela canais pré-existentes, aplica `DISPOSE`
+  - `dispose(event?)` é idempotente: cancela canais pré-existentes, aplica o
+    evento `DISPOSE` (ou o evento explícito passado em `dispose(event)`, ex.:
+    `{type:'DISPOSE', payload:{position}}` para satisfazer o exit de `seeking`)
     com signal novo não rastreado para efeitos de teardown, ignora respostas
     tardias, limpa fila/observers; `subscribe` após dispose lança `Error`;
     `dispatch` após dispose é ignorado.
