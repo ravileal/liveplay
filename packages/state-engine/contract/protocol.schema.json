@@ -15,6 +15,15 @@
     },
     {
       "$ref": "#/$defs/Rejected"
+    },
+    {
+      "$ref": "#/$defs/RequestEnvelope"
+    },
+    {
+      "$ref": "#/$defs/CancelEnvelope"
+    },
+    {
+      "$ref": "#/$defs/ResponseEnvelope"
     }
   ],
   "$defs": {
@@ -114,6 +123,53 @@
         },
         "rejected": {
           "$ref": "#/$defs/Rejected"
+        }
+      }
+    },
+    "RequestEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "key", "epochId", "event"],
+      "properties": {
+        "channel": {
+          "type": "string",
+          "minLength": 1
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1
+        },
+        "epochId": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "event": {
+          "$ref": "#/$defs/Event"
+        }
+      }
+    },
+    "CancelEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel"],
+      "properties": {
+        "channel": {
+          "type": "string",
+          "minLength": 1
+        },
+        "epochId": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "ResponseEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event"],
+      "properties": {
+        "event": {
+          "$ref": "#/$defs/Event"
         }
       }
     }

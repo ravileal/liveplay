@@ -13,7 +13,7 @@ Lint determinístico do contrato:
 
 ```bash
 node packages/state-engine/scripts/check-contract.mjs
-# contrato válido: contract: ok charts=2 schemas=2 vectors=11
+# contrato válido: contract: ok charts=2 schemas=2 vectors=12
 # inválido:        contract: FAIL <CODE> <path> (<file>)
 ```
 
@@ -199,6 +199,40 @@ Definidos em `contract/protocol.schema.json` (`$defs`):
   objeto `Event` completo, conforme `protocol.schema.json`).
 - Em rejeição, `state` é o estado de origem inalterado e `effects` é vazio.
 
+### Envelopes de transporte (`RequestEnvelope`, `CancelEnvelope`, `ResponseEnvelope`)
+
+Definidos no mesmo `protocol.schema.json` e usados pelo runtime cliente e pela
+ponte servidor:
+
+```json
+{ "channel": "seek", "key": "42", "epochId": 2, "event": { "type": "send-seek-demand", "payload": { "position": 42 } } }
+{ "channel": "seek", "epochId": 2 }
+{ "event": { "type": "SEGMENT_READY", "epochId": 2, "payload": { "position": 42 } } }
+```
+
+- `request`: exige `channel`/`key` strings não vazias, `epochId` inteiro `>= 0`
+  e `event` no formato `Event`; nenhum campo extra.
+- `cancel`: exige `channel` string não vazia e aceita `epochId` inteiro `>= 0`
+  opcional; nenhum campo extra (em particular, não aceita `key`).
+- `response`: exige apenas `event` no formato `Event`.
+- Validação, parse e serialização vivem em `js/src/protocol.js` e
+  `python/state_engine/protocol.py`: `validateRequest/Cancel/Response`,
+  `parseRequest/Cancel/Response`, `serializeRequest/Cancel/Response` e
+  equivalentes Python; erros são `ProtocolError { code, path, message }`.
+- Códigos estáveis: `INVALID_ENVELOPE`, `MISSING_FIELD`, `UNKNOWN_FIELD`,
+  `INVALID_FIELD`, `INVALID_JSON` e `DUPLICATE_KEY`. `path` aponta o campo
+  (`channel`, `epochId`, `event.type`, `event.payload`, ...) e `$` para o
+  envelope/JSON inválido.
+- `parse` usa JSON estrito (rejeita JSON malformado, conteúdo extra e chave
+  duplicada); `serialize` valida e emite JSON compacto canônico (chaves
+  ordenadas recursivamente) para paridade JS↔Python. `parse(serialize(x))`
+  preserva todos os campos normalizados.
+- Vetores: `contract/vectors/protocol.json` (válidos e inválidos para os três
+  envelopes, incluindo JSON cru inválido/duplicado), executados pelos testes
+  `contract-protocol.test.mjs` e `test_contract_protocol.py` com comparação
+  cruzada JS↔Python. Detalhes de fluxo/cancelamento/single-flight em
+  `docs/state-engine/runtime-and-bridge.md`.
+
 ## Rejeições
 
 Códigos de rejeição da decisão do reducer:
@@ -364,6 +398,6 @@ Regras compartilhadas mais em `contract/vectors/README.md`:
   (JSON compacto, chaves ordenadas recursivamente) depois de normalizar os
   mesmos campos nos dois lados;
 - vetores são a fonte única de entradas e saídas esperadas; nenhum lado gera o
-  próprio vetor em tempo de teste. Famílias previstas: `fixtures/*.json` (task
-  1.1), `reducer-matrix.json` (tasks 1.2/1.3) e `protocol.json` (task 2.4,
-  incluindo envelopes de transporte request/cancel/response).
+  próprio vetor em tempo de teste. Famílias: `fixtures/*.json` (task 1.1),
+  `reducer-matrix.json` (tasks 1.2/1.3) e `protocol.json` (task 2.4, envelopes
+  request/cancel/response).

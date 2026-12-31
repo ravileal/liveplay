@@ -1,0 +1,934 @@
+[
+  {
+    "id": "request-basic",
+    "kind": "request",
+    "envelope": {
+      "channel": "seek",
+      "key": "42",
+      "epochId": 2,
+      "event": {
+        "type": "send-seek-demand",
+        "payload": {
+          "position": 42
+        }
+      }
+    },
+    "expect": {
+      "valid": true,
+      "value": {
+        "channel": "seek",
+        "key": "42",
+        "epochId": 2,
+        "event": {
+          "type": "send-seek-demand",
+          "payload": {
+            "position": 42
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "request-minimal-event",
+    "kind": "request",
+    "envelope": {
+      "channel": "session",
+      "key": "session",
+      "epochId": 0,
+      "event": {
+        "type": "PING"
+      }
+    },
+    "expect": {
+      "valid": true,
+      "value": {
+        "channel": "session",
+        "key": "session",
+        "epochId": 0,
+        "event": {
+          "type": "PING"
+        }
+      }
+    }
+  },
+  {
+    "id": "request-integral-float-epoch",
+    "kind": "request",
+    "envelope": {
+      "channel": "seek",
+      "key": "12.5",
+      "epochId": 2.0,
+      "event": {
+        "type": "send-seek-demand",
+        "epochId": 3.0,
+        "payload": {
+          "position": "12.5"
+        }
+      }
+    },
+    "expect": {
+      "valid": true,
+      "value": {
+        "channel": "seek",
+        "key": "12.5",
+        "epochId": 2,
+        "event": {
+          "type": "send-seek-demand",
+          "epochId": 3,
+          "payload": {
+            "position": "12.5"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "request-nested-payload",
+    "kind": "request",
+    "envelope": {
+      "channel": "prefetch",
+      "key": "seg001",
+      "epochId": 4,
+      "event": {
+        "type": "PREFETCH",
+        "payload": {
+          "segment": "seg001",
+          "tags": ["a", "b"],
+          "flags": {
+            "transient": false,
+            "count": 0
+          }
+        }
+      }
+    },
+    "expect": {
+      "valid": true,
+      "value": {
+        "channel": "prefetch",
+        "key": "seg001",
+        "epochId": 4,
+        "event": {
+          "type": "PREFETCH",
+          "payload": {
+            "segment": "seg001",
+            "tags": ["a", "b"],
+            "flags": {
+              "transient": false,
+              "count": 0
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "request-invalid-null",
+    "kind": "request",
+    "envelope": null,
+    "expect": {
+      "valid": false,
+      "code": "INVALID_ENVELOPE",
+      "path": "$"
+    }
+  },
+  {
+    "id": "request-invalid-array",
+    "kind": "request",
+    "envelope": [],
+    "expect": {
+      "valid": false,
+      "code": "INVALID_ENVELOPE",
+      "path": "$"
+    }
+  },
+  {
+    "id": "request-missing-channel",
+    "kind": "request",
+    "envelope": {
+      "key": "42",
+      "epochId": 2,
+      "event": {
+        "type": "send-seek-demand"
+      }
+    },
+    "expect": {
+      "valid": false,
+      "code": "MISSING_FIELD",
+      "path": "channel"
+    }
+  },
+  {
+    "id": "request-missing-key",
+    "kind": "request",
+    "envelope": {
+      "channel": "seek",
+      "epochId": 2,
+      "event": {
+        "type": "send-seek-demand"
+      }
+    },
+    "expect": {
+      "valid": false,
+      "code": "MISSING_FIELD",
+      "path": "key"
+    }
+  },
+  {
+    "id": "request-missing-epoch",
+    "kind": "request",
+    "envelope": {
+      "channel": "seek",
+      "key": "42",
+      "event": {
+        "type": "send-seek-demand"
+      }
+    },
+    "expect": {
+      "valid": false,
+      "code": "MISSING_FIELD",
+      "path": "epochId"
+    }
+  },
+  {
+    "id": "request-missing-event",
+    "kind": "request",
+    "envelope": {
+      "channel": "seek",
+      "key": "42",
+      "epochId": 2
+    },
+    "expect": {
+      "valid": false,
+      "code": "MISSING_FIELD",
+      "path": "event"
+    }
+  },
+  {
+    "id": "request-empty-channel",
+    "kind": "request",
+    "envelope": {
+      "channel": "",
+      "key": "42",
+      "epochId": 2,
+      "event": {
+        "type": "send-seek-demand"
+      }
+    },
+    "expect": {
+      "valid": false,
+      "code": "INVALID_FIELD",
+      "path": "channel"
+    }
+  },
+  {
+    "id": "request-nonstring-channel",
+    "kind": "request",
+    "envelope": {
+      "channel": 7,
+      "key": "42",
+      "epochId": 2,
+      "event": {
+        "type": "send-seek-demand"
+      }
+    },
+    "expect": {
+      "valid": false,
+      "code": "INVALID_FIELD",
+      "path": "channel"
+    }
+  },
+  {
+    "id": "request-empty-key",
+    "kind": "request",
+    "envelope": {
+      "channel": "seek",
+      "key": "",
+      "epochId": 2,
+      "event": {
+        "type": "send-seek-demand"
+      }
+    },
+    "expect": {
+      "valid": false,
+      "code": "INVALID_FIELD",
+      "path": "key"
+    }
+  },
+  {
+    "id": "request-nonstring-key",
+    "kind": "request",
+    "envelope": {
+      "channel": "seek",
+      "key": 42,
+      "epochId": 2,
+      "event": {
+        "type": "send-seek-demand"
+      }
+    },
+    "expect": {
+      "valid": false,
+      "code": "INVALID_FIELD",
+      "path": "key"
+    }
+  },
+  {
+    "id": "request-negative-epoch",
+    "kind": "request",
+    "envelope": {
+      "channel": "seek",
+      "key": "42",
+      "epochId": -1,
+      "event": {
+        "type": "send-seek-demand"
+      }
+    },
+    "expect": {
+      "valid": false,
+      "code": "INVALID_FIELD",
+      "path": "epochId"
+    }
+  },
+  {
+    "id": "request-boolean-epoch",
+    "kind": "request",
+    "envelope": {
+      "channel": "seek",
+      "key": "42",
+      "epochId": true,
+      "event": {
+        "type": "send-seek-demand"
+      }
+    },
+    "expect": {
+      "valid": false,
+      "code": "INVALID_FIELD",
+      "path": "epochId"
+    }
+  },
+  {
+    "id": "request-string-epoch",
+    "kind": "request",
+    "envelope": {
+      "channel": "seek",
+      "key": "42",
+      "epochId": "2",
+      "event": {
+        "type": "send-seek-demand"
+      }
+    },
+    "expect": {
+      "valid": false,
+      "code": "INVALID_FIELD",
+      "path": "epochId"
+    }
+  },
+  {
+    "id": "request-fractional-epoch",
+    "kind": "request",
+    "envelope": {
+      "channel": "seek",
+      "key": "42",
+      "epochId": 1.5,
+      "event": {
+        "type": "send-seek-demand"
+      }
+    },
+    "expect": {
+      "valid": false,
+      "code": "INVALID_FIELD",
+      "path": "epochId"
+    }
+  },
+  {
+    "id": "request-extra-field",
+    "kind": "request",
+    "envelope": {
+      "channel": "seek",
+      "key": "42",
+      "epochId": 2,
+      "event": {
+        "type": "send-seek-demand"
+      },
+      "extra": true
+    },
+    "expect": {
+      "valid": false,
+      "code": "UNKNOWN_FIELD",
+      "path": "extra"
+    }
+  },
+  {
+    "id": "request-event-not-object",
+    "kind": "request",
+    "envelope": {
+      "channel": "seek",
+      "key": "42",
+      "epochId": 2,
+      "event": "SEEK"
+    },
+    "expect": {
+      "valid": false,
+      "code": "INVALID_FIELD",
+      "path": "event"
+    }
+  },
+  {
+    "id": "request-event-missing-type",
+    "kind": "request",
+    "envelope": {
+      "channel": "seek",
+      "key": "42",
+      "epochId": 2,
+      "event": {
+        "payload": {}
+      }
+    },
+    "expect": {
+      "valid": false,
+      "code": "MISSING_FIELD",
+      "path": "event.type"
+    }
+  },
+  {
+    "id": "request-event-empty-type",
+    "kind": "request",
+    "envelope": {
+      "channel": "seek",
+      "key": "42",
+      "epochId": 2,
+      "event": {
+        "type": ""
+      }
+    },
+    "expect": {
+      "valid": false,
+      "code": "INVALID_FIELD",
+      "path": "event.type"
+    }
+  },
+  {
+    "id": "request-event-nonstring-type",
+    "kind": "request",
+    "envelope": {
+      "channel": "seek",
+      "key": "42",
+      "epochId": 2,
+      "event": {
+        "type": 1
+      }
+    },
+    "expect": {
+      "valid": false,
+      "code": "INVALID_FIELD",
+      "path": "event.type"
+    }
+  },
+  {
+    "id": "request-event-extra-field",
+    "kind": "request",
+    "envelope": {
+      "channel": "seek",
+      "key": "42",
+      "epochId": 2,
+      "event": {
+        "type": "send-seek-demand",
+        "extra": true
+      }
+    },
+    "expect": {
+      "valid": false,
+      "code": "UNKNOWN_FIELD",
+      "path": "event.extra"
+    }
+  },
+  {
+    "id": "request-event-negative-epoch",
+    "kind": "request",
+    "envelope": {
+      "channel": "seek",
+      "key": "42",
+      "epochId": 2,
+      "event": {
+        "type": "send-seek-demand",
+        "epochId": -3
+      }
+    },
+    "expect": {
+      "valid": false,
+      "code": "INVALID_FIELD",
+      "path": "event.epochId"
+    }
+  },
+  {
+    "id": "request-event-boolean-epoch",
+    "kind": "request",
+    "envelope": {
+      "channel": "seek",
+      "key": "42",
+      "epochId": 2,
+      "event": {
+        "type": "send-seek-demand",
+        "epochId": false
+      }
+    },
+    "expect": {
+      "valid": false,
+      "code": "INVALID_FIELD",
+      "path": "event.epochId"
+    }
+  },
+  {
+    "id": "request-event-payload-array",
+    "kind": "request",
+    "envelope": {
+      "channel": "seek",
+      "key": "42",
+      "epochId": 2,
+      "event": {
+        "type": "send-seek-demand",
+        "payload": [1, 2]
+      }
+    },
+    "expect": {
+      "valid": false,
+      "code": "INVALID_FIELD",
+      "path": "event.payload"
+    }
+  },
+  {
+    "id": "request-event-payload-null",
+    "kind": "request",
+    "envelope": {
+      "channel": "seek",
+      "key": "42",
+      "epochId": 2,
+      "event": {
+        "type": "send-seek-demand",
+        "payload": null
+      }
+    },
+    "expect": {
+      "valid": false,
+      "code": "INVALID_FIELD",
+      "path": "event.payload"
+    }
+  },
+  {
+    "id": "request-event-payload-string",
+    "kind": "request",
+    "envelope": {
+      "channel": "seek",
+      "key": "42",
+      "epochId": 2,
+      "event": {
+        "type": "send-seek-demand",
+        "payload": "position=42"
+      }
+    },
+    "expect": {
+      "valid": false,
+      "code": "INVALID_FIELD",
+      "path": "event.payload"
+    }
+  },
+  {
+    "id": "cancel-minimal",
+    "kind": "cancel",
+    "envelope": {
+      "channel": "seek"
+    },
+    "expect": {
+      "valid": true,
+      "value": {
+        "channel": "seek"
+      }
+    }
+  },
+  {
+    "id": "cancel-with-epoch",
+    "kind": "cancel",
+    "envelope": {
+      "channel": "seek",
+      "epochId": 3
+    },
+    "expect": {
+      "valid": true,
+      "value": {
+        "channel": "seek",
+        "epochId": 3
+      }
+    }
+  },
+  {
+    "id": "cancel-integral-float-epoch",
+    "kind": "cancel",
+    "envelope": {
+      "channel": "prefetch",
+      "epochId": 4.0
+    },
+    "expect": {
+      "valid": true,
+      "value": {
+        "channel": "prefetch",
+        "epochId": 4
+      }
+    }
+  },
+  {
+    "id": "cancel-invalid-array",
+    "kind": "cancel",
+    "envelope": [],
+    "expect": {
+      "valid": false,
+      "code": "INVALID_ENVELOPE",
+      "path": "$"
+    }
+  },
+  {
+    "id": "cancel-missing-channel",
+    "kind": "cancel",
+    "envelope": {
+      "epochId": 3
+    },
+    "expect": {
+      "valid": false,
+      "code": "MISSING_FIELD",
+      "path": "channel"
+    }
+  },
+  {
+    "id": "cancel-empty-channel",
+    "kind": "cancel",
+    "envelope": {
+      "channel": ""
+    },
+    "expect": {
+      "valid": false,
+      "code": "INVALID_FIELD",
+      "path": "channel"
+    }
+  },
+  {
+    "id": "cancel-nonstring-channel",
+    "kind": "cancel",
+    "envelope": {
+      "channel": ["seek"]
+    },
+    "expect": {
+      "valid": false,
+      "code": "INVALID_FIELD",
+      "path": "channel"
+    }
+  },
+  {
+    "id": "cancel-extra-key",
+    "kind": "cancel",
+    "envelope": {
+      "channel": "seek",
+      "key": "42"
+    },
+    "expect": {
+      "valid": false,
+      "code": "UNKNOWN_FIELD",
+      "path": "key"
+    }
+  },
+  {
+    "id": "cancel-null-epoch",
+    "kind": "cancel",
+    "envelope": {
+      "channel": "seek",
+      "epochId": null
+    },
+    "expect": {
+      "valid": false,
+      "code": "INVALID_FIELD",
+      "path": "epochId"
+    }
+  },
+  {
+    "id": "cancel-negative-epoch",
+    "kind": "cancel",
+    "envelope": {
+      "channel": "seek",
+      "epochId": -1
+    },
+    "expect": {
+      "valid": false,
+      "code": "INVALID_FIELD",
+      "path": "epochId"
+    }
+  },
+  {
+    "id": "cancel-boolean-epoch",
+    "kind": "cancel",
+    "envelope": {
+      "channel": "seek",
+      "epochId": true
+    },
+    "expect": {
+      "valid": false,
+      "code": "INVALID_FIELD",
+      "path": "epochId"
+    }
+  },
+  {
+    "id": "cancel-string-epoch",
+    "kind": "cancel",
+    "envelope": {
+      "channel": "seek",
+      "epochId": "3"
+    },
+    "expect": {
+      "valid": false,
+      "code": "INVALID_FIELD",
+      "path": "epochId"
+    }
+  },
+  {
+    "id": "cancel-fractional-epoch",
+    "kind": "cancel",
+    "envelope": {
+      "channel": "seek",
+      "epochId": 2.5
+    },
+    "expect": {
+      "valid": false,
+      "code": "INVALID_FIELD",
+      "path": "epochId"
+    }
+  },
+  {
+    "id": "response-basic",
+    "kind": "response",
+    "envelope": {
+      "event": {
+        "type": "SEGMENT_READY",
+        "epochId": 2,
+        "payload": {
+          "position": 42
+        }
+      }
+    },
+    "expect": {
+      "valid": true,
+      "value": {
+        "event": {
+          "type": "SEGMENT_READY",
+          "epochId": 2,
+          "payload": {
+            "position": 42
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "response-minimal-event",
+    "kind": "response",
+    "envelope": {
+      "event": {
+        "type": "DONE"
+      }
+    },
+    "expect": {
+      "valid": true,
+      "value": {
+        "event": {
+          "type": "DONE"
+        }
+      }
+    }
+  },
+  {
+    "id": "response-integral-float-epoch",
+    "kind": "response",
+    "envelope": {
+      "event": {
+        "type": "SEGMENT_READY",
+        "epochId": 5.0,
+        "payload": {
+          "label": "segmento"
+        }
+      }
+    },
+    "expect": {
+      "valid": true,
+      "value": {
+        "event": {
+          "type": "SEGMENT_READY",
+          "epochId": 5,
+          "payload": {
+            "label": "segmento"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "response-invalid-string",
+    "kind": "response",
+    "envelope": "DONE",
+    "expect": {
+      "valid": false,
+      "code": "INVALID_ENVELOPE",
+      "path": "$"
+    }
+  },
+  {
+    "id": "response-missing-event",
+    "kind": "response",
+    "envelope": {},
+    "expect": {
+      "valid": false,
+      "code": "MISSING_FIELD",
+      "path": "event"
+    }
+  },
+  {
+    "id": "response-extra-field",
+    "kind": "response",
+    "envelope": {
+      "event": {
+        "type": "DONE"
+      },
+      "channel": "seek"
+    },
+    "expect": {
+      "valid": false,
+      "code": "UNKNOWN_FIELD",
+      "path": "channel"
+    }
+  },
+  {
+    "id": "response-event-null",
+    "kind": "response",
+    "envelope": {
+      "event": null
+    },
+    "expect": {
+      "valid": false,
+      "code": "INVALID_FIELD",
+      "path": "event"
+    }
+  },
+  {
+    "id": "response-event-missing-type",
+    "kind": "response",
+    "envelope": {
+      "event": {
+        "payload": {}
+      }
+    },
+    "expect": {
+      "valid": false,
+      "code": "MISSING_FIELD",
+      "path": "event.type"
+    }
+  },
+  {
+    "id": "response-event-extra-field",
+    "kind": "response",
+    "envelope": {
+      "event": {
+        "type": "DONE",
+        "extra": true
+      }
+    },
+    "expect": {
+      "valid": false,
+      "code": "UNKNOWN_FIELD",
+      "path": "event.extra"
+    }
+  },
+  {
+    "id": "response-event-payload-array",
+    "kind": "response",
+    "envelope": {
+      "event": {
+        "type": "SEGMENT_READY",
+        "payload": []
+      }
+    },
+    "expect": {
+      "valid": false,
+      "code": "INVALID_FIELD",
+      "path": "event.payload"
+    }
+  },
+  {
+    "id": "response-event-negative-epoch",
+    "kind": "response",
+    "envelope": {
+      "event": {
+        "type": "SEGMENT_READY",
+        "epochId": -1
+      }
+    },
+    "expect": {
+      "valid": false,
+      "code": "INVALID_FIELD",
+      "path": "event.epochId"
+    }
+  },
+  {
+    "id": "response-event-boolean-epoch",
+    "kind": "response",
+    "envelope": {
+      "event": {
+        "type": "SEGMENT_READY",
+        "epochId": true
+      }
+    },
+    "expect": {
+      "valid": false,
+      "code": "INVALID_FIELD",
+      "path": "event.epochId"
+    }
+  },
+  {
+    "id": "response-event-string-epoch",
+    "kind": "response",
+    "envelope": {
+      "event": {
+        "type": "SEGMENT_READY",
+        "epochId": "2"
+      }
+    },
+    "expect": {
+      "valid": false,
+      "code": "INVALID_FIELD",
+      "path": "event.epochId"
+    }
+  },
+  {
+    "id": "request-raw-invalid-json",
+    "kind": "request",
+    "raw": "{",
+    "expect": {
+      "valid": false,
+      "code": "INVALID_JSON",
+      "path": "$"
+    }
+  },
+  {
+    "id": "cancel-raw-duplicate-key",
+    "kind": "cancel",
+    "raw": "{\"channel\":\"seek\",\"channel\":\"seek\"}",
+    "expect": {
+      "valid": false,
+      "code": "DUPLICATE_KEY",
+      "path": "channel"
+    }
+  },
+  {
+    "id": "response-raw-trailing-content",
+    "kind": "response",
+    "raw": "{\"event\":{\"type\":\"DONE\"}} extra",
+    "expect": {
+      "valid": false,
+      "code": "INVALID_JSON",
+      "path": "$"
+    }
+  }
+]

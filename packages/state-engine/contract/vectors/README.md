@@ -37,8 +37,16 @@ lados pode gerar o próprio vetor em tempo de teste.
     valor/shape) e `effects: []`. `epochId` numérico integral (`2.0`) é aceito
     e normalizado para inteiro (`2`); não-integral, negativo, NaN/Infinity,
     booleano ou string são rejeitados (ver `docs/state-engine/protocol.md`).
-- `protocol.json` (Task 2.4) — envelopes de request, cancel e response, válidos
-  e inválidos, com o código estável esperado.
+- `protocol.json` (Task 2.4) — lista de vetores
+  `{ "id", "kind", "envelope" | "raw", "expect" }` para os envelopes `request`
+  (`{channel, key, epochId, event}`), `cancel` (`{channel, epochId?}`) e
+  `response` (`{event}`). Envelopes válidos esperam `{"valid": true, "value":
+  <cópia normalizada>}` (epoch integral em float vira inteiro); inválidos
+  esperam `{"valid": false, "code", "path"}` com os códigos estáveis
+  `INVALID_ENVELOPE`, `MISSING_FIELD`, `UNKNOWN_FIELD`, `INVALID_FIELD`,
+  `INVALID_JSON` ou `DUPLICATE_KEY`. Vetores com `raw` exercitam parse JSON
+  estrito (malformado, chave duplicada, conteúdo extra). A serialização
+  canônica é JSON compacto com chaves ordenadas recursivamente.
 - `scenarios` de jornada ficam em `test-harness/scenarios/`, não aqui.
 
 ## Regras de serialização

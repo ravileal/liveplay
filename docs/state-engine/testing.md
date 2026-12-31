@@ -144,7 +144,9 @@ read-only → commit.
 - Fixtures inválidos de chart comparam `code`/`path` idênticos nos dois lados
   (`UNKNOWN_TARGET`, `UNKNOWN_EVENT`, `MISSING_EFFECT_KEY`, ...).
 - Famílias: `fixtures/*.json` (task 1.1), `reducer-matrix.json` (1.2/1.3),
-  `protocol.json` (2.4).
+  `protocol.json` (2.4, validado nos dois idiomas com comparação cruzada de
+  serialização canônica e `code`/`path`; integração cliente↔fake server em
+  `js/tests/integration-client-server.test.mjs`).
 
 ## Jornadas de domínio
 
@@ -177,7 +179,9 @@ positivo/negativo, snapshots repetidos e ausência de vazamento.
 
 - **JS:** `test-harness/js/fake-clock.js` (tempo virtual, timers ordenados por
   tempo e id), `deferred.js`, `fake-transport.js` (promises controladas),
-  `recording-observer.js`. Futuros: `scripted-server.js`, `stdio-transport.js`.
+  `recording-observer.js`, `scripted-server.js` (fake server protocolado com
+  single-flight, latência/out-of-order e cancel por canal/epoch).
+  Futuros: `stdio-transport.js`.
 - **Python:** `test-harness/python/fake_clock.py` (tempo virtual em ms, ordem
   por tempo e id), futuros `fake_worker.py`, `recording_client.py`,
   `server_stdio.py`.
@@ -199,7 +203,7 @@ bash packages/state-engine/scripts/test-all.sh
 # STATE-ENGINE: PASS <n> tests (pytest <a>, node <b>)
 
 node packages/state-engine/scripts/check-contract.mjs
-# contract: ok charts=2 schemas=2 vectors=11
+# contract: ok charts=2 schemas=2 vectors=12
 
 bash packages/state-engine/scripts/verify-isolation.sh
 # verify-isolation: PASS extracted test-all

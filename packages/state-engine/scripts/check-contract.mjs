@@ -20,7 +20,16 @@ const REQUIRED_SCHEMAS = [
   {
     file: "protocol.schema.json",
     requiredKeys: ["$schema", "$defs"],
-    requiredDefs: ["State", "Event", "Effect", "Decision", "Rejected"],
+    requiredDefs: [
+      "State",
+      "Event",
+      "Effect",
+      "Decision",
+      "Rejected",
+      "RequestEnvelope",
+      "CancelEnvelope",
+      "ResponseEnvelope",
+    ],
   },
 ];
 

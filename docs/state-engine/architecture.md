@@ -16,8 +16,9 @@ contrato JSON v1 vive em `packages/state-engine/contract/`.
 - Integração no liveplay só existe nas ondas 5 (servidor) e 6 (player), atrás
   de flag com default desligado; até o fim da onda 4 o módulo é autocontido.
 - Estado atual da implementação: ondas 0 e 1 concluídas e camadas 3 (runtime
-  cliente, fase 2.1), 4 (ponte servidor, fase 2.2) e 5 (strategies, fase 2.3)
-  implementadas.
+  cliente, fase 2.1), 4 (ponte servidor, fase 2.2), 5 (strategies, fase 2.3) e
+  protocolo/serialização + integração fake cliente↔servidor (fase 2.4)
+  implementados.
 
 ## Camadas
 
@@ -205,7 +206,9 @@ REQUEST(channel, key, payload)
 ## Documentos relacionados
 
 - `docs/state-engine/protocol.md` — formato do chart, evento, efeito, decisão,
-  rejeições e serialização JSON.
+  envelopes de transporte, rejeições e serialização JSON.
+- `docs/state-engine/runtime-and-bridge.md` — fluxo cliente↔servidor, protocolo
+  estrito, cancelamento, single-flight, invariantes e fake server.
 - `docs/state-engine/testing.md` — pirâmide de testes, antes/durante/depois,
   matriz e jornadas determinísticas.
 - `packages/state-engine/README.md` — comandos do módulo e estrutura atual.

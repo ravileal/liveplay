@@ -13,7 +13,7 @@ qualquer integração com o runtime do liveplay.
 - `contract/` — schemas, charts de referência, vetores e fixtures compartilhados (`vectors/fixtures/*.json`).
 - `js/` — pacote `@ravileal/state-engine` (ESM, sem dependências runtime).
 - `python/` — pacote `state-engine` / `state_engine` (stdlib apenas).
-- `test-harness/` — relógio virtual, deferred, observer/transporte falsos e futuros cenários.
+- `test-harness/` — relógio virtual, deferred, observer/transporte falsos, fake server protocolado e futuros cenários.
 - `scripts/test-all.sh` — roda pytest e `node --test` do módulo e imprime a linha final com contagens reais.
 - `scripts/verify-isolation.sh` — varre o núcleo por imports/relógio proibidos e roda `test-all.sh` numa cópia temporária do módulo.
 
