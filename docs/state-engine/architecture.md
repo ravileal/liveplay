@@ -15,11 +15,9 @@ contrato JSON v1 vive em `packages/state-engine/contract/`.
   relógio real nem `random` global. I/O pertence ao runtime/bridge.
 - Integração no liveplay só existe nas ondas 5 (servidor) e 6 (player), atrás
   de flag com default desligado; até o fim da onda 4 o módulo é autocontido.
-- Estado atual da implementação: ondas 0 e 1 em curso (esqueleto, contrato v1,
-  harness determinístico, validação de definição e núcleo puro reducer/epoch).
-  As camadas 3–5 abaixo descrevem o contrato arquitetural que as ondas 2–3
-  implementam; a camada 1 (definição) e a camada 2 (núcleo puro) já têm
-  implementação JS/Python equivalente.
+- Estado atual da implementação: ondas 0 e 1 concluídas e camada 3 (runtime
+  cliente) implementada na fase 2.1; as camadas 4–5 abaixo descrevem o
+  contrato arquitetural que as fases 2.2–2.4 e a onda 3 implementam.
 
 ## Camadas
 
@@ -72,17 +70,40 @@ contrato JSON v1 vive em `packages/state-engine/contract/`.
 
 ### 3. Ponte cliente
 
-- O runtime executa o reducer de forma síncrona e serializada; efeitos são
-  despachados ao transporte injetado (`transport.send(effect, { signal, epochId, key, channel })`).
-- Toda resposta assíncrona reentra na fila como evento; nunca altera estado
-  diretamente. Resposta de epoch antigo é descartada pelo reducer (`STALE_EPOCH`).
+- `createRuntime({ definition, chartId, transport, clock, id, observer })` exige
+  `chartId` explícito (sem inferência por estado) e devolve
+  `{ dispatch, getState, subscribe, activeChannels, dispose }`; `getState`
+  devolve cópia profunda e `dispatch` retorna o estado corrente após drenar a
+  fila.
+- O runtime executa o reducer de forma síncrona e serializada (evento
+  reentrante despachado pelo observer entra na fila e só roda depois do evento
+  atual); efeitos são despachados ao transporte injetado
+  (`transport.send(effect, { signal, epochId, key, channel })`).
+- Efeito com `op: "cancel"` é tratado pelo próprio runtime (cancela o canal via
+  registry, sem chamada ao transporte); os demais efeitos abrem um token ativo
+  no canal e o cancelamento ativo aborta o token anterior antes de iniciar outro
+  no mesmo `channel`.
+- Toda resposta assíncrona reentra na fila como evento via microtarefas; nunca
+  altera estado diretamente. Resposta de epoch antigo é descartada pelo reducer
+  (`STALE_EPOCH`) e eventos rejeitados não notificam observer nem geram
+  efeitos; o observer recebe `{ previousState, state, event, effects }` apenas
+  em transições aceitas.
 - `CancellationRegistry`: no máximo um pedido ativo por `channel`. Novo efeito no
   mesmo canal aborta o token anterior (`AbortSignal`) antes de iniciar o novo.
   `exit` cancela somente o canal correspondente; `dispose` chama `cancelAll`.
 - `Observer`: notifica `{ state, previousState, event, effects }`; falha de um
-  assinante é isolada e não derruba o motor nem os demais assinantes.
-- `dispose` cancela canais, limpa timers/observadores/assinaturas e ignora
-  promises pendentes; chamadas reentrantes do observer respeitam a fila.
+  assinante é isolada e reportada (`onError` opcional e retorno de `emit`) sem
+  derrubar o motor nem os demais assinantes. `createObserver().size` é o número
+  de assinaturas ativas.
+- `dispose` processa o evento `DISPOSE` quando possível e, mesmo que o reducer o
+  rejeite (ex.: `seeking` sem `payload.position`, onde o exit usa `keyFrom`),
+  cancela todos os canais, limpa a fila, limpa observadores/assinaturas e ignora
+  promises/eventos tardios. É idempotente; `dispatch` após dispose é ignorado e
+  `subscribe` após dispose falha explicitamente. O runtime atual não agenda
+  timers próprios (o `clock` injetado é aceito/validado para efeitos temporizados
+  futuros), então não deixa timer pendente.
+- Chamadas reentrantes do observer respeitam a fila; `dispose` chamado durante o
+  drain não chama o reducer reentrantemente e cancela/limpa imediatamente.
 
 ### 4. Ponte servidor
 

@@ -76,7 +76,11 @@ read-only → commit.
 - Observer recebe `{ state, previousState, event, effects }`; assinante que
   lança exceção não derruba a fila nem os demais; unsubscribe para notificações.
 - `dispose` cancela todos os canais, limpa timers/observers/assinaturas e
-  ignora promise pendente.
+  ignora promise pendente; mesmo quando o reducer rejeita `DISPOSE` (ex.:
+  `seeking` sem `payload.position`), o teardown de canais/observers acontece
+  independentemente e respostas tardias não mudam estado nem notificam.
+- `activeChannels()` do runtime/registry zera após conclusão, cancelamento e
+  dispose; efeito `op: "cancel"` não é enviado ao transporte.
 
 ### Server bridge e single-flight (integração concorrente)
 
