@@ -85,9 +85,15 @@ export function checkCoverage(contractDir = DEFAULT_CONTRACT_DIR) {
     .map((vector) => vector.id)
     .filter((id) => !validMatches.has(id));
   for (const id of missingIds) errors.push({ code: "MISSING_VECTOR", id });
-  errors.sort((left, right) =>
-    left.id === right.id ? left.code.localeCompare(right.code) : left.id.localeCompare(right.id),
-  );
+  const compareCodepoint = (left, right) => {
+    if (left < right) return -1;
+    if (left > right) return 1;
+    return 0;
+  };
+  errors.sort((left, right) => {
+    const idOrder = compareCodepoint(left.id, right.id);
+    return idOrder === 0 ? compareCodepoint(left.code, right.code) : idOrder;
+  });
 
   let transitions = 0;
   let forbidden = 0;

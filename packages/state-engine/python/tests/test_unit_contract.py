@@ -253,6 +253,19 @@ def test_invalid_chart_is_rejected_with_stable_code(name, code, path, mutate) ->
     assert chart == before
 
 
+def test_huge_integer_version_is_rejected_with_invalid_chart() -> None:
+    for version in (10**400, -(10**400), int("1" * 500)):
+        chart = valid_chart()
+        chart["version"] = version
+        before = copy.deepcopy(chart)
+        assert lint_statechart(chart) == [{"code": "INVALID_CHART", "path": "version"}]
+        with pytest.raises(StatechartError) as excinfo:
+            validate_statechart(chart)
+        assert excinfo.value.code == "INVALID_CHART"
+        assert excinfo.value.path == "version"
+        assert chart == before
+
+
 def test_reference_chart_client_player_loads_and_validates() -> None:
     chart = read_json(CHARTS_DIR / "client-player.json")
     assert lint_statechart(chart) == []

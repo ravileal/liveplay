@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { loadDefinition } from "../src/definition.js";
+import { createDefinition, loadDefinition } from "../src/definition.js";
 import { createReducer } from "../src/reducer.js";
 
 const TESTS_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -247,6 +247,138 @@ test("check-coverage fails with missing=1 when a valid or forbidden vector is re
       assert.notEqual(result.status, 0, `removing ${scenario.removed} must fail coverage`);
       assert.equal(result.stdout.trim(), scenario.expected);
       assert.match(result.stderr, new RegExp(scenario.removed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    }
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
+
+function nestedKeyFromChart(keyFrom) {
+  return {
+    id: "nestedPayload",
+    version: 1,
+    initial: "idle",
+    events: ["GO"],
+    channels: { work: { keyFrom } },
+    states: { idle: {}, done: {} },
+    transitions: [
+      {
+        from: "idle",
+        event: "GO",
+        target: "done",
+        effects: [{ op: "do-work", channel: "work", args: {} }],
+      },
+    ],
+  };
+}
+
+test("generator builds nested payload objects for multi-segment keyFrom paths", async () => {
+  const { buildMatrixForDefinition } = await import("../../scripts/generate-vectors.mjs");
+  const definition = createDefinition({ charts: [nestedKeyFromChart("payload.seg1.part2")] });
+  const matrix = buildMatrixForDefinition(definition);
+  assert.equal(matrix.length, 2);
+  const valid = matrix.find((vector) => vector.id === "nestedPayload:idle:GO");
+  assert.deepEqual(valid.event, { type: "GO", payload: { seg1: { part2: "part002" } } });
+  assert.deepEqual(valid.expect.effects, [
+    { op: "do-work", channel: "work", key: "part002", args: {}, epochId: 0 },
+  ]);
+  const forbidden = matrix.find((vector) => vector.id === "nestedPayload:done:GO");
+  assert.deepEqual(forbidden.event.payload, { seg1: { part2: "part002" } });
+  assert.equal(forbidden.expect.rejected.code, "INVALID_TRANSITION");
+});
+
+test("generator rejects an unknown sample payload path with a clear error", async () => {
+  const { buildMatrixForDefinition } = await import("../../scripts/generate-vectors.mjs");
+  const definition = createDefinition({ charts: [nestedKeyFromChart("payload.unknown.deep")] });
+  assert.throws(
+    () => buildMatrixForDefinition(definition),
+    /No deterministic sample payload value for payload\.unknown\.deep/,
+  );
+});
+
+test("shared transition resolver agrees with the reducer on every state × event pair", async () => {
+  const { resolveTransition } = await import("../src/transition.js");
+  const reducers = Object.fromEntries(
+    Object.keys(definition.charts)
+      .sort()
+      .map((chartId) => [chartId, createReducer(definition, chartId)]),
+  );
+  for (const vector of vectors) {
+    const chart = definition.charts[vector.chart];
+    const resolved = resolveTransition(
+      chart,
+      vector.state.value,
+      vector.event,
+      vector.state.context,
+    );
+    const decision = reducers[vector.chart](clone(vector.state), clone(vector.event));
+    if ("rejected" in decision) {
+      assert.equal(decision.rejected.code, "INVALID_TRANSITION", vector.id);
+      assert.equal(resolved, null, vector.id);
+      continue;
+    }
+    assert.ok(resolved, vector.id);
+    assert.equal(resolved.target, decision.state.value, vector.id);
+    assert.equal(resolved.transition.event, vector.event.type, vector.id);
+  }
+});
+
+test("check-coverage fails with stable codes for tampered, duplicate and unexpected vectors", () => {
+  const tempRoot = mkdtempSync(path.join(os.tmpdir(), "state-engine-coverage-errors-"));
+  try {
+    const contractDir = path.join(tempRoot, "contract");
+    cpSync(CONTRACT_DIR, contractDir, { recursive: true });
+    const matrixFile = path.join(contractDir, "vectors", "reducer-matrix.json");
+
+    const tampered = clone(vectors);
+    tampered[0].expect.state.epochId = 99;
+    const duplicate = [...clone(vectors), clone(vectors[0])];
+    const unexpected = [
+      ...clone(vectors),
+      {
+        id: "clientPlayer:idle:NOPE",
+        chart: "clientPlayer",
+        state: { value: "idle", context: {}, epochId: 0 },
+        event: { type: "NOPE" },
+        expect: { state: { value: "idle", context: {}, epochId: 0 }, effects: [] },
+      },
+    ];
+    const cases = [
+      {
+        matrix: tampered,
+        code: "MISMATCH_VECTOR",
+        id: vectors[0].id,
+        expectedLine:
+          "coverage: states=21 transitions=94 forbidden=133 covered=227 missing=1",
+      },
+      {
+        matrix: duplicate,
+        code: "DUPLICATE_VECTOR",
+        id: vectors[0].id,
+        expectedLine:
+          "coverage: states=21 transitions=95 forbidden=133 covered=228 missing=0",
+      },
+      {
+        matrix: unexpected,
+        code: "UNEXPECTED_VECTOR",
+        id: "clientPlayer:idle:NOPE",
+        expectedLine:
+          "coverage: states=21 transitions=95 forbidden=133 covered=228 missing=0",
+      },
+    ];
+    for (const scenario of cases) {
+      writeFileSync(matrixFile, `${JSON.stringify(scenario.matrix, null, 2)}\n`);
+      const result = spawnSync(
+        process.execPath,
+        [COVERAGE_SCRIPT, "--contract-dir", contractDir],
+        { cwd: MODULE_ROOT, encoding: "utf8" },
+      );
+      assert.notEqual(result.status, 0, scenario.code);
+      assert.equal(result.stdout.trim(), scenario.expectedLine, scenario.code);
+      assert.match(
+        result.stderr,
+        new RegExp(`coverage: FAIL ${scenario.code} ${scenario.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`),
+      );
     }
   } finally {
     rmSync(tempRoot, { recursive: true, force: true });

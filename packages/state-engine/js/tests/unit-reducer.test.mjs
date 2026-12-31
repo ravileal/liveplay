@@ -669,8 +669,13 @@ test("integral numeric epochId is accepted and normalized before bumping", () =>
 });
 
 test("reducer and epoch sources stay free of clock, random, timers, I/O and foreign imports", () => {
-  const allowed = new Set(["./definition.js", "./epoch.js"]);
-  for (const name of ["reducer.js", "epoch.js"]) {
+  const allowedBySource = {
+    "reducer.js": new Set(["./definition.js", "./epoch.js", "./transition.js"]),
+    "epoch.js": new Set(),
+    "transition.js": new Set(),
+  };
+  for (const name of ["reducer.js", "epoch.js", "transition.js"]) {
+    const allowed = allowedBySource[name];
     const source = readFileSync(path.join(SRC_DIR, name), "utf8");
     for (const pattern of [
       /\bDate\b/,

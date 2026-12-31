@@ -275,6 +275,27 @@ for (const fixture of INVALID_CASES) {
   });
 }
 
+test("huge numeric version is rejected without overflowing", () => {
+  const versions = [
+    Number.MAX_SAFE_INTEGER + 1,
+    Number.MAX_VALUE,
+    10 ** 400,
+    JSON.parse(`{"version":${"1"}${"0".repeat(400)}}`).version,
+  ];
+  for (const version of versions) {
+    const chart = validChart();
+    chart.version = version;
+    assert.deepEqual(lintStatechart(chart), [{ code: "INVALID_CHART", path: "version" }]);
+    assert.throws(
+      () => validateStatechart(chart),
+      (error) =>
+        error instanceof StatechartError &&
+        error.code === "INVALID_CHART" &&
+        error.path === "version",
+    );
+  }
+});
+
 test("reference chart clientPlayer loads and validates", () => {
   const chart = readJson(path.join(CHARTS_DIR, "client-player.json"));
   assert.deepEqual(lintStatechart(chart), []);

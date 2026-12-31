@@ -231,7 +231,7 @@ def lint_statechart(chart: object) -> list[dict]:
     if (
         isinstance(version, bool)
         or not isinstance(version, (int, float))
-        or not math.isfinite(version)
+        or (isinstance(version, float) and not math.isfinite(version))
         or version != 1
     ):
         add("INVALID_CHART", "version")

@@ -258,6 +258,14 @@ test("chart version accepts only numeric 1 and rejects bool, string and other nu
   const parsed = parseStatechartJson(JSON.stringify(validChart()).replace('"version":1', '"version":1.0'));
   assert.equal(parsed.version, 1);
   assert.deepEqual(lintStatechart(parsed), []);
+
+  const hugeRaw = JSON.stringify(validChart()).replace(
+    '"version":1',
+    `"version":${"1"}${"0".repeat(400)}`,
+  );
+  const hugeParsed = parseStatechartJson(hugeRaw);
+  assert.equal(hugeParsed.version, Number.POSITIVE_INFINITY);
+  assert.deepEqual(lintStatechart(hugeParsed), [{ code: "INVALID_CHART", path: "version" }]);
 });
 
 test("resolveEffectKey formats numbers and rejects non-finite values", () => {

@@ -24,7 +24,7 @@ Objeto JSON com chaves conhecidas apenas (`additionalProperties: false`):
 | Campo | Tipo | Regra |
 |---|---|---|
 | `id` | string | não vazio, único entre charts |
-| `version` | numérico integral | exatamente `1` (`const: 1`; `1.0` equivale a `1`, booleano/string/outro número é rejeitado) |
+| `version` | número | exatamente `1` (`const: 1`; `1` e `1.0` são aceitos como o mesmo número `1`; booleano, string, não finito e qualquer outro número — inclusive inteiro gigante — é rejeitado) |
 | `initial` | string | caminho de estado existente |
 | `events` | array de strings | nomes não vazios, únicos, pelo menos 1 |
 | `channels` | objeto | nome do canal → `{}` ou `{ "keyFrom": "payload.<campo>" }` |
@@ -265,7 +265,7 @@ lista de lint):
 
 | Código | Causa |
 |---|---|
-| `INVALID_CHART` | estrutura/tipo inválido, campo desconhecido ou `version` diferente de `1` numérico (`1.0` é aceito como `1`; booleano/string/não finito rejeitados) |
+| `INVALID_CHART` | estrutura/tipo inválido, campo desconhecido ou `version` diferente do número `1` (`1`/`1.0` aceitos; booleano/string/não finito/outro número, inclusive inteiro gigante, rejeitados) |
 | `MISSING_INITIAL` | chart sem `initial` ou estado com `substates` sem `initial` |
 | `UNKNOWN_STATE` | `initial`, `from` ou `initial` de subestado aponta estado inexistente |
 | `UNKNOWN_TARGET` | `target` de transição não existe no chart |
@@ -325,8 +325,12 @@ node packages/state-engine/scripts/check-coverage.mjs            # cobertura + v
 O gerador percorre cada chart em ordem estável (`id` do chart, estados em
 pré-ordem, eventos na ordem declarada), monta o payload determinístico a partir
 das guardas e canais `keyFrom` do chart (valores de amostra fixos em
-`SAMPLE_PAYLOAD_VALUES`) e calcula `expect` com o reducer JS puro; não usa
-relógio, `random` nem rede. `check-coverage.mjs` recalcula a matriz esperada e
+`SAMPLE_PAYLOAD_VALUES`, com caminhos multi-segmento montados como objetos
+aninhados) e calcula `expect` com o reducer JS puro. A resolução de
+transição/guardas/alvo/ordem `exit`/`entry` é a mesma função pura interna
+`js/src/transition.js` importada pelo reducer e pelo gerador; um teste de
+consistência compara `resolveTransition` contra o reducer nos 228 pares estado
+× evento. O gerador não usa relógio, `random` nem rede. `check-coverage.mjs` recalcula a matriz esperada e
 compara cada vetor commitado, então qualquer vetor ausente, extra, duplicado ou
 divergente do chart falha o comando. A linha estável de saída é:
 

@@ -10,6 +10,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { loadDefinition } from "../js/src/definition.js";
 import { createReducer } from "../js/src/reducer.js";
+import { resolveTransition, stateAt } from "../js/src/transition.js";
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_CONTRACT_DIR = path.resolve(SCRIPT_DIR, "../contract");
@@ -18,6 +19,7 @@ const SAMPLE_PAYLOAD_VALUES = {
   "payload.position": 42,
   "payload.segment": "seg001",
   "payload.transient": true,
+  "payload.seg1.part2": "part002",
 };
 
 function isObject(value) {
@@ -28,23 +30,6 @@ function cloneJson(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
-function deepEqual(left, right) {
-  if (left === right) return true;
-  if (Array.isArray(left) || Array.isArray(right)) {
-    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) {
-      return false;
-    }
-    return left.every((item, index) => deepEqual(item, right[index]));
-  }
-  if (isObject(left) && isObject(right)) {
-    const leftKeys = Object.keys(left);
-    const rightKeys = Object.keys(right);
-    if (leftKeys.length !== rightKeys.length) return false;
-    return leftKeys.every((key) => Object.hasOwn(right, key) && deepEqual(left[key], right[key]));
-  }
-  return false;
-}
-
 function sampleValue(payloadPath) {
   if (!Object.hasOwn(SAMPLE_PAYLOAD_VALUES, payloadPath)) {
     throw new Error(`No deterministic sample payload value for ${payloadPath}`);
@@ -52,11 +37,42 @@ function sampleValue(payloadPath) {
   return SAMPLE_PAYLOAD_VALUES[payloadPath];
 }
 
+function payloadSegments(payloadPath) {
+  if (typeof payloadPath !== "string" || !payloadPath.startsWith("payload.")) return null;
+  const segments = payloadPath.slice("payload.".length).split(".");
+  if (segments.some((segment) => segment.length === 0)) return null;
+  return segments;
+}
+
+function setPayloadPath(payload, payloadPath, value) {
+  const segments = payloadSegments(payloadPath);
+  if (segments === null) return;
+  let current = payload;
+  for (const segment of segments.slice(0, -1)) {
+    if (!Object.hasOwn(current, segment)) current[segment] = {};
+    else if (!isObject(current[segment])) {
+      throw new Error(`Payload path ${payloadPath} conflicts with non-object segment ${segment}`);
+    }
+    current = current[segment];
+  }
+  const leaf = segments[segments.length - 1];
+  if (!Object.hasOwn(current, leaf)) current[leaf] = value;
+}
+
 function assignPayloadPath(payload, payloadPath) {
-  if (!payloadPath.startsWith("payload.")) return;
-  const key = payloadPath.slice("payload.".length);
-  if (Object.hasOwn(payload, key)) return;
-  payload[key] = sampleValue(payloadPath);
+  const segments = payloadSegments(payloadPath);
+  if (segments === null) return;
+  let current = payload;
+  for (const segment of segments.slice(0, -1)) {
+    if (!Object.hasOwn(current, segment)) current[segment] = {};
+    else if (!isObject(current[segment])) {
+      throw new Error(`Payload path ${payloadPath} conflicts with non-object segment ${segment}`);
+    }
+    current = current[segment];
+  }
+  const leaf = segments[segments.length - 1];
+  if (Object.hasOwn(current, leaf)) return;
+  current[leaf] = sampleValue(payloadPath);
 }
 
 function collectStates(chart) {
@@ -73,110 +89,6 @@ function collectStates(chart) {
 }
 
 export { collectStates };
-
-function stateAt(chart, statePath) {
-  if (!isObject(chart) || typeof statePath !== "string" || statePath.length === 0) return null;
-  let states = chart.states;
-  let state = null;
-  for (const name of statePath.split(".")) {
-    if (!isObject(states) || !Object.hasOwn(states, name) || !isObject(states[name])) {
-      return null;
-    }
-    state = states[name];
-    states = state.substates;
-  }
-  return state;
-}
-
-function resolveLeaf(chart, startPath) {
-  let currentPath = startPath;
-  let state = stateAt(chart, currentPath);
-  if (!state) return null;
-  let steps = 0;
-  while (isObject(state.substates) && Object.keys(state.substates).length > 0) {
-    const initial = state.initial;
-    if (
-      typeof initial !== "string" ||
-      !Object.hasOwn(state.substates, initial) ||
-      !isObject(state.substates[initial])
-    ) {
-      return null;
-    }
-    currentPath = `${currentPath}.${initial}`;
-    state = state.substates[initial];
-    steps += 1;
-    if (steps > 1024) return null;
-  }
-  return currentPath;
-}
-
-function ancestorsOf(statePath) {
-  const parts = statePath.split(".");
-  const result = [];
-  for (let end = parts.length; end >= 1; end -= 1) {
-    result.push(parts.slice(0, end).join("."));
-  }
-  return result;
-}
-
-function chainOf(statePath) {
-  const parts = statePath.split(".");
-  return parts.map((_, index) => parts.slice(0, index + 1).join("."));
-}
-
-function readScopePath(event, payload, dottedPath) {
-  if (typeof dottedPath !== "string" || dottedPath.length === 0) {
-    return { found: false, value: undefined };
-  }
-  const scope = {
-    type: event.type,
-    payload: isObject(payload) ? payload : {},
-    context: {},
-  };
-  let current = scope;
-  for (const part of dottedPath.split(".")) {
-    if (!isObject(current) || !Object.hasOwn(current, part)) {
-      return { found: false, value: undefined };
-    }
-    current = current[part];
-  }
-  return { found: true, value: current };
-}
-
-function guardPasses(chart, guardName, event, payload) {
-  const guards = isObject(chart.guards) ? chart.guards : {};
-  if (typeof guardName !== "string" || !Object.hasOwn(guards, guardName)) return false;
-  const guard = guards[guardName];
-  if (!isObject(guard) || typeof guard.path !== "string") return false;
-  const { found, value } = readScopePath(event, payload, guard.path);
-  if (guard.op === "exists") return found && value !== null && value !== undefined;
-  if (guard.op === "eq") return found && Object.hasOwn(guard, "value") && deepEqual(value, guard.value);
-  if (guard.op === "ne") {
-    return Object.hasOwn(guard, "value") && (!found || !deepEqual(value, guard.value));
-  }
-  if (guard.op === "in") {
-    return found && Array.isArray(guard.values) && guard.values.some((item) => deepEqual(value, item));
-  }
-  return false;
-}
-
-function findTransition(chart, statePath, event) {
-  if (!Array.isArray(chart.transitions)) return null;
-  for (const fromPath of ancestorsOf(statePath)) {
-    for (const transition of chart.transitions) {
-      if (!isObject(transition)) continue;
-      if (transition.from !== fromPath || transition.event !== event.type) continue;
-      if (
-        Object.hasOwn(transition, "guard") &&
-        !guardPasses(chart, transition.guard, event, event.payload)
-      ) {
-        continue;
-      }
-      return transition;
-    }
-  }
-  return null;
-}
 
 function uniformKeyFromPath(chart) {
   if (!isObject(chart.channels)) return null;
@@ -198,8 +110,7 @@ function eventBasePayload(chart, eventType) {
       const guard = isObject(chart.guards) ? chart.guards[transition.guard] : null;
       if (!isObject(guard) || typeof guard.path !== "string") continue;
       if (guard.op === "eq" && Object.hasOwn(guard, "value")) {
-        const key = guard.path.startsWith("payload.") ? guard.path.slice(8) : null;
-        if (key !== null && !Object.hasOwn(payload, key)) payload[key] = cloneJson(guard.value);
+        setPayloadPath(payload, guard.path, cloneJson(guard.value));
       } else {
         assignPayloadPath(payload, guard.path);
       }
@@ -223,29 +134,17 @@ function effectKeyFromPaths(chart, effects, payload) {
 
 function augmentPayloadForTransition(chart, statePath, event) {
   const payload = isObject(event.payload) ? cloneJson(event.payload) : {};
-  const transition = findTransition(chart, statePath, event);
-  if (transition === null) return payload;
-  const target = resolveLeaf(chart, transition.target);
-  if (target === null) return payload;
-  const sourceChain = chainOf(statePath);
-  const targetChain = chainOf(target);
-  let lca = 0;
-  while (
-    lca < sourceChain.length &&
-    lca < targetChain.length &&
-    sourceChain[lca] === targetChain[lca]
-  ) {
-    lca += 1;
-  }
-  for (let index = sourceChain.length - 1; index >= lca; index -= 1) {
-    const stateDef = stateAt(chart, sourceChain[index]);
+  const resolved = resolveTransition(chart, statePath, event, {});
+  if (resolved === null) return payload;
+  for (const exitPath of resolved.exitPaths) {
+    const stateDef = stateAt(chart, exitPath);
     if (stateDef) effectKeyFromPaths(chart, stateDef.exit, payload);
   }
-  for (let index = lca; index < targetChain.length; index += 1) {
-    const stateDef = stateAt(chart, targetChain[index]);
+  for (const entryPath of resolved.entryPaths) {
+    const stateDef = stateAt(chart, entryPath);
     if (stateDef) effectKeyFromPaths(chart, stateDef.entry, payload);
   }
-  effectKeyFromPaths(chart, transition.effects, payload);
+  effectKeyFromPaths(chart, resolved.transition.effects, payload);
   return payload;
 }
 
@@ -316,8 +215,16 @@ function main() {
     process.exitCode = 2;
     return;
   }
-  const vectors = buildMatrix(args.contractDir);
-  const rendered = renderMatrix(vectors);
+  let vectors;
+  let rendered;
+  try {
+    vectors = buildMatrix(args.contractDir);
+    rendered = renderMatrix(vectors);
+  } catch (error) {
+    process.stderr.write(`vectors: FAIL ${error.code || "ERROR"} ${error.message}\n`);
+    process.exitCode = 1;
+    return;
+  }
   const outputFile = path.join(args.contractDir, "vectors", "reducer-matrix.json");
   if (args.check) {
     let current = null;

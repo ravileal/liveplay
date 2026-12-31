@@ -221,7 +221,7 @@ def test_chart_version_accepts_only_numeric_one_and_rejects_bool_string_other_nu
         assert lint_statechart(chart) == []
         validate_statechart(chart)
 
-    for version in (2, 0, 1.5, True, False, "1", None):
+    for version in (2, 0, 1.5, True, False, "1", None, 10**400):
         chart = valid_chart()
         chart["version"] = version
         assert lint_statechart(chart) == [{"code": "INVALID_CHART", "path": "version"}]
@@ -230,6 +230,11 @@ def test_chart_version_accepts_only_numeric_one_and_rejects_bool_string_other_nu
     parsed = parse_chart_json(raw)
     assert parsed["version"] == 1.0
     assert lint_statechart(parsed) == []
+
+    huge_raw = json.dumps(valid_chart()).replace('"version": 1', '"version": ' + "1" + "0" * 400)
+    huge_parsed = parse_chart_json(huge_raw)
+    assert huge_parsed["version"] == 10**400
+    assert lint_statechart(huge_parsed) == [{"code": "INVALID_CHART", "path": "version"}]
 
 
 def test_resolve_effect_key_formats_numbers_and_rejects_non_finite() -> None:
