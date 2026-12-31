@@ -196,9 +196,12 @@ permanecem detalhe interno.
 - **Extração:** `contract/`, `js/` e `python/` são autocontidos; copiá-los para
   outro repositório preserva imports, testes, contrato e loaders. `test-harness/`
   e `scripts/` são de teste/verificação e não são importados pela produção.
-  `verify-isolation.sh` varre imports proibidos (`app.*`, `packages/player-ui`,
-  `test/`, caminhos absolutos, `liveplay`), relógio/random/timers e roda a suíte
-  numa cópia temporária fora do repositório.
+  `verify-isolation.sh` varre imports/paths proibidos (`app.*`,
+  `packages/player-ui`, `test/`, caminhos absolutos, `liveplay`),
+  relógio/random/timers, valida metadados sem dependências externas
+  (`forbidden dependency`) e roda a suíte numa cópia temporária fora do
+  repositório com ambiente sanitizado, reprovando escrita no repo
+  (`forbidden repo write`). Passo a passo em `docs/state-engine/extraction.md`.
 - **Docs:** português para prosa e decisões; identificadores, eventos, efeitos,
   flags e nomes de testes em inglês. `docs/state-engine/api.md` é o contrato de
   assinaturas/erros/garantias; `architecture.md`, `protocol.md`,

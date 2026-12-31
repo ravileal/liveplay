@@ -200,10 +200,13 @@ REQUEST(channel, key, payload)
   `setInterval`, `setImmediate`, `threading.Timer`, `asyncio.sleep`.
 - O harness de teste (`test-harness/`) fornece relógio virtual, deferred,
   transporte e observer falsos; não é importado pelo código de produção.
-- Prova de extração: `verify-isolation.sh` varre imports/relógio/timers proibidos
-  e copia `packages/state-engine/` para um diretório temporário, rodando
-  `test-all.sh` sem o repositório do liveplay. O contrato viaja junto com o
-  módulo (`contract/`).
+- Prova de extração: `verify-isolation.sh` varre imports/paths/relógio/timers
+  proibidos, valida metadados sem dependências externas (`forbidden
+  dependency`) e copia `packages/state-engine/` para um diretório temporário,
+  rodando `test-all.sh` com cwd e `PYTHONPATH`/`NODE_PATH` fora do liveplay e
+  reprovando escrita no repositório (`forbidden repo write`). O contrato viaja
+  junto com o módulo (`contract/`); o passo a passo está em
+  `docs/state-engine/extraction.md`.
 - Sem dependências externas novas no módulo; `contract`/`VERSION` do liveplay
   não mudam antes da integração.
 
@@ -219,4 +222,6 @@ REQUEST(channel, key, payload)
   estrito, cancelamento, single-flight, invariantes e fake server.
 - `docs/state-engine/testing.md` — pirâmide de testes, antes/durante/depois,
   matriz e jornadas determinísticas.
+- `docs/state-engine/extraction.md` — inventário, harness, nomes/versões,
+  `contractVersion` e validação da cópia extraída.
 - `packages/state-engine/README.md` — comandos do módulo e estrutura atual.

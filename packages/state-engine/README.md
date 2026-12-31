@@ -21,7 +21,7 @@ Nenhuma API promete DOM, HTTP, ffmpeg, rede ou relógio real.
 - `python/` — pacote `state-engine` / `state_engine` (stdlib apenas; entrada em `state_engine/__init__.py`).
 - `test-harness/` — relógio virtual, deferred, observer/transporte falsos, fake server protocolado, fake worker/recording client Python, runner de jornadas JS/Python (`journey-harness.js`/`journey_harness.py`), loopback stdio (`js/stdio-transport.js` + `python/server_stdio.py`), `scenarios/catalog.json` e cenários cliente `client-*.json` (J1–J11), servidor `server-*.json` (J2–J11) e loopback `loopback-*.json` (J1/J4/J5/J6/J10; formato em `docs/state-engine/journeys.md`).
 - `scripts/test-all.sh` — roda pytest e `node --test` do módulo e imprime a linha final com contagens reais.
-- `scripts/verify-isolation.sh` — varre o núcleo por imports/relógio proibidos e roda `test-all.sh` numa cópia temporária do módulo.
+- `scripts/verify-isolation.sh` — varre o núcleo por imports/paths/relógio/timers proibidos, valida metadados sem dependências externas, roda `test-all.sh` numa cópia temporária fora do repo com ambiente limpo e reprova escrita no repositório.
 
 ## API pública congelada
 
@@ -109,25 +109,30 @@ e `journeys: scenarios=33 transitions_required=34 transitions_covered=34 missing
 (valida catálogo, cenários reais, J1–J11, critério crítico derivado dos charts e evidência de steps/expect por transição);
 `generate-vectors.mjs --check` confirma que a matriz commitada é reproduzível
 a partir dos charts.
-`verify-isolation.sh` falha nomeando `forbidden import` (entre outras
-categorias) quando o núcleo cita `app.`, `packages/player-ui`, `test/`,
-`/home/`, `liveplay`, `time`/`random`/`Math.random` ou timers.
+`verify-isolation.sh` falha nomeando `forbidden import`, `forbidden reference`,
+`forbidden clock/random`, `forbidden timer`, `forbidden dependency` ou
+`forbidden repo write` quando o núcleo cita `app.`, `packages/player-ui`,
+`test/`, `/home/`, `liveplay`, `time`/`random`/`Math.random`, timers, adiciona
+dependência externa nos metadados ou a cópia extraída escreve no repositório.
 
 ## Extração
 
 O diretório `packages/state-engine/` é autocontido: `contract/`, `js/` e
 `python/` podem ser movidos juntos para outro repositório sem referências ao
-liveplay. Passo a passo:
+liveplay. Passo a passo completo (inventário, decisão sobre `test-harness/` e
+`scripts/`, nomes/versões, `contractVersion` e validação da cópia) em
+`docs/state-engine/extraction.md`. Resumo:
 
-1. Copie `contract/`, `js/` e `python/` (opcionalmente `test-harness/` e
-   `scripts/` para a suíte de testes do novo repo).
+1. Copie `contract/`, `js/` e `python/` preservando o layout relativo; decida se
+   `test-harness/` e `scripts/` vão junto (paridade de testes) ou ficam no repo
+   de testes.
 2. Mantenha `js/package.json` (`@ravileal/state-engine`, `exports: {".": "./src/index.js"}`,
    sem dependências runtime) e `python/pyproject.toml` (`state-engine` /
    `state_engine`, `dependencies = []`, setuptools só no build).
-3. Aponte os consumidores para a entrada do pacote (`src/index.js` ou
-   `state_engine/__init__.py`); não importe módulos internos.
-4. Rode `bash scripts/test-all.sh` (ou `pytest`/`node --test`) na cópia e
-   valide `check-contract.mjs`/`check-coverage.mjs` com o contrato junto.
+3. Mantenha `contractVersion: 1` em ambos os metadados e em `Definition` até uma
+   mudança de contrato; aponte consumidores só para a entrada do pacote.
+4. Rode `bash scripts/test-all.sh` e `bash scripts/verify-isolation.sh` na cópia
+   e valide `check-contract.mjs`/`check-coverage.mjs` com o contrato junto.
 5. Publicação/tag/release só com decisão explícita do operador; nenhum
    workflow de publicação vive neste módulo.
 
@@ -146,3 +151,4 @@ importado pelo código de produção.
 - `docs/state-engine/runtime-and-bridge.md` — runtime cliente, server bridge, single-flight e cancelamento.
 - `docs/state-engine/testing.md` — pirâmide de testes e determinismo.
 - `docs/state-engine/journeys.md` — J1–J11 e critério crítico.
+- `docs/state-engine/extraction.md` — passo a passo de extração, harness, nomes, versões e validação.

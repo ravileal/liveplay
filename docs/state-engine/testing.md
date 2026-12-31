@@ -235,9 +235,16 @@ ausência de vazamento.
 - Nenhum teste usa `sleep` real, relógio do sistema, rede, DOM, ffmpeg ou
   `random`; o tempo avança só por `advance(ms)` e respostas são liberadas por
   deferred/barreiras (`threading.Event` no lado Python).
-- Testes de isolamento: `verify-isolation.sh` varre imports proibidos
+- Testes de isolamento: `verify-isolation.sh` varre imports/paths proibidos
   (`app.`, `packages/player-ui`, `test/`, `/home/`, `liveplay`), relógio/random
-  global e timers, e roda `test-all.sh` numa cópia temporária do módulo.
+  global, timers e dependências externas em `package.json`/`pyproject.toml`, e
+  roda `test-all.sh` numa cópia temporária do módulo com cwd/`PYTHONPATH`/
+  `NODE_PATH` fora do liveplay; a impressão digital do repo antes/depois
+  reprova escrita (`forbidden repo write`). Categorias estáveis:
+  `forbidden import`, `forbidden reference`, `forbidden clock/random`,
+  `forbidden timer`, `forbidden dependency`, `forbidden repo write`. Os testes
+  negativos do script em `js/tests/unit-harness.test.mjs` cobrem as duas
+  linguagens e um caso positivo com `test-all.sh` stub.
 - Repetições comparam snapshot/serialização de estado, efeitos, observer,
   tokens, timers, workers e stats; `runScenarioRepeated`/`run_scenario_repeated`
   repetem o mesmo cenário N vezes (default 2) e falham no primeiro caminho

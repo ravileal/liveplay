@@ -329,4 +329,4 @@ Garantias transversais (detalhes em `architecture.md`,
   strategy falha explicitamente.
 - **Fronteira de extração:** `contract/`, `js/` e `python/` são autocontidos;
   `test-harness/` é só de teste e não é importado pela produção. Ver
-  `decisions.md` e o passo a passo no `packages/state-engine/README.md`.
+  `decisions.md` e o passo a passo em `docs/state-engine/extraction.md`.
