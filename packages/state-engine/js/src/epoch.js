@@ -30,8 +30,17 @@ export function cloneJsonValue(value, seen = new WeakMap()) {
   return value;
 }
 
+export function normalizeEpochId(value) {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
+    return null;
+  }
+  return value === 0 ? 0 : value;
+}
+
 function epochsEqual(left, right) {
-  return typeof left === "number" && typeof right === "number" && left === right;
+  const leftEpoch = normalizeEpochId(left);
+  const rightEpoch = normalizeEpochId(right);
+  return leftEpoch !== null && rightEpoch !== null && leftEpoch === rightEpoch;
 }
 
 export function isCurrentEpoch(state, event) {
@@ -45,16 +54,13 @@ export function bumpEpoch(state) {
   if (!isObject(state)) {
     throw new TypeError("State must be an object");
   }
-  if (
-    typeof state.epochId !== "number" ||
-    !Number.isInteger(state.epochId) ||
-    state.epochId < 0
-  ) {
+  const epoch = normalizeEpochId(state.epochId);
+  if (epoch === null) {
     throw new TypeError("State epochId must be a non-negative integer");
   }
   return {
     value: state.value,
     context: isObject(state.context) ? cloneJsonValue(state.context) : {},
-    epochId: state.epochId + 1,
+    epochId: epoch + 1,
   };
 }

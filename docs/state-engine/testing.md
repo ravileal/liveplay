@@ -32,8 +32,9 @@ read-only → commit.
 2. **Asserção positiva + negativa** em cada ponto: confirmar o que deve existir
    e o que não pode existir. Só a positiva passa por acidente.
 3. **Transição proibida é testada explicitamente**: caminho inválido devolve
-   `Decision` com `rejected` estável (`INVALID_TRANSITION`/`STALE_EPOCH`), sem
-   mudar estado, sem gerar efeito e sem crash/deadlock.
+   `Decision` com `rejected` estável (`INVALID_STATE`/`INVALID_TRANSITION`/
+   `STALE_EPOCH`), sem mudar estado, sem gerar efeito e sem crash/deadlock;
+   `INVALID_STATE` devolve o state de entrada com o mesmo valor/shape.
 4. **Nada só de caminho feliz**: toda fase cobre o caminho válido, a rejeição, a
    resposta velha e o cancelamento com asserção negativa.
 5. **Determinismo**: nenhuma dependência de relógio real, sleep, rede ou

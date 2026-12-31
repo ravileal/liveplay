@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import ast
 import copy
+import math
 from pathlib import Path
+
+import pytest
 
 from state_engine.epoch import bump_epoch, is_current_epoch
 
@@ -69,10 +72,50 @@ def test_bump_epoch_returns_fresh_state_with_incremented_epoch_and_copied_contex
     assert bump_epoch(bump_epoch(original)) == bump_epoch(bump_epoch(before))
 
 
+def test_is_current_epoch_compares_only_valid_integral_numeric_epochs() -> None:
+    def with_epoch(epoch_id: object) -> dict:
+        return {"value": "idle", "context": {}, "epochId": epoch_id}
+
+    assert is_current_epoch(with_epoch(2), {"type": "X", "epochId": 2.0}) is True
+    assert is_current_epoch(with_epoch(2.0), {"type": "X", "epochId": 2}) is True
+    assert is_current_epoch(with_epoch(2.0), {"type": "X", "epochId": 2.0}) is True
+    assert is_current_epoch(with_epoch(0.0), {"type": "X", "epochId": 0}) is True
+
+    for bad in (2.5, -1, -2.5, math.nan, math.inf, -math.inf, True, False, "2", None):
+        assert (
+            is_current_epoch(with_epoch(bad), {"type": "X", "epochId": bad}) is False
+        ), f"state/event epochId {bad!r} must not match"
+    assert is_current_epoch(with_epoch(2), {"type": "X", "epochId": 2.5}) is False
+    assert is_current_epoch(with_epoch(2), {"type": "X", "epochId": -2}) is False
+    assert is_current_epoch(with_epoch(2), {"type": "X", "epochId": math.nan}) is False
+    assert is_current_epoch(with_epoch(2), {"type": "X", "epochId": True}) is False
+
+
+def test_bump_epoch_normalizes_integral_numeric_epochs_and_rejects_invalid() -> None:
+    original = {"value": "idle", "context": {"nested": {"count": 1}}, "epochId": 2.0}
+    bumped = bump_epoch(original)
+    assert bumped == {
+        "value": "idle",
+        "context": {"nested": {"count": 1}},
+        "epochId": 3,
+    }
+    assert type(bumped["epochId"]) is int
+    assert bumped is not original
+    assert bumped["context"] is not original["context"]
+    assert original["epochId"] == 2.0
+
+    for bad in (-1, 2.5, math.nan, math.inf, -math.inf, True, False, "2", None, {}, []):
+        malformed = {"value": "idle", "context": {"keep": True}, "epochId": bad}
+        before_repr = repr(malformed)
+        with pytest.raises(TypeError):
+            bump_epoch(malformed)
+        assert repr(malformed) == before_repr
+
+
 def test_epoch_source_stays_free_of_clock_random_timers_and_io() -> None:
     source = EPOCH_FILE.read_text(encoding="utf-8")
     tree = ast.parse(source)
-    allowed_modules = {"copy", "definition", "epoch", "__future__"}
+    allowed_modules = {"copy", "math", "definition", "epoch", "__future__"}
     forbidden_names = {
         "open",
         "eval",

@@ -64,6 +64,8 @@ contrato JSON v1 vive em `packages/state-engine/contract/`.
   do chart; um caminho exato tem precedência sobre o pai.
 - Efeitos preservam a ordem declarada (`exit`, `entry`, transição).
 - Rejeição explícita nunca altera o estado de origem:
+  - estado malformado (não-objeto ou campos inválidos) → `rejected.code = "INVALID_STATE"`,
+    devolvendo o state de entrada inalterado (mesmo valor/shape);
   - transição proibida ou evento inválido → `rejected.code = "INVALID_TRANSITION"`;
   - resposta assíncrona com `epochId` diferente do estado → `rejected.code = "STALE_EPOCH"`,
     sem mudar estado nem gerar efeitos.

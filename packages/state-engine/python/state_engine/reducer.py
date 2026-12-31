@@ -10,7 +10,7 @@ import copy
 from typing import Callable
 
 from .definition import StatechartError, resolve_effect_key
-from .epoch import bump_epoch, is_current_epoch
+from .epoch import bump_epoch, is_current_epoch, normalize_epoch_id
 
 
 def _is_dict(value: object) -> bool:
@@ -198,15 +198,22 @@ def _chain_of(state_path: str) -> list[str]:
     return [".".join(parts[: end + 1]) for end in range(len(parts))]
 
 
-def _copy_state(state: object) -> dict:
+def _validated_state(state: object) -> dict | None:
     if not _is_dict(state):
-        return {"value": "", "context": {}, "epochId": 0}
+        return None
+    if not _is_non_empty_string(state.get("value")):
+        return None
     context = state.get("context")
-    return {
-        "value": state.get("value"),
-        "context": copy.deepcopy(context) if _is_dict(context) else {},
-        "epochId": state.get("epochId"),
-    }
+    if not _is_dict(context):
+        return None
+    epoch = normalize_epoch_id(state.get("epochId"))
+    if epoch is None:
+        return None
+    return {"value": state["value"], "context": context, "epochId": epoch}
+
+
+def _copy_state(state: object) -> object:
+    return copy.deepcopy(state)
 
 
 def _clone_event(event: object) -> object:
@@ -256,31 +263,22 @@ def create_reducer(
 
     def reducer(state: dict, event: dict) -> dict:
         state_is_dict = _is_dict(state)
-        state_value = (
-            state.get("value")
-            if state_is_dict and _is_non_empty_string(state.get("value"))
-            else ""
-        )
         from_value = (
             state.get("value")
             if state_is_dict and isinstance(state.get("value"), str)
             else ""
         )
+        validated = _validated_state(state)
 
-        if not is_current_epoch(state, event):
+        if validated is None:
+            return _reject("INVALID_STATE", from_value, state, event)
+        if not is_current_epoch(validated, event):
             return _reject("STALE_EPOCH", from_value, state, event)
         if not _is_dict(event) or not _is_non_empty_string(event.get("type")):
             return _reject("INVALID_TRANSITION", from_value, state, event)
-        epoch = state.get("epochId") if state_is_dict else None
-        if (
-            not state_is_dict
-            or not _is_non_empty_string(state.get("value"))
-            or isinstance(epoch, bool)
-            or not isinstance(epoch, int)
-            or epoch < 0
-        ):
-            return _reject("INVALID_TRANSITION", from_value, state, event)
 
+        state_value = validated["value"]
+        epoch = validated["epochId"]
         candidates = [cid for cid in allowed_ids if _state_at(charts[cid], state_value) is not None]
         if not candidates:
             return _reject("INVALID_TRANSITION", from_value, state, event)
@@ -288,7 +286,7 @@ def create_reducer(
         selected = None
         for cid in candidates:
             chart = charts[cid]
-            transition = _find_transition(chart, state_value, event, state.get("context"))
+            transition = _find_transition(chart, state_value, event, validated["context"])
             any_match = transition is not None or _has_transition_for_event(
                 chart, state_value, event["type"]
             )
@@ -305,7 +303,7 @@ def create_reducer(
         transition = selected["transition"]
         try:
             if transition.get("startsEpoch") is True:
-                new_epoch = bump_epoch(state)["epochId"]
+                new_epoch = bump_epoch(validated)["epochId"]
             else:
                 new_epoch = epoch
             target = _resolve_leaf(chart, transition.get("target"))
@@ -337,10 +335,9 @@ def create_reducer(
                 for effect in transition["effects"]:
                     effects.append(_build_effect(chart, effect, event, new_epoch))
 
-            context = state.get("context")
             next_state = {
                 "value": target,
-                "context": copy.deepcopy(context) if _is_dict(context) else {},
+                "context": copy.deepcopy(validated["context"]),
                 "epochId": new_epoch,
             }
             return {"state": next_state, "effects": effects}

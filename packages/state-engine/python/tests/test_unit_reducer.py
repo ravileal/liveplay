@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import copy
+import math
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,21 @@ REDUCER = create_reducer(DEFINITION)
 
 def make_state(value: str, epoch_id: int = 0, context: dict | None = None) -> dict:
     return {"value": value, "context": {} if context is None else context, "epochId": epoch_id}
+
+
+def json_same(left: object, right: object) -> bool:
+    if isinstance(left, float) and isinstance(right, float):
+        if math.isnan(left) and math.isnan(right):
+            return True
+    if isinstance(left, dict) and isinstance(right, dict):
+        return set(left) == set(right) and all(json_same(left[key], right[key]) for key in left)
+    if isinstance(left, list) and isinstance(right, list):
+        return len(left) == len(right) and all(
+            json_same(a, b) for a, b in zip(left, right)
+        )
+    if type(left) is not type(right):
+        return False
+    return left == right
 
 
 def single_guard_definition(guard: dict) -> object:
@@ -567,8 +583,103 @@ def test_reducer_is_pure_and_repeatable() -> None:
     assert event == before[1]
 
 
+def test_invalid_states_are_rejected_with_invalid_state_and_returned_unchanged() -> None:
+    invalid_states = [
+        None,
+        "idle",
+        5,
+        [],
+        {"value": "idle", "epochId": 0},
+        {"value": "idle", "context": None, "epochId": 0},
+        {"value": "idle", "context": [], "epochId": 0},
+        {"value": "", "context": {}, "epochId": 0},
+        {"value": 7, "context": {}, "epochId": 0},
+        {"value": "idle", "context": {}, "epochId": -1},
+        {"value": "idle", "context": {}, "epochId": 2.5},
+        {"value": "idle", "context": {}, "epochId": math.nan},
+        {"value": "idle", "context": {}, "epochId": math.inf},
+        {"value": "idle", "context": {}, "epochId": -math.inf},
+        {"value": "idle", "context": {}, "epochId": True},
+        {"value": "idle", "context": {}, "epochId": "0"},
+        {"value": "idle", "context": {}, "epochId": None},
+    ]
+    events = [{"type": "LOAD"}, {"type": "MANIFEST_READY", "epochId": 0}]
+
+    for state in invalid_states:
+        for event in events:
+            state_snapshot = copy.deepcopy(state)
+            event_snapshot = copy.deepcopy(event)
+            decision = REDUCER(state, event)
+
+            assert decision["rejected"]["code"] == "INVALID_STATE"
+            assert decision["effects"] == []
+            expected_from = (
+                state["value"]
+                if isinstance(state, dict) and isinstance(state.get("value"), str)
+                else ""
+            )
+            assert decision["rejected"]["from"] == expected_from
+            assert json_same(decision["state"], state)
+            if isinstance(state, (dict, list)):
+                assert decision["state"] is not state
+            assert json_same(state, state_snapshot)
+            assert json_same(event, event_snapshot)
+            assert decision["rejected"]["code"] not in (
+                "STALE_EPOCH",
+                "INVALID_TRANSITION",
+            )
+            assert decision["rejected"]["event"] == event
+            assert decision["rejected"]["event"] is not event
+
+    null_state = REDUCER(None, {"type": "MANIFEST_READY", "epochId": 0})
+    assert null_state["state"] is None
+    assert null_state["rejected"]["code"] == "INVALID_STATE"
+    assert null_state["effects"] == []
+
+    malformed = {"value": "idle", "context": {"nested": {"n": 1}}, "epochId": -1}
+    malformed_decision = REDUCER(malformed, {"type": "LOAD"})
+    assert json_same(malformed_decision["state"], malformed)
+    assert malformed_decision["state"] is not malformed
+    assert malformed_decision["state"]["context"] is not malformed["context"]
+    malformed_decision["state"]["context"]["nested"]["n"] = 99
+    assert malformed["context"] == {"nested": {"n": 1}}
+
+
+def test_integral_numeric_epoch_id_is_accepted_and_normalized_before_bumping() -> None:
+    current = {"value": "ready.playing", "context": {}, "epochId": 2.0}
+    event = {"type": "SEEK", "epochId": 2.0, "payload": {"position": 42}}
+    before = (copy.deepcopy(current), copy.deepcopy(event))
+
+    decision = REDUCER(current, event)
+    assert decision == {
+        "state": make_state("seeking.requesting", 3),
+        "effects": [
+            {"op": "cancel", "channel": "seek", "key": "42", "args": {}, "epochId": 3},
+            {"op": "send-seek-demand", "channel": "seek", "key": "42", "args": {}, "epochId": 3},
+            {
+                "op": "refresh-loading",
+                "channel": "playback",
+                "key": "loading",
+                "args": {"visible": True},
+                "epochId": 3,
+            },
+        ],
+    }
+    assert type(decision["state"]["epochId"]) is int
+    assert all(type(effect["epochId"]) is int for effect in decision["effects"])
+    assert "rejected" not in decision
+    assert current == before[0]
+    assert event == before[1]
+
+    paused = REDUCER(
+        {"value": "ready.playing", "context": {}, "epochId": 2.0}, {"type": "PAUSE"}
+    )
+    assert paused["state"] == make_state("ready.paused", 2)
+    assert type(paused["state"]["epochId"]) is int
+
+
 def test_reducer_source_stays_free_of_clock_random_timers_io_and_foreign_imports() -> None:
-    allowed_modules = {"copy", "typing", "definition", "epoch", "__future__"}
+    allowed_modules = {"copy", "math", "typing", "definition", "epoch", "__future__"}
     forbidden_names = {
         "open",
         "eval",

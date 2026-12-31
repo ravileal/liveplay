@@ -588,6 +588,86 @@ test("reducer is pure: frozen inputs work, copies are isolated and N repeats are
   assert.equal(snapshots[0], canonical);
 });
 
+test("invalid states are rejected with INVALID_STATE and returned unchanged in shape", () => {
+  const invalidStates = [
+    null,
+    undefined,
+    "idle",
+    5,
+    [],
+    { value: "idle", epochId: 0 },
+    { value: "idle", context: null, epochId: 0 },
+    { value: "idle", context: [], epochId: 0 },
+    { value: "", context: {}, epochId: 0 },
+    { value: 7, context: {}, epochId: 0 },
+    { value: "idle", context: {}, epochId: -1 },
+    { value: "idle", context: {}, epochId: 2.5 },
+    { value: "idle", context: {}, epochId: Number.NaN },
+    { value: "idle", context: {}, epochId: Infinity },
+    { value: "idle", context: {}, epochId: true },
+    { value: "idle", context: {}, epochId: "0" },
+    { value: "idle", context: {}, epochId: null },
+  ];
+  const events = [{ type: "LOAD" }, { type: "MANIFEST_READY", epochId: 0 }];
+
+  for (const state of invalidStates) {
+    for (const event of events) {
+      const stateSnapshot = structuredClone(state);
+      const eventSnapshot = structuredClone(event);
+      const decision = reducer(state, event);
+
+      // Positive: explicit INVALID_STATE rejection with no effects.
+      assert.equal(decision.rejected.code, "INVALID_STATE");
+      assert.deepEqual(decision.effects, []);
+      const expectedFrom =
+        state !== null && typeof state === "object" && typeof state.value === "string"
+          ? state.value
+          : "";
+      assert.equal(decision.rejected.from, expectedFrom);
+
+      // State is returned with the exact same value/shape.
+      assert.deepEqual(decision.state, state);
+      if (state !== null && typeof state === "object") {
+        assert.notEqual(decision.state, state);
+      }
+      assert.deepEqual(state, stateSnapshot);
+      assert.deepEqual(event, eventSnapshot);
+
+      // Negative: never misclassified as STALE_EPOCH/INVALID_TRANSITION.
+      assert.notEqual(decision.rejected.code, "STALE_EPOCH");
+      assert.notEqual(decision.rejected.code, "INVALID_TRANSITION");
+    }
+  }
+
+  const nullState = reducer(null, { type: "MANIFEST_READY", epochId: 0 });
+  assert.equal(nullState.state, null);
+  assert.equal(nullState.rejected.code, "INVALID_STATE");
+  assert.deepEqual(nullState.effects, []);
+
+  const malformedObject = { value: "idle", context: { nested: { n: 1 } }, epochId: -1 };
+  const malformedDecision = reducer(malformedObject, { type: "LOAD" });
+  assert.deepEqual(malformedDecision.state, malformedObject);
+  assert.notEqual(malformedDecision.state, malformedObject);
+  assert.notEqual(malformedDecision.state.context, malformedObject.context);
+  malformedDecision.state.context.nested.n = 99;
+  assert.deepEqual(malformedObject.context, { nested: { n: 1 } });
+});
+
+test("integral numeric epochId is accepted and normalized before bumping", () => {
+  const state = { value: "ready.playing", context: {}, epochId: 2.0 };
+  const event = { type: "SEEK", epochId: 2.0, payload: { position: 42 } };
+  const before = { state: clone(state), event: clone(event) };
+
+  const decision = reducer(state, event);
+  assert.deepEqual(decision.state, makeState("seeking.requesting", 3));
+  assert.equal(Number.isInteger(decision.state.epochId), true);
+  assert.equal(decision.state.epochId, 3);
+  assert.equal(decision.effects.every((effect) => effect.epochId === 3), true);
+  assert.equal("rejected" in decision, false);
+  assert.deepEqual(state, before.state);
+  assert.deepEqual(event, before.event);
+});
+
 test("reducer and epoch sources stay free of clock, random, timers, I/O and foreign imports", () => {
   const allowed = new Set(["./definition.js", "./epoch.js"]);
   for (const name of ["reducer.js", "epoch.js"]) {

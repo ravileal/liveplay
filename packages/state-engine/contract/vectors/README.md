@@ -29,6 +29,11 @@ lados pode gerar o próprio vetor em tempo de teste.
     do chart (ex.: `SEEK` leva `payload.position`; `FAILED` leva
     `payload.transient: true` e, ao sair de `seeking`, `payload.position`;
     eventos do chart `serverDelivery` levam `payload.segment`).
+  - Estados malformados não entram na matriz: o reducer os rejeita com
+    `INVALID_STATE`, devolvendo o state de entrada inalterado (mesmo
+    valor/shape) e `effects: []`. `epochId` numérico integral (`2.0`) é aceito
+    e normalizado para inteiro (`2`); não-integral, negativo, NaN/Infinity,
+    booleano ou string são rejeitados (ver `docs/state-engine/protocol.md`).
 - `protocol.json` (Task 2.4) — envelopes de request, cancel e response, válidos
   e inválidos, com o código estável esperado.
 - `scenarios` de jornada ficam em `test-harness/scenarios/`, não aqui.

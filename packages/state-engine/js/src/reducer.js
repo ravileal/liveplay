@@ -3,7 +3,12 @@
 // decision carries a fresh state copy.
 
 import { StatechartError, resolveEffectKey } from "./definition.js";
-import { bumpEpoch, cloneJsonValue, isCurrentEpoch } from "./epoch.js";
+import {
+  bumpEpoch,
+  cloneJsonValue,
+  isCurrentEpoch,
+  normalizeEpochId,
+} from "./epoch.js";
 
 function isObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -192,15 +197,17 @@ function chainOf(statePath) {
   return parts.map((_, index) => parts.slice(0, index + 1).join("."));
 }
 
+function validateState(state) {
+  if (!isObject(state)) return null;
+  if (!isNonEmptyString(state.value)) return null;
+  if (!isObject(state.context)) return null;
+  const epochId = normalizeEpochId(state.epochId);
+  if (epochId === null) return null;
+  return { value: state.value, context: state.context, epochId };
+}
+
 function copyState(state) {
-  if (!isObject(state)) {
-    return { value: "", context: {}, epochId: 0 };
-  }
-  return {
-    value: state.value,
-    context: isObject(state.context) ? cloneJsonValue(state.context) : {},
-    epochId: state.epochId,
-  };
+  return cloneJsonValue(state);
 }
 
 function cloneEvent(event) {
@@ -255,26 +262,20 @@ export function createReducer(definition, chartId = null) {
 
   return function reduce(state, event) {
     const stateIsObject = isObject(state);
-    const stateValue =
-      stateIsObject && isNonEmptyString(state.value) ? state.value : "";
     const from = stateIsObject && typeof state.value === "string" ? state.value : "";
+    const validState = validateState(state);
 
-    if (!isCurrentEpoch(state, event)) {
+    if (validState === null) {
+      return reject("INVALID_STATE", from, state, event);
+    }
+    if (!isCurrentEpoch(validState, event)) {
       return reject("STALE_EPOCH", from, state, event);
     }
     if (!isObject(event) || !isNonEmptyString(event.type)) {
       return reject("INVALID_TRANSITION", from, state, event);
     }
-    if (
-      !stateIsObject ||
-      !isNonEmptyString(state.value) ||
-      typeof state.epochId !== "number" ||
-      !Number.isInteger(state.epochId) ||
-      state.epochId < 0
-    ) {
-      return reject("INVALID_TRANSITION", from, state, event);
-    }
 
+    const stateValue = validState.value;
     const candidates = allowedIds.filter((id) => stateAt(charts[id], stateValue) !== null);
     if (candidates.length === 0) {
       return reject("INVALID_TRANSITION", from, state, event);
@@ -287,7 +288,7 @@ export function createReducer(definition, chartId = null) {
         chart,
         stateValue,
         event,
-        state.context,
+        validState.context,
       );
       const anyMatch =
         transition !== null || hasTransitionForEvent(chart, stateValue, event.type);
@@ -306,7 +307,7 @@ export function createReducer(definition, chartId = null) {
     const transition = selected.transition;
     try {
       const epochState =
-        transition.startsEpoch === true ? bumpEpoch(state) : state;
+        transition.startsEpoch === true ? bumpEpoch(validState) : validState;
       const newEpoch = epochState.epochId;
       const target = resolveLeaf(chart, transition.target);
       if (target === null) {
@@ -349,7 +350,7 @@ export function createReducer(definition, chartId = null) {
 
       const nextState = {
         value: target,
-        context: isObject(state.context) ? cloneJsonValue(state.context) : {},
+        context: cloneJsonValue(validState.context),
         epochId: newEpoch,
       };
       return { state: nextState, effects };

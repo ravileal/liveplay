@@ -202,25 +202,36 @@ Códigos de rejeição da decisão do reducer:
 
 | Código | Quando | Estado | Efeitos |
 |---|---|---|---|
+| `INVALID_STATE` | estado malformado: não-objeto, `value` vazio/não-string, `context` não-objeto ou `epochId` inválido (não numérico integral `>= 0`, negativo, NaN/Infinity ou booleano) | copiado inalterado (mesmo valor/shape) | nenhum |
 | `INVALID_TRANSITION` | evento sem transição válida no estado atual (evento não permitido, guarda falsa ou evento inválido) | inalterado | nenhum |
 | `STALE_EPOCH` | evento assíncrono com `epochId` diferente do `state.epochId` | inalterado | nenhum |
 
+- Ordem das guardas de entrada: `INVALID_STATE` primeiro (estado malformado
+  nunca é mascarado por `STALE_EPOCH`/transição), depois `STALE_EPOCH`, antes
+  de qualquer resolução de transição, guarda ou efeito.
 - Eventos de intenção sem `epochId` não são respostas assíncronas: não passam
   pela checagem de epoch e seguem a resolução normal de transições.
-- `STALE_EPOCH` é verificado como guarda de entrada do reducer, antes de
-  qualquer transição ou geração de efeito (dupla barreira com o cancelamento
-  ativo do runtime/bridge).
+- `STALE_EPOCH` é verificado antes de qualquer transição ou geração de efeito
+  (dupla barreira com o cancelamento ativo do runtime/bridge).
 - Evento malformado/transição proibida nunca derruba o motor: devolve
   `Decision` com `rejected` estável, sem mudança silenciosa de estado.
+- Estado rejeitado com `INVALID_STATE` volta com o mesmo valor/shape da entrada
+  (cópia profunda para objeto/lista; primitivos como `null`, string ou número
+  voltam como o mesmo valor). `epochId` aceita número integral `>= 0`,
+  normalizado para inteiro (`2.0` → `2`), em JS e Python.
 
 ### Semântica do reducer v1
 
 - Estado sempre `{ value, context, epochId }` com `value` em caminho pontuado;
   `createInitialState`/`initial_state` resolvem o `initial` do chart até a
   folha (ex.: `loading` → `loading.manifest`) com `context: {}` e `epochId: 0`.
-- Ordem das guardas de entrada: `STALE_EPOCH` é verificado antes de qualquer
-  resolução de transição, guarda ou efeito. `epochId` presente no evento precisa
-  ser igual ao do estado; ausente é evento de intenção e segue normalmente.
+- `epochId` é numérico integral `>= 0` nas duas linguagens: `2.0` é aceito e
+  normalizado para `2`; não-integral, negativo, NaN/Infinity, booleano ou
+  string são rejeitados (`INVALID_STATE` no estado; `STALE_EPOCH` no evento).
+- Ordem das guardas de entrada: `INVALID_STATE` é verificado primeiro, depois
+  `STALE_EPOCH` antes de qualquer resolução de transição, guarda ou efeito.
+  `epochId` presente no evento precisa ser igual ao do estado; ausente é evento
+  de intenção e segue normalmente.
 - Resolução de transição: parte do caminho exato do estado e sobe para os
   ancestrais (path exato tem precedência sobre o pai); no primeiro nível com
   transições para o evento, vence a primeira na ordem declarada cuja guarda
