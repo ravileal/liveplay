@@ -336,3 +336,100 @@ Evidência medida (SE5.3/SE5.4):
 - `python3 -m pytest test/test_state_engine_adapter.py test/test_state_engine_server_parity.py test/test_state_engine_server_e2e.py -q`
   → `46 passed, 4 subtests passed`;
 - gate completo → `GATE: PASS 1223 tests (pytest 411, node 250, state-engine 562)`.
+
+## E2E real Chromium + servidor + ffmpeg (SE6.3)
+
+Harness: `test/browser/state_engine_e2e.js` (Puppeteer core, mesmo Chromium do
+host). Sobe `app/main.py` real com `LIVEPLAY_STATE_ENGINE=1`, wrappers reais de
+`ffmpeg`/`ffprobe` que registram spawns, fixture local gerado por ffmpeg
+(900 s), biblioteca por `LIBRARY_ROOT` e o bundle de `packages/player-ui/dist`
+servido por uma página-host que traduz `?stateEngine=1` para
+`mount(..., {stateEngine:true})` (a lib continua sem ler `location`). O mesmo
+cenário roda com `stateEngine=0` (comparação sem regressão); o servidor fica
+com a flag ligada nos dois modos. Limpeza em `finally`: página/browser, servidor
+estático, `DELETE` da sessão, filhos ffmpeg e diretório temporário.
+
+```bash
+cd test/browser
+npm install puppeteer-core@23      # uma vez; node_modules é ignorado
+node state_engine_e2e.js
+# knobs de debug: SE_E2E_ONLY=gap-backward,drag SE_E2E_MODES=on
+# SE_E2E_FIXTURE_SECONDS=900 SE_E2E_FORWARD_SECONDS=600 SE_E2E_GAP_SECONDS=262
+```
+
+Cada cenário mede antes/durante/depois com asserção positiva e negativa
+(posição/`currentTime`, requests de segmento 200, POST de
+`/api/local/hls/seek`, spawns/argv do ffmpeg, pid vivo/filho órfão, anel e
+estado do adapter). Números medidos em duas execuções completas dos dois modos
+(`SE_E2E: PASS (269 checks, 0 failed)` nas duas; ~1 min 57–58 s cada):
+
+- **play inicial**: um spawn sem `-ss` e `-start_number 0`; `seg00000.m4s` 200;
+  `loading.manifest` (epoch 1, canal `manifest` ativo) → `ready.playing`, anel
+  oculto, 0 POST/DELETE, sem `run-1`; flag off sem adapter.
+- **seek para frente dentro do produzido**: alvo `13.0 s` (`seg 3`), pouso
+  `13.00–13.02 s`, mesmo pid, 0 spawn novo, `run-1` ausente, segmento 200; reset
+  de estado `seeking.requesting` → `ready.playing`, sem canal `seek` ativo.
+- **seek para trás em gap (caso 4:22)**: antes o playhead está em `~600 s`
+  (`forward` criou `run-1`), alvo `262.0 s = seg 65` está ausente/`#EXT-X-GAP`;
+  durante: `seeking.requesting` → `seeking.waiting`, spinner girando, POST
+  `262.0`, restart `run-2` com `-ss 260.0`/`-start_number 65`/`init-2.mp4`,
+  filho do `run-1` morto; `seg00065.m4s` requisitado 200; depois: pouso
+  `262.01–262.03 s`, imagem avança, NÃO volta para ~600 s, `run-0` (`seg 0`,
+  `init.mp4`) e `run-1` (`seg 150`, `init-1.mp4`) preservados, sem `run-3`,
+  3 spawns, anel oculto, sem canal `seek` ativo.
+- **seek além da fronteira**: antes sem alvo/`run-1`; POST `600.0`; restart
+  `run-1` (`-ss 600.0`, `-start_number 150`, `init-1.mp4`), filho antigo morto;
+  playlist ganha 138–144 entradas `#EXT-X-GAP` antes do alvo, alvo real `200`
+  com `init-1.mp4`; nenhum request a segmento de gap; pouso `600.25 s`, avança,
+  anel oculto, estado `ready.playing`.
+- **arraste de 40 passos no slider** (2% → 12,5%, alvo `112.5 s = seg 28`):
+  durante: thumb/`aria-valuenow` seguem o ponteiro (7,25% em 20 passos), 0 POST
+  `/hls/seek`, 0 evento `seeking`, 0 spawn/`run-1`; no release: exatamente 1
+  POST (primeiro em 1,5 s) e 1 restart `run-1` com `-ss 112.0`/`-start_number
+  28`; o guard reenvia o mesmo alvo após 2 s (1 reenvio, `restarts=1`, sem
+  segundo commit); pouso `112.50–112.52 s`, imagem avança, spinner observado,
+  alvo 200.
+- **pausa/retomada com throttle real**: filho em `T` (SIGSTOP) com prefixo
+  produzido (`4` segmentos); pausa do vídeo → `ready.paused`, frame congela
+  (delta <0,15 s), 0 POST/DELETE, ffmpeg segue `T`; retoma → `ready.playing` e
+  avança; demanda ao primeiro segmento não produzido (`4`, `18.0 s`) → mesmo
+  pid sai de `T` (SIGCONT, `resumes=1`, 1 spawn, sem `run-1`/restart), produz
+  até 29–38 segmentos, alvo 200, pouso `18.01–18.02 s`, spinner observado.
+- **seek storm**: 12 cliques/commits rápidos (12 POSTs + 1 reenvio de guard);
+  durante `seeking.requesting`/`seeking.waiting`, sem erro de página; alvo
+  final `450.0 s = seg 112` vence (`landed 450.01–450.03 s`, avança, não fica
+  em alvos intermediários); 3–4 spawns no total, exatamente 1 filho vivo (o
+  último), último spawn `-ss 448.0`/`-start_number 112`, sem spawn novo depois
+  de assentar, anel oculto e estado `ready.playing`.
+- **destroy com seek pendente**: antes `seeking.requesting` com canal `seek`
+  ativo e `seekView().pending=true`; destroy remove a árvore, adapter
+  `disposed=true`/`idle`/sem canais, exatamente 1 `DELETE /api/local/hls`,
+  nenhum spawn/segmento/POST novo, filho ffmpeg morto (`children=0`), output
+  preservado (6–12 segmentos + `index.m3u8`), sem erro de página.
+
+**Bug real encontrado e corrigido no servidor**: quando um remuxer throttled é
+morto, o último segmento real pode ficar curto (medido: `#EXTINF:1.333333,`
+em `seg00011.m4s`). O playlist composto usava `4.000000` fixo em todos os GAPs
+seguintes, deslocando o timeline em `4 - 1.333333 = 2.667 s`: o seek de 4:22
+caía no `seg 66` do hls.js em vez do `seg 65` pedido pelo servidor (request do
+segmento alvo falhava de forma intermitente). `_gap_duration(sn, elapsed)` em
+`app/stream.py` absorve o drift no próximo GAP (gap 12 vira `6.666667`; GAPs
+normais continuam `4.000000` e o alvo `seg 65` volta a começar em `260 s`);
+`_compose_timeline` usa a mesma regra. Teste de regressão em
+`test/test_hls_seek_restart.py` (`GapTimelineDriftTest`: segmento curto →
+gap absorve, soma até o índice 65 = `260.0`, `TARGETDURATION:7`; gaps normais
+exatos 4 s).
+
+Evidência medida (SE6.3):
+
+- `node state_engine_e2e.js` → `SE_E2E: PASS (269 checks, 0 failed)` em duas
+  execuções completas consecutivas (1:58 e 1:57), nos modos `stateEngine=1` e
+  `0`;
+- `python3 -m pytest test/test_hls_seek_restart.py test/test_state_engine_server_e2e.py test/test_state_engine_server_parity.py test/test_state_engine_adapter.py -q`
+  → `68 passed, 4 subtests passed`;
+- `bash packages/state-engine/scripts/verify-isolation.sh` →
+  `STATE-ENGINE: PASS 564 tests (pytest 264, node 300)` +
+  `verify-isolation: PASS extracted test-all` (módulo não alterado);
+- gate completo →
+  `GATE: PASS 1275 tests (pytest 413, node 298, state-engine 564)`.
+- Sem mudança de UI/template/CSS (nenhum print pretendido; `dist/` inalterado).

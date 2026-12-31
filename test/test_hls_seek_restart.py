@@ -231,6 +231,90 @@ class SeekDemandGapRebuildTest(unittest.TestCase):
                                 for line in captured.output))
 
 
+class GapTimelineDriftTest(unittest.TestCase):
+    """A short real segment must not shift later seek targets off the grid."""
+
+    def test_gap_absorbs_short_segment_so_target_index_keeps_nominal_time(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = _engine(tmp)
+            out_dir = engine._hls_out_dir(HASH, 0)
+            os.makedirs(out_dir, exist_ok=True)
+            _touch(out_dir, "init.mp4")
+            for index in range(12):
+                _touch(out_dir, "seg%05d.m4s" % index)
+            # Segment 11 was cut short when the throttled remuxer was killed.
+            lines = [
+                "#EXTM3U", "#EXT-X-VERSION:7", "#EXT-X-TARGETDURATION:4",
+                "#EXT-X-MEDIA-SEQUENCE:0", "#EXT-X-PLAYLIST-TYPE:EVENT",
+                '#EXT-X-MAP:URI="init.mp4"',
+            ]
+            for index in range(11):
+                lines += ["#EXTINF:4.000000,", "seg%05d.m4s" % index]
+            lines += ["#EXTINF:1.333333,", "seg00011.m4s"]
+            with open(os.path.join(out_dir, "index.m3u8"), "w", encoding="utf-8") as fh:
+                fh.write("\n".join(lines) + "\n")
+            _touch(out_dir, "init-1.mp4")
+            for index in range(65, 68):
+                _touch(out_dir, "seg%05d.m4s" % index)
+            _write_playlist(os.path.join(out_dir, "run-1.m3u8"),
+                            start=65, init="init-1.mp4", segments=range(65, 68))
+            proc = _FakeProc()
+            entry = stream_mod._HlsProc(proc, out_dir,
+                                        os.path.join(out_dir, "index.m3u8"))
+            entry.runs = [
+                {"start": 0, "playlist": os.path.join(out_dir, "index.m3u8"),
+                 "init": "init.mp4", "generation": 0},
+                {"start": 65, "playlist": os.path.join(out_dir, "run-1.m3u8"),
+                 "init": "init-1.mp4", "generation": 1},
+            ]
+            entry.run_start = 65
+            entry.frontier = 100
+
+            runs = engine._collect_runs(out_dir, entry)
+            text = engine._compose_playlist(out_dir, runs, entry)
+            entries, _maps = _parse_playlist(text)
+
+            self.assertEqual(len(entries), 101)
+            self.assertEqual(entries[11]["extinf"], "#EXTINF:1.333333,")
+            self.assertFalse(entries[11]["gap"])
+            self.assertTrue(entries[12]["gap"])
+            self.assertAlmostEqual(_duration(entries[12]), 6.666667, places=5)
+            self.assertTrue(all(
+                entry["extinf"] == "#EXTINF:4.000000,"
+                for entry in entries[13:65]
+            ))
+            elapsed = sum(_duration(entry) for entry in entries[:65])
+            self.assertAlmostEqual(elapsed, 65 * 4.0, places=5)
+            start_65 = sum(_duration(entry) for entry in entries[:65])
+            self.assertAlmostEqual(start_65, 260.0, places=5)
+            self.assertFalse(entries[65]["gap"])
+            self.assertIn("#EXT-X-TARGETDURATION:7", text)
+
+    def test_normal_gaps_stay_exactly_four_seconds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = _engine(tmp)
+            out_dir = engine._hls_out_dir(HASH, 0)
+            os.makedirs(out_dir, exist_ok=True)
+            _touch(out_dir, "init.mp4")
+            for index in (0, 1, 10):
+                _touch(out_dir, "seg%05d.m4s" % index)
+            _write_playlist(os.path.join(out_dir, "index.m3u8"),
+                            start=0, init="init.mp4", segments=(0, 1, 10))
+            proc = _FakeProc()
+            entry = stream_mod._HlsProc(proc, out_dir,
+                                        os.path.join(out_dir, "index.m3u8"))
+            entry.frontier = 10
+            runs = engine._collect_runs(out_dir, entry)
+            text = engine._compose_playlist(out_dir, runs, entry)
+            entries, _maps = _parse_playlist(text)
+            self.assertEqual(len(entries), 11)
+            for entry_item in entries[2:10]:
+                self.assertTrue(entry_item["gap"])
+                self.assertEqual(entry_item["extinf"], "#EXTINF:4.000000,")
+            self.assertEqual(entries[10]["extinf"], "#EXTINF:4.000000,")
+            self.assertIn("#EXT-X-TARGETDURATION:4", text)
+
+
 class SeekRestartTest(unittest.TestCase):
     """R1-R6: when hls_seek_demand restarts the remuxer and how it spawns."""
 

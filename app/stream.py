@@ -445,6 +445,22 @@ def _extinf_duration(line: str) -> float:
     return value if value > 0 else HLS_SEGMENT_SECONDS
 
 
+def _gap_duration(sn: int, elapsed: float) -> float:
+    """Duration of the GAP entry for segment index *sn*.
+
+    Segment indices map to source time ``sn * HLS_SEGMENT_SECONDS`` (the seek
+    demand routes and ffmpeg ``-ss`` both use that grid). A real segment cut
+    short when a throttled remuxer is stopped/killed (e.g. 1.333 s instead of
+    4 s) would otherwise shift every later segment in the HLS timeline, so a
+    seek to 4:22 lands in the wrong segment. Absorb the drift into the next
+    gap so later real segments keep their nominal position; normal all-4 s
+    gaps stay exactly 4.000000.
+    """
+    target_end = (int(sn) + 1) * HLS_SEGMENT_SECONDS
+    duration = target_end - float(elapsed)
+    return duration if duration > 0 else HLS_SEGMENT_SECONDS
+
+
 def _parse_run_playlist(path: str, generation: int = 0,
                         default_init: str | None = None) -> dict | None:
     """Lê um playlist de run do ffmpeg (MEDIA-SEQUENCE, MAP, EXTINF/URI).
@@ -1580,7 +1596,7 @@ class StreamEngine:
                 total += _extinf_duration(reals[sn]["duration_line"])
             else:
                 has_gap = True
-                total += HLS_SEGMENT_SECONDS
+                total += _gap_duration(sn, total)
         last_endlist = bool(runs) and bool(runs[-1].get("endlist"))
         return {
             "merged": merged,
@@ -1610,6 +1626,7 @@ class StreamEngine:
         body: list[str] = []
         current_init: str | None = None
         max_duration = HLS_SEGMENT_SECONDS
+        elapsed = 0.0
         for sn in range(0, effective + 1):
             seg = reals.get(sn)
             if seg is not None:
@@ -1620,11 +1637,16 @@ class StreamEngine:
                 duration_line = seg["duration_line"]
                 body.append(duration_line)
                 body.append(seg["uri"])
-                max_duration = max(max_duration, _extinf_duration(duration_line))
+                duration = _extinf_duration(duration_line)
+                elapsed += duration
+                max_duration = max(max_duration, duration)
             else:
-                body.append("#EXTINF:4.000000,")
+                gap_duration = _gap_duration(sn, elapsed)
+                body.append("#EXTINF:%.6f," % gap_duration)
                 body.append("#EXT-X-GAP")
                 body.append("seg%05d.m4s" % sn)
+                elapsed += gap_duration
+                max_duration = max(max_duration, gap_duration)
         target_duration = max(4, int(math.ceil(max_duration)))
         lines = [
             "#EXTM3U",
