@@ -1162,6 +1162,244 @@ class TimeoutAndRaceTest(unittest.TestCase):
                          "states"):
                 self.assertEqual(counts[name], 0, name)
 
+    def test_stop_cancel_prevents_ffmpeg_spawn_in_ensure_lock_release_window(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = self._engine(tmp)
+            adapter = StateEngineAdapter(engine)
+            engine._state_engine_adapter = adapter
+            self.addCleanup(adapter.close)
+            out_dir = engine._hls_out_dir(HASH, 0)
+            os.makedirs(out_dir, exist_ok=True)
+            playlist = os.path.join(out_dir, "index.m3u8")
+            with open(playlist, "w", encoding="utf-8") as fh:
+                fh.write("#EXTM3U\n#EXT-X-ENDLIST\n")
+            metadata_entered = threading.Event()
+            release_metadata = threading.Event()
+            spawns = []
+
+            def blocking_torrent(hash_str):
+                metadata_entered.set()
+                assert release_metadata.wait(2.0)
+                return {"id": "blocked"}
+
+            def fake_spawn(*args, **kwargs):
+                spawns.append((args, kwargs))
+                raise AssertionError("spawn after cancel/stop")
+
+            engine._torrent = blocking_torrent
+            engine._file_entry = lambda torrent, index: {
+                "length": 10,
+                "bytesCompleted": 0,
+            }
+            engine._spawn_locked = fake_spawn
+            original_ensure = engine._ensure_hls_impl
+            worker_done = threading.Event()
+
+            def observed_ensure(hash_str, file_index):
+                try:
+                    return original_ensure(hash_str, file_index)
+                finally:
+                    worker_done.set()
+
+            engine._ensure_hls_impl = observed_ensure
+            ensure_result = []
+            stop_result = []
+
+            def run_ensure():
+                try:
+                    ensure_result.append(engine.ensure_hls(HASH, 0))
+                except BaseException as exc:  # noqa: BLE001 - asserted below
+                    ensure_result.append(exc)
+
+            ensure_thread = threading.Thread(target=run_ensure, daemon=True)
+            stop_thread = threading.Thread(
+                target=lambda: stop_result.append(
+                    engine.stop_session(HASH, 0)),
+                daemon=True,
+            )
+            ensure_thread.start()
+            wait_event(metadata_entered)
+            # BEFORE: worker parked outside StreamEngine._lock in metadata RPC,
+            # no ffmpeg spawned and no in-memory session registered.
+            self.assertEqual(engine._hls, {})
+            self.assertEqual(spawns, [])
+            stop_thread.start()
+            stop_thread.join(2.0)
+            self.assertFalse(stop_thread.is_alive())
+            # DURING: stop/cancel completed while the ensure worker is parked.
+            self.assertTrue(stop_result)
+            self.assertTrue(os.path.isfile(playlist))
+            self.assertEqual(engine._hls, {})
+            self.assertEqual(spawns, [])
+            release_metadata.set()
+            ensure_thread.join(2.0)
+            wait_event(worker_done)
+            self.assertFalse(ensure_thread.is_alive())
+            # AFTER: cancelled ensure neither spawned nor discarded output nor
+            # re-registered the session/emitted a late result.
+            self.assertEqual(ensure_result, [None])
+            self.assertEqual(stop_result, [False])
+            self.assertEqual(spawns, [], "no ffmpeg spawn after stop/cancel")
+            self.assertEqual(engine._hls, {})
+            self.assertTrue(os.path.isfile(playlist),
+                            "cancelled ensure must not discard output")
+            self.assertEqual(adapter.emitted_events(), [])
+            self.assertTrue(wait_until(
+                lambda: adapter.stats() == ZERO_STATS, timeout=2.0))
+            counts = adapter.resource_counts()
+            for name in ("targets", "results", "errors", "terminal",
+                         "sessions", "session_keys", "segment_locks",
+                         "states"):
+                self.assertEqual(counts[name], 0, name)
+
+    def test_stop_cancel_prevents_hls_entry_rebuild_in_seek_bootstrap_race(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = self._engine(tmp)
+            adapter = StateEngineAdapter(engine)
+            engine._state_engine_adapter = adapter
+            self.addCleanup(adapter.close)
+            out_dir = engine._hls_out_dir(HASH, 0)
+            os.makedirs(out_dir, exist_ok=True)
+            discovered_entered = threading.Event()
+            release_discover = threading.Event()
+            spawns = []
+
+            def blocking_discover(path):
+                discovered_entered.set()
+                assert release_discover.wait(2.0)
+                return [{
+                    "start": 0,
+                    "playlist": os.path.join(out_dir, "index.m3u8"),
+                    "init": "init.mp4",
+                    "generation": 0,
+                }]
+
+            def fake_spawn(*args, **kwargs):
+                spawns.append((args, kwargs))
+                raise AssertionError("spawn after cancel/stop")
+
+            engine._discover_disk_runs = blocking_discover
+            engine._spawn_locked = fake_spawn
+            original_seek = engine._hls_seek_demand_impl
+            worker_done = threading.Event()
+
+            def observed_seek(hash_str, file_index, seconds):
+                try:
+                    return original_seek(hash_str, file_index, seconds)
+                finally:
+                    worker_done.set()
+
+            engine._hls_seek_demand_impl = observed_seek
+            seek_result = []
+            stop_result = []
+            seek_thread = threading.Thread(
+                target=lambda: seek_result.append(
+                    engine.hls_seek_demand(HASH, 0, 8.0)),
+                daemon=True,
+            )
+            stop_thread = threading.Thread(
+                target=lambda: stop_result.append(
+                    engine.stop_session(HASH, 0)),
+                daemon=True,
+            )
+            seek_thread.start()
+            wait_event(discovered_entered)
+            # BEFORE: no in-memory entry while scanning disk outside _lock.
+            self.assertEqual(engine._hls, {})
+            stop_thread.start()
+            stop_thread.join(2.0)
+            self.assertFalse(stop_thread.is_alive())
+            # DURING: stop/cancel completed while the seek worker is parked.
+            self.assertTrue(stop_result)
+            self.assertEqual(engine._hls, {})
+            release_discover.set()
+            seek_thread.join(2.0)
+            wait_event(worker_done)
+            self.assertFalse(seek_thread.is_alive())
+            # AFTER: cancelled bootstrap must not rebuild _hls or spawn.
+            self.assertEqual(seek_result, [False])
+            self.assertEqual(stop_result, [False])
+            self.assertEqual(spawns, [], "no ffmpeg spawn after stop/cancel")
+            self.assertEqual(engine._hls, {},
+                             "cancelled seek bootstrap must not rebuild _hls")
+            self.assertTrue(wait_until(
+                lambda: adapter.stats() == ZERO_STATS, timeout=2.0))
+            counts = adapter.resource_counts()
+            for name in ("targets", "results", "errors", "terminal",
+                         "sessions", "session_keys", "segment_locks",
+                         "states"):
+                self.assertEqual(counts[name], 0, name)
+
+    def test_resource_counts_calls_bridge_state_count_outside_cond_lock_order(self):
+        adapter = StateEngineAdapter(engine=None, workers={})
+        self.addCleanup(adapter.close)
+        bridge = adapter._bridge
+        adapter.submit_event({"type": "REQUEST", "payload": {"segment": "probe"}})
+        self.assertTrue(wait_until(lambda: bridge.state_count() >= 1, timeout=2.0))
+        original_state_count = bridge.state_count
+        count_entered = threading.Event()
+        release_count = threading.Event()
+
+        def blocked_state_count():
+            count_entered.set()
+            assert release_count.wait(2.0)
+            return original_state_count()
+
+        bridge.state_count = blocked_state_count
+        counts_results = []
+        counter = threading.Thread(
+            target=lambda: counts_results.append(adapter.resource_counts()),
+            daemon=True,
+        )
+        counter.start()
+        wait_event(count_entered)
+        # Hold the bridge lock (the ABBA partner: ServerBridge._lock -> emit ->
+        # adapter._cond) while resource_counts is parked entering state_count.
+        bridge_lock_entered = threading.Event()
+        release_bridge_lock = threading.Event()
+
+        def hold_bridge_lock():
+            bridge._lock.acquire()
+            bridge_lock_entered.set()
+            try:
+                assert release_bridge_lock.wait(2.0)
+            finally:
+                bridge._lock.release()
+
+        holder = threading.Thread(target=hold_bridge_lock, daemon=True)
+        holder.start()
+        wait_event(bridge_lock_entered)
+        cond_acquired = threading.Event()
+
+        def probe_cond():
+            with adapter._cond:
+                cond_acquired.set()
+
+        prober = threading.Thread(target=probe_cond, daemon=True)
+        prober.start()
+        try:
+            wait_event(cond_acquired, timeout=1.0)
+        finally:
+            release_bridge_lock.set()
+            holder.join(2.0)
+            release_count.set()
+            counter.join(2.0)
+            prober.join(2.0)
+        self.assertFalse(holder.is_alive())
+        self.assertFalse(counter.is_alive())
+        self.assertFalse(prober.is_alive())
+        self.assertTrue(cond_acquired.is_set(),
+                        "adapter._cond must stay free while state_count waits")
+        self.assertEqual(len(counts_results), 1)
+        counts = counts_results[0]
+        self.assertEqual(
+            set(counts),
+            {"targets", "results", "errors", "terminal", "emitted",
+             "sessions", "session_keys", "segment_locks", "states"},
+        )
+        self.assertEqual(counts["states"], original_state_count())
+        self.assertGreaterEqual(counts["states"], 1)
+
     def test_engine_close_kills_session_and_closes_adapter_state(self):
         with tempfile.TemporaryDirectory() as tmp:
             with mock.patch.dict(os.environ, {"LIVEPLAY_STATE_ENGINE": "1"}):

@@ -3285,6 +3285,9 @@ class StreamEngine:
 
         now = time.monotonic()
         with self._lock:
+            if self._state_engine_worker_cancelled():
+                entry = self._hls.get(key)
+                return entry.playlist if entry is not None else playlist
             entry = self._hls.get(key)
             target = entry.playlist if entry is not None else playlist
             if entry is not None:
@@ -3312,6 +3315,8 @@ class StreamEngine:
             spawn_dir = entry.out_dir if entry is not None else out_dir
             playlist_ok = self._reusable_playlist(hash_str, file_index, target,
                                                   complete, expected)
+            if self._state_engine_worker_cancelled():
+                return target
             # A playlist no live remuxer owns, without a single usable segment,
             # is the degenerate output of an ffmpeg that could not read the whole
             # input. Drop it so the retry starts clean instead of reusing it,
@@ -3338,8 +3343,13 @@ class StreamEngine:
             # One live session at a time: a new episode's transcode drops the
             # previous episode's instead of piling up until the idle timeout.
             self._kill_other_sessions_locked(key)
+            if self._state_engine_worker_cancelled():
+                return target
             fresh = self._spawn_locked(hash_str, file_index, spawn_dir, restarts,
                                        complete=complete)
+            if self._state_engine_worker_cancelled():
+                self._kill_locked(fresh)
+                return target
             fresh.next_try = now + backoff
             self._hls[key] = fresh
             return fresh.playlist
@@ -3443,6 +3453,8 @@ class StreamEngine:
         value = self._validate_seek_seconds(seconds)
         target = int(value // HLS_SEGMENT_SECONDS)
         key = (str(hash_str).lower(), int(file_index))
+        if self._state_engine_worker_cancelled():
+            return False
         with self._lock:
             entry = self._hls.get(key)
         if entry is None:
@@ -3455,6 +3467,8 @@ class StreamEngine:
             except Exception:
                 disk_runs = []
             if disk_runs:
+                if self._state_engine_worker_cancelled():
+                    return False
                 last = disk_runs[-1]
                 rebuilt = _HlsProc(None, out_dir, str(last.get("playlist") or os.path.join(out_dir, "index.m3u8")),
                                    restarts=0, started_bytes=0, run_start=int(last.get("start") or 0),
@@ -3462,12 +3476,16 @@ class StreamEngine:
                                    init_name=str(last.get("init") or "init.mp4"))
                 rebuilt.proc = None
                 with self._lock:
+                    if self._state_engine_worker_cancelled():
+                        return False
                     entry = self._hls.setdefault(key, rebuilt)
             else:
                 try:
                     self.ensure_hls(hash_str, file_index)
                 except Exception as exc:  # noqa: BLE001 - demand must not break playback
                     log.debug("hls seek demand bootstrap for %s/%s: %s", *key, exc)
+                if self._state_engine_worker_cancelled():
+                    return False
                 with self._lock:
                     entry = self._hls.get(key)
             if entry is None:

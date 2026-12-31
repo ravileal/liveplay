@@ -371,6 +371,9 @@ class StateEngineAdapter:
 
     def resource_counts(self) -> dict[str, int]:
         """Bounded-state test hook: adapter-owned maps must not grow forever."""
+        # Lock order is bridge -> _cond (emit callbacks take _cond under the
+        # bridge lock), so snapshot bridge state before taking _cond.
+        states = self._bridge.state_count()
         with self._cond:
             counts = {
                 "targets": len(self._targets),
@@ -381,8 +384,8 @@ class StateEngineAdapter:
                 "sessions": len(self._session_keys),
                 "session_keys": sum(len(keys) for keys in self._session_keys.values()),
                 "segment_locks": len(self._segment_locks),
-                "states": self._bridge.state_count(),
             }
+        counts["states"] = states
         return counts
 
     def emitted_events(self) -> list[dict]:
