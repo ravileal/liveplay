@@ -25,10 +25,13 @@ Nenhuma API promete DOM, HTTP, ffmpeg, rede ou relógio real.
 
 ## API pública congelada
 
-A entrada do pacote é o único ponto público; módulos internos (`src/*.js`,
-`state_engine/*.py`) não são superfície congelada e não há barrels internos.
-Qualquer símbolo novo precisa ser documentado em `docs/state-engine/api.md`,
-listado aqui e coberto pelo teste de API pública.
+A entrada do pacote é o único ponto público; módulos internos (`js/src/*.js`,
+`python/state_engine/*.py`) não são superfície congelada e não há barrels
+internos. A expansão da superfície por camada (26 exports JS e 36 símbolos
+Python) está ratificada sob `contractVersion: 1` em
+`docs/state-engine/decisions.md` (ADR-5). Qualquer símbolo novo precisa ser
+documentado em `docs/state-engine/api.md`, listado aqui e coberto pelo teste de
+API pública.
 
 Exports JS (`@ravileal/state-engine`):
 

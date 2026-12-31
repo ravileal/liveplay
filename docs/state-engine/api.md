@@ -22,6 +22,18 @@ módulos internos (`definition`, `reducer`, `epoch`, `transition`, `protocol`,
 `strategies`, `cancellation`, `observer`, `runtime`, `single_flight`,
 `server_bridge`) não são superfície congelada e não há barrels internos.
 
+**Ratificação (`contractVersion: 1`).** A revisão da Task 4.1 ratificou esta
+superfície expandida — 26 exports JS e 36 símbolos Python, incluindo
+protocolo, loader/erros, strategies de referência e a ponte servidor Python —
+em vez de podar para os 10 nomes JS listados como representativos no brief. A
+lista completa, agrupada por camada, o motivo (APIs públicas necessárias às
+ondas 5/6; deep imports devem permanecer internos) e a consequência de contrato
+(allowlists exatas; adição exige atualizar `api.md`/`README.md`/testes e
+remoção/renome exige novo `contractVersion`) estão registrados em
+`docs/state-engine/decisions.md` (ADR-5, seção "API pública congelada
+ratificada"). As seções por camada abaixo são a lista autoritativa em
+detalhe.
+
 Nenhuma API promete DOM, HTTP, rede, ffmpeg, relógio real ou `random` global.
 I/O de contrato fica no loader (`loadDefinition`/`load_definition`, somente
 leitura de arquivos JSON) e I/O de execução fica no transporte/worker injetados
@@ -96,10 +108,11 @@ idênticos entre JS e Python (vetores em `contract/vectors/`).
   `channel`, `key` resolvida, `args` copiados e `epochId` novo.
 - `bumpEpoch(state) -> State`: devolve cópia com `epochId + 1` e `context`
   clonado; não muta a entrada. Erros: `TypeError` para estado/epoch inválido.
-- `isCurrentEpoch(state, event) -> boolean`: `true` quando o evento não carrega
-  `epochId`; senão exige `event.epochId` igual ao `state.epochId` normalizado
-  (inteiro `>= 0`); chave antiga/ inválida devolve `false` e o reducer rejeita
-  `STALE_EPOCH`.
+- `isCurrentEpoch(state, event) -> boolean`: `true` quando `event` não é
+  objeto ou não carrega `epochId`; quando carrega, exige `event.epochId` igual
+  ao `state.epochId` normalizado (inteiro `>= 0`). `state.epochId`
+  ausente/inválido ou `event.epochId` diferente/inválido devolve `false` e o
+  reducer rejeita `STALE_EPOCH`.
 
 ### Camada 3 — ponte cliente
 
@@ -203,8 +216,10 @@ idênticos entre JS e Python (vetores em `contract/vectors/`).
   `key`, `args` copiados e `epochId`.
 - `bump_epoch(state) -> dict`: cópia com `epochId + 1` e `context` clonado;
   entrada não é mutada. Erros: `TypeError` (`bool` não é epoch válido).
-- `is_current_epoch(state, event) -> bool`: mesma guarda do JS (`event` sem
-  `epochId` é atual; epoch ausente/inválido/antigo não é atual).
+- `is_current_epoch(state, event) -> bool`: mesma guarda do JS (`event` não-dict
+  ou sem `epochId` é atual; com `epochId`, exige inteiro `>= 0` igual ao
+  `state.epochId` normalizado — state epoch ausente/inválido ou evento com
+  epoch diferente/inválido devolve `False`).
 
 ### Camadas 3–4 — cancelamento, single-flight e ponte servidor
 

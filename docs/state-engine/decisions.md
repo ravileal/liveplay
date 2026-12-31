@@ -128,11 +128,67 @@ byte a byte.
   `[build-system]` (build-only); o runtime é stdlib. `__init__.py` define
   `__all__` explícito; submódulos são internos.
 - **API congelada:** a superfície pública é exatamente o conjunto listado em
-  `api.md` e no `README.md`; testes de API pública comparam o conjunto exato de
-  exports e documentos, e um import em processo limpo (cwd fora do repositório,
-  `node --input-type=module -e` e `PYTHONPATH` para Python) confirma que o
-  pacote funciona extraído. Qualquer símbolo novo entra junto com `api.md`,
-  `README.md` e os dois testes de API.
+  `api.md`, no `README.md` e ratificado abaixo; testes de API pública comparam o
+  conjunto exato de exports e documentos, e um import em processo limpo (cwd
+  fora do repositório, `node -e` com `import` dinâmico e `PYTHONPATH` para
+  Python) confirma que o pacote funciona extraído. Qualquer símbolo novo entra
+  junto com `api.md`, `README.md`, `decisions.md` e os dois testes de API.
+
+### API pública congelada ratificada (`contractVersion: 1`)
+
+A revisão da Task 4.1 encontrou um achado Important de expansão não aprovada da
+superfície (o brief enumerava 10 funções JS e "Python equivalentes", enquanto o
+commit congelava 26 exports JS e 36 símbolos Python). **Ruling do controller:
+ratificar a superfície expandida sob `contractVersion: 1`; não podar.** A
+superfície aprovada é exatamente a lista abaixo, agrupada por camada.
+
+- **Definição (camada 1):**
+  - JS: `validateStatechart`, `createDefinition`, `loadDefinition`, `statePath`, `StatechartError`.
+  - Python: `validate_statechart`, `create_definition`, `load_definition`, `state_path`, `Definition`, `StatechartError`.
+- **Núcleo puro (camada 2):**
+  - JS: `createInitialState`, `createReducer`, `bumpEpoch`, `isCurrentEpoch`.
+  - Python: `initial_state`, `create_reducer`, `bump_epoch`, `is_current_epoch`.
+- **Ponte cliente (camada 3) e cancelamento:**
+  - JS: `createObserver`, `createRuntime`, `createCancellationRegistry`.
+  - Python: `CancellationRegistry`, `CancellationToken`, `create_cancellation_registry`.
+- **Protocolo de transporte (camada 3b):**
+  - JS: `ProtocolError`, `validateRequest`, `validateCancel`, `validateResponse`, `parseRequest`, `parseCancel`, `parseResponse`, `serializeRequest`, `serializeCancel`, `serializeResponse`.
+  - Python: `ProtocolError`, `validate_request`, `validate_cancel`, `validate_response`, `parse_request`, `parse_cancel`, `parse_response`, `serialize_request`, `serialize_cancel`, `serialize_response`.
+- **Ponte servidor, single-flight e cancelamento de trabalho (camada 4):**
+  - Python: `SingleFlight`, `Ticket`, `SingleFlightCancelled`, `SingleFlightClosed`, `create_single_flight`, `ServerBridge`, `create_server_bridge`.
+  - JS: sem equivalente nesta camada (o servidor do liveplay é Python).
+- **Consumo por strategy (camada 5):**
+  - JS: `createStrategies`, `StrategyNotFound`, `playerStrategies`, `serverStrategies`.
+  - Python: `create_strategies`, `Strategy`, `Strategies`, `StrategyNotFound`, `player_strategies`, `server_strategies`.
+
+**Motivo da ratificação.** As cinco camadas são APIs públicas documentadas
+(`api.md`, `protocol.md`, `runtime-and-bridge.md`, `architecture.md`) e são
+necessárias às integrações das ondas 5 (servidor) e 6 (cliente): protocolo
+canônico compartilhado, loader/erros, strategies de referência e as pontes de
+runtime/servidor/single-flight/cancelamento. Deep imports de
+`js/src/*.js`/`python/state_engine/*.py` devem permanecer internos; congelar
+apenas um subconjunto obrigaria consumidores a importar módulos internos ou
+duplicar protocolo/serialização/erros, quebrando o dono único da decisão. A
+expansão é explícita (sem `export default`, sem barrels internos,
+`__all__` fechado) e continua pinada por allowlists exatas nos dois testes de
+API pública.
+
+**Por que o brief era representativo e não exaustivo.** A linha de Interfaces
+da Task 4.1 listava os 10 nomes JS principais como representantes das camadas
+("JS `validateStatechart`, ..., `createStrategies`; Python equivalentes"):
+não enumerava protocolo, loader/erros, strategies de referência nem as classes
+de cancelamento/single-flight/servidor Python (que não têm equivalente JS).
+A leitura literal como lista exaustiva deixaria as ondas 5/6 sem via pública
+para essas camadas; a ratificação registra a interpretação aprovada sem mudar
+exports nem allowlists.
+
+**Consequência de contrato.** Sob `contractVersion: 1`, a lista exata de 26
+exports JS e 36 símbolos Python acima (com `__all__` e superfícies em
+`api.md`/`README.md`) é a superfície pública congelada; qualquer adição exige
+atualizar `api.md`, `README.md`, esta seção e os dois testes de API, e remoção
+ou renomeação é mudança incompatível que exige novo `contractVersion`/maior
+versão. Consumidores importam somente a entrada do pacote; submódulos
+permanecem detalhe interno.
 - **Versão:** ambos os pacotes começam em `0.1.0` (pré-1.0, API ainda em
   endurecimento na Onda 4) e `contractVersion: 1`. Não há publicação, tag,
   release ou workflow de publish neste módulo; release/deploy do liveplay é
