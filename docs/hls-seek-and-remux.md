@@ -40,24 +40,33 @@ O liveplay entrega vídeo via HLS (playlist `.m3u8` + segmentos `.m4s`/init). O 
 - Depois de corrigir o liveplay, foi necessário bump do vendor no AniDeck e release do AniDeck.
 - Implicação: correção no cliente do player só chega ao AniDeck após atualizar o vendor e publicar release do AniDeck.
 
-## Motor de estados (flag `LIVEPLAY_STATE_ENGINE`)
+## Motor de estados (flags `LIVEPLAY_STATE_ENGINE` e `stateEngine`)
 
-O fluxo HLS/remux/seek descrito aqui é o mesmo com a flag `LIVEPLAY_STATE_ENGINE` ligada: o
-`StateEngineAdapter` (`app/state_engine_adapter.py`), atrás da flag (default off), envolve `ensure_hls`,
-`hls_seek_demand`, `hls_ready_file`, `_coalesce`, `_restart_at_locked` e `stop_session` no chart
-`serverDelivery` (single-flight/epoch/cancelamento) e delega os workers às implementações reais de
-`app/stream.py` — argv do ffmpeg, playlist composta, restart runs e histerese de throttle continuam no
-`StreamEngine`.
+O fluxo HLS/remux/seek descrito aqui continua o mesmo com o motor de estados ligado, no servidor ou no player:
 
-- Default off (`0`/unset/`false`/`no`/`off`/vazio): caminho legado, sem importar o módulo.
-- Rollback: `LIVEPLAY_STATE_ENGINE=0` (ou remover a variável) + restart; sem migração nem alteração de
-  rotas/dados.
-- Mapeamento estado ↔ remux/HLS, limites, rollback e evidências: `docs/state-engine/integration-liveplay.md`;
-  arquitetura/protocolo/testes: `docs/state-engine/{architecture,protocol,testing}.md`; contrato do servidor:
-  `CONTRACT.md` (seção “State engine”).
-- Validação com a flag: `python3 -m pytest test/test_state_engine_server_e2e.py test/test_state_engine_server_parity.py -q`
-  (o E2E sobe `app/main.py` real com `LIVEPLAY_STATE_ENGINE=1` e ffmpeg real; detalhes em
-  `docs/state-engine/integration-liveplay.md`).
+- **Servidor (`LIVEPLAY_STATE_ENGINE`, default off)**: o `StateEngineAdapter`
+  (`app/state_engine_adapter.py`) envolve `ensure_hls`, `hls_seek_demand`, `hls_ready_file`, `_coalesce`,
+  `_restart_at_locked` e `stop_session` no chart `serverDelivery` (single-flight/epoch/cancelamento) e delega os
+  workers às implementações reais de `app/stream.py` — argv do ffmpeg, playlist composta, restart runs e histerese
+  de throttle continuam no `StreamEngine`. A flag fica desligada para vazio/unset, `0`, `false`, `no` ou `off`;
+  qualquer outro valor não vazio liga (inclui `1`/`true`/`yes`/`on`). Rollback: valor desligado (ou remover a
+  variável) + restart, sem migração nem alteração de rotas/dados.
+- **Player (`options.stateEngine` do `mount()`, default off)**: o adapter
+  (`packages/player-ui/src/state-engine-adapter.js`) usa o chart `clientPlayer` e delega os efeitos às funções
+  existentes do player (`loadSource`/`startLoad`/`sendSeekDemand`/`refreshLoading`/`stopSession`); o seek para
+  gap/fronteira continua usando o mesmo `POST /hls/seek`, o `seekguard` e o `hls.startLoad` legados. `true`, `1`,
+  `'1'`, `'true'`, `'on'` ou `'yes'` ligam; ausente/`false`/outro valor mantêm o caminho legado. `?stateEngine=1`
+  é apenas o mapa do host de dev/E2E (a lib não lê `location`). Rollback: desligar/omitir a opção.
+- As duas flags são independentes e permanecem desligadas por padrão até decisão explícita de rollout; nenhuma
+  sobe `CONTRACT`/`VERSION`.
+- Mapeamento estado/evento/efeito, cancelamento/epoch, dívidas pré-6.2, limites, evidências de paridade/E2E e
+  rollback: `docs/state-engine/integration-liveplay.md`; arquitetura/protocolo/testes:
+  `docs/state-engine/{architecture,protocol,testing}.md`; contrato: `CONTRACT.md` (seções “State engine” e
+  “Motor de estados no player”).
+- Validação: `python3 -m pytest test/test_state_engine_server_e2e.py test/test_state_engine_server_parity.py -q`
+  (servidor real com `LIVEPLAY_STATE_ENGINE=1` e ffmpeg real), `node --test test/state-engine-adapter.test.mjs
+  test/state-engine-journey.test.mjs test/state-engine-player-parity.test.mjs` e o E2E Chromium real
+  `cd test/browser && node state_engine_e2e.js`; detalhes e comandos em `docs/state-engine/integration-liveplay.md`.
 
 ## Regra de validação
 

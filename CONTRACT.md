@@ -66,11 +66,12 @@ torrent-play-poc/
   CONTRACT.md
   CONTRACT             # 1 — revisão do contrato HTTP (ver Versionamento)
   VERSION              # 0.6.17 — release da imagem (ver Versionamento)
-  .dockerignore        # contexto de build: só app/, web/, VERSION e CONTRACT entram
+  .dockerignore        # exclui test/, data/, .git/ etc.; a imagem copia app/, web/, VERSION, CONTRACT,
+                       # packages/player-ui/dist e packages/state-engine/{python/state_engine,contract}
   docker-compose.yml
   README.md
   scripts/
-    gate.sh            # pytest + node --test; imprime "GATE: PASS <n> tests"
+    gate.sh            # pytest + node --test + state-engine; imprime "GATE: PASS <n> tests"
     release.sh         # dry-run por padrão; --tag cria a tag local v$VERSION sem push (sem Actions)
   app/
     Dockerfile         # ARG WITH_LOCAL_TRANSLATION=0 (ver "Imagem")
@@ -79,6 +80,7 @@ torrent-play-poc/
     stream.py          # StreamEngine: piece-aware blocking reader + HLS remux manager
     state_engine_adapter.py  # StateEngineAdapter: StreamEngine -> chart serverDelivery (flag LIVEPLAY_STATE_ENGINE)
     translate.py       # real-time pt-BR translation of WebVTT cues (http service, or local CTranslate2)
+  packages/state-engine/  # módulo isolado (JS + Python) e contrato v1 usado pelos adapters (ver "State engine")
   packages/player-ui/  # @ravileal/liveplay-player — a UI do player como pacote
     package.json       # name/version/exports (dist/player-ui.js + dist/player-ui.css)
     build.mjs          # esbuild -> dist/ (o gate roda isto antes dos testes)
@@ -113,7 +115,9 @@ CTranslate2 runtime.
 What the default image does **not** have: `/app/models`, `ctranslate2`, `sentencepiece`, `test/`.
 `test/` (~50 MB of fixtures) is excluded by `.dockerignore` and never copied; the suite runs from a
 checkout (`node scripts/gate.sh`). Everything the player serves at runtime — `app/`, `web/`,
-`VERSION`, `CONTRACT` — is in the image, so `GET /api/health` still reports both numbers.
+`VERSION`, `CONTRACT`, the generated `packages/player-ui/dist/` bundle and the isolated
+`packages/state-engine/{python/state_engine,contract}` files (only used when `LIVEPLAY_STATE_ENGINE`
+is on) — is in the image, so `GET /api/health` still reports both numbers.
 
 Consequence for translation: with `TRANSLATOR_MODE=local` on a slim image there is no model to load.
 That is never silent and never a 500:
@@ -301,7 +305,7 @@ Rules:
 
 ### State engine (flag `LIVEPLAY_STATE_ENGINE`)
 
-Integração opcional e aditiva do motor de estados isolado (`packages/state-engine/`) no servidor. A flag é lida no boot do `StreamEngine` (`state_engine_enabled()` em `app/stream.py`), default **desligada** (`0`/unset/`false`/`no`/`off`/vazio); só um valor truthy (`1`/`true`/`yes`/`on`) instancia o `StateEngineAdapter` (`app/state_engine_adapter.py`). Desligada, o módulo não é importado e o `StreamEngine` segue o caminho legado. Ligada, rotas, assinaturas públicas, payloads, `/api/health`, `VERSION` e `CONTRACT` não mudam (por isso a flag não sobe `CONTRACT`).
+Integração opcional e aditiva do motor de estados isolado (`packages/state-engine/`) no servidor. A flag é lida no boot do `StreamEngine` (`state_engine_enabled()` em `app/stream.py`), default **desligada** (vazio/unset, `0`, `false`, `no` ou `off`, após strip/lowercase); qualquer outro valor não vazio liga, incluindo `1`/`true`/`yes`/`on`, e instancia o `StateEngineAdapter` (`app/state_engine_adapter.py`). Desligada, o módulo não é importado e o `StreamEngine` segue o caminho legado. Ligada, rotas, assinaturas públicas, payloads, `/api/health`, `VERSION` e `CONTRACT` não mudam (por isso a flag não sobe `CONTRACT`). As flags do servidor e do player são independentes e ficam **desligadas por padrão até decisão explícita de rollout** (SE6.5).
 
 A imagem (`app/Dockerfile`) já copia `packages/state-engine/python/state_engine/` e `packages/state-engine/contract/` para `/app/packages/state-engine/{python/state_engine,contract}`; a flag só escolhe o caminho. O `docker-compose.yml` ainda não repassa `LIVEPLAY_STATE_ENGINE`, então o stack sobe com o caminho legado por padrão.
 
@@ -316,12 +320,14 @@ Mapeamento resumido estado/evento ↔ remux/HLS:
 | `producing.running` | remuxer/segmento em produção; na chave de throttle, ffmpeg vivo e não pausado |
 | `producing.throttled` | remuxer pausado por `SIGSTOP` (processo em estado `T`); decisão e sinal continuam em `_update_throttle_locked_impl` |
 | `serving` | operação pronta; `SEGMENT_READY` devolve o resultado da implementação legada ao chamador |
-| `cancelled` | `stop_session`/`CANCEL` cancelou a chave; `hls_ready_file` levanta `FileNotFoundError` (503/404), `_coalesce` retorna `False` e nenhum `SEGMENT_READY` tardio é emitido |
-| `failed` | worker falhou (`FAIL` → `SEGMENT_FAILED`); o erro original é relançado ao chamador |
+| `cancelled` | `stop_session`/`CANCEL` cancelou a chave; `hls_ready_file` levanta `FileNotFoundError` (503/404), `_coalesce`/`hls_seek_demand`/`_restart_at_locked` retornam `False`, `ensure_hls` retorna `None`, o worker é sinalizado e nenhum `SEGMENT_READY` tardio é emitido |
+| `failed` | worker falhou (`FAIL` → `SEGMENT_FAILED`); o adapter relança o erro original capturado do worker quando existe e, senão, levanta `RuntimeError` com a mensagem do `SEGMENT_FAILED` (timeout interno de espera levanta `TimeoutError`) |
 
-Limites atuais: **sem fila de prioridade nem worker pool** (só single-flight por `key`/canal no `ServerBridge` e serialização por segmento no adapter; a spec 56 deixa esses mecanismos para depois). A integração coberta é apenas a do servidor (o player é a Onda 6). Fechar uma conexão TCP crua no meio de uma espera **não** é sinal de cancelamento — comportamento pré-existente do handler HTTP, igual com a flag desligada; o cancelamento do contrato é o stop explícito (`DELETE /api/local/hls?ref=…` ou `DELETE /api/torrents/{hash}/{index}/hls` → `stop_session`). Detalhes de chaves, paridade e E2E em `docs/state-engine/integration-liveplay.md`.
+Chaves e ciclo de vida: `wait:<repr(key)>` usa o `repr` Python da tupla de `_coalesce` (ex.: `wait:('hls', '<hash>', 0, 'seg00000.m4s')`); `throttle:<session>` é aberta na primeira observação com ffmpeg vivo e mantida em `_session_keys`/`_states` até `stop_session`/`close`, mesmo se o ffmpeg morrer (se o estado ficar `cancelled`/`failed`, a próxima observação com ffmpeg vivo reabre). Lista completa de chaves, delegação e mapeamento em `docs/state-engine/integration-liveplay.md`.
 
-Rollback: desligar a flag (`LIVEPLAY_STATE_ENGINE=0` ou remover a variável) e reiniciar o processo/container; volta ao caminho legado sem migração e sem tocar em rotas, dados ou `HLS_DIR`. Como a flag é lida no boot do `StreamEngine`, a troca exige restart.
+Limites atuais: **sem fila de prioridade nem worker pool** (só single-flight por `key`/canal no `ServerBridge` e serialização por segmento no adapter; a spec 56 deixa esses mecanismos para depois). As integrações do servidor (`LIVEPLAY_STATE_ENGINE`) e do player (`stateEngine`) são independentes. Fechar uma conexão TCP crua no meio de uma espera **não** é sinal de cancelamento — comportamento pré-existente do handler HTTP, igual com a flag desligada; o cancelamento do contrato é o stop explícito (`DELETE /api/local/hls?ref=…` ou `DELETE /api/torrents/{hash}/{index}/hls` → `stop_session`). Detalhes de chaves, paridade e E2E em `docs/state-engine/integration-liveplay.md`.
+
+Rollback: desligar a flag (`LIVEPLAY_STATE_ENGINE=0`, remover a variável ou qualquer valor da lista desligada) e reiniciar o processo/container; volta ao caminho legado sem migração e sem tocar em rotas, dados ou `HLS_DIR`. Como a flag é lida no boot do `StreamEngine`, a troca exige restart.
 
 ## HTTP API — `app/main.py` (ThreadingHTTPServer, stdlib only)
 | Method | Path | Behaviour |
@@ -406,6 +412,7 @@ const p = mount(containerEl, {
   target: { kind: 'torrent', hash, index } | { kind: 'local', ref },
   title: 'T4 · EP06 · Tokyo Revengers',  // o nome é do host — ver “o título é do host” abaixo
   autoplay: true,
+  stateEngine: false,                // default off; true/1/'1'/'true'/'on'/'yes' liga (ver “Motor de estados no player”)
   onClose: () => {},                 // X e Esc; sem callback o botão não existe
   onReport: ({ position, duration }) => {},
 });
@@ -456,6 +463,67 @@ p.destroy();
   (`Português (auto)` quando o arquivo não tem faixa pt-BR), camada de legenda própria, overlay `Aguardando dados…` com anel,
   OSD com fade, auto-hide da HUD e retomada por episódio (`storagePrefix` da página = `tp.`, as mesmas chaves
   que os cartões leem).
+
+### Motor de estados no player (flag `stateEngine`)
+
+Integração opcional do motor de estados isolado no cliente, atrás da opção `stateEngine` do `mount()`
+(`packages/player-ui/src/index.js` → `engine.js`). Default **desligada** (`false`/ausente/qualquer outro
+valor); liga com `true`, `1`, `'1'`, `'true'`, `'on'` ou `'yes'`. A biblioteca não lê `location`/`history`;
+`?stateEngine=1` é só o mapa do host de desenvolvimento/E2E (a página-host de `test/browser/state_engine_e2e.js`
+traduz o parâmetro para `mount(..., {stateEngine: true})`), nunca um contrato de produção. A decisão é manter
+player e servidor **desligados por padrão até decisão explícita de rollout** (SE6.5).
+
+- **Flag desligada**: caminho legado intocado, nenhum adapter criado (`player.stateEngine === null`), nenhum
+  setup do motor no import; o bundle é o mesmo e o comportamento observável é a referência (paridade SE6.2).
+- **Flag ligada**: `packages/player-ui/src/state-engine-adapter.js` usa o contrato real `clientPlayer`
+  (`createDefinition`/`createRuntime`/`createStrategies`/`playerStrategies`) e expõe `player.stateEngine` para
+  diagnóstico/testes. A definição e o registry de strategies são criados lazy só quando o adapter é instanciado;
+  o chart vem de `packages/state-engine/contract/charts/client-player.json` via `state-engine-chart.js` em Node
+  (`node:fs`, sem import attributes; Node >= 18) e do mesmo JSON injetado como define no build do bundle. O
+  núcleo/bundle não usa `Object.hasOwn` (ES2019; 0 ocorrências em `dist/player-ui.js`).
+
+Estados do chart `clientPlayer`: `idle`, `loading.manifest`/`loading.buffering`, `ready.playing`/`ready.paused`,
+`seeking.requesting`/`seeking.waiting`, `stalled`, `ended`, `error`. Eventos: `LOAD`, `MANIFEST_READY`, `PLAY`,
+`PAUSE`, `SEEK`, `SEGMENT_PENDING`, `SEGMENT_READY`, `BUFFER_EMPTY`, `BUFFER_READY`, `FAILED`, `ENDED`, `DISPOSE`.
+Efeitos: `load-source` (`loadSource`), `start-load` (`startLoad`), `send-seek-demand` (`sendSeekDemand`),
+`refresh-loading` (`refreshLoading`) e `stop-session` (`stopSession`); `cancel` é tratado pelo runtime (não vai
+ao transporte). Canais declarados no chart: `manifest`, `seek` (`keyFrom: payload.position`), `playback`,
+`prefetch` (v1 sem evento/mapeamento próprio) e `session`.
+
+| Origem no player | Evento/estado do chart | Efeito / função legada delegada |
+|---|---|---|
+| `engine.start()` / `retry()` | `LOAD` → `loading` (novo `epochId`) | `load-source` → `loadSource` (`startHls`/`hls.loadSource`); `refresh-loading` |
+| `Hls.MANIFEST_PARSED`; fallback `startDirect` | `MANIFEST_READY` → `ready.playing` | `start-load` → `startLoad` (`hls.startLoad`); `refresh-loading` |
+| `video` `play`/`playing`/`pause` | `PLAY`/`PAUSE` (`ready.playing` ↔ `ready.paused`) | visão de chrome (`view`/`chromeView`) |
+| `seekTo`/barra/pill | `SEEK {position}` → `seeking.requesting` (novo `epochId`) | `send-seek-demand` → `sendSeekDemand` (`POST` de demanda + `hls.startLoad` quando precisa) |
+| `tickSeekGuard` em `wait` / `landed`; `video` `seeked` no alvo | `SEGMENT_PENDING`/`SEGMENT_READY` (`seeking.waiting`/`ready.playing`) | `refresh-loading` |
+| `video` `waiting`/`stalled`; `canplay`/`playing`/`FRAG_LOADED` | `BUFFER_EMPTY` ↔ `BUFFER_READY` (`stalled`) | `refresh-loading` |
+| `Hls.ERROR` fatal / `video.error` | `FAILED {transient}` → `stalled` (retry) ou `error` | `start-load` no transitório; `refresh-loading` |
+| `video` `ended` | `ENDED` → `ended` | cancela canais/limpa observers; sem stop de sessão |
+| `player.destroy()` | `DISPOSE` → `idle` (também de `seeking`, com a última `position` no payload) | `stop-session` → `stopSession()` (`DELETE` da sessão) exatamente uma vez |
+
+Estratégias e intenções: `view()`/`chromeView()`, `loadingView()` e `seekView()` derivam a visão;
+`intents()`/`intent(name, payload)` só expõem as intenções do estado atual e lançam `PlayerIntentError`
+(`code="INTENT_NOT_FOUND"`) para intenção ausente. Strategy não decide transição.
+
+Cancelamento e epoch: no máximo um pedido ativo por canal; novo `SEEK`/`DISPOSE` aborta o pedido anterior do
+canal `seek` (o `AbortSignal` chega ao `fetch` de `POST /hls/seek` e o abort chama `cancelSeek()`);
+`load-source`/`start-load` abortam com `hls.stopLoad()`. Resposta que perder a corrida é rejeitada pelo reducer
+com `STALE_EPOCH` (sem mudar estado, view ou observer). `destroy()` chama `dispose()` (cancela canais, limpa
+observers/timers; `seekView().pending` e `activeChannels()` zeram).
+
+Rollback: desligar a opção (`stateEngine: false`, omitir ou reiniciar com o default) volta ao caminho legado
+sem migração e sem tocar em dados/servidor; a flag do player é independente de `LIVEPLAY_STATE_ENGINE` e
+`CONTRACT`/`VERSION` não mudam.
+
+Dívidas conhecidas com a flag ligada (pré-6.2, pinadas em `test/state-engine-adapter.test.mjs` e
+`test/state-engine-player-parity.test.mjs`): `seekTo()` de `loading`/`ended`/`error` é rejeitado pelo chart
+(sem escrita de `currentTime`, sem POST; o legado aplica); `retry()` de `stalled` cai em `startHls` direto e o
+chart fica em `stalled` até o próximo `BUFFER_READY`; `cancelSeek()` avulso (segunda pressão da pill) cancela o
+guard local mas o adapter fica em `seeking.requesting`/`seekView().pending=true` até o próximo
+`SEEK`/`ENDED`/`DISPOSE`; `clientPlayer` v1 não tem evento/mapeamento de `PREFETCH` (J11 usa o chart mínimo de
+teste do módulo). Detalhes e evidências em `docs/state-engine/integration-liveplay.md`; E2E real em
+`test/browser/state_engine_e2e.js` (ver README).
 
 ### O relógio da barra (`atual / total`)
 
@@ -733,7 +801,7 @@ cannot run says so at boot and answers 409 `local_translator_unavailable`).
 | `ALLOWED_ORIGINS` | *(empty)* | Comma-separated CORS allow-list. Empty keeps `*`; when set, `Access-Control-Allow-Origin` echoes only a listed `Origin` (plus `Vary: Origin`). |
 | `PLAYER_VERSION` | `0.1` | Value reported by `/api/session` and in `Server:`. |
 | `LIBRARY_ROOT` | `/animes` | Root of the read-only library the `?local=<ref>` routes may serve. A decoded path outside it (after `realpath`) is refused with 403 — the library mount is the only tree the player can be talked into reading. |
-| `LIVEPLAY_STATE_ENGINE` | `0` | `1`/`true`/`yes`/`on` liga o `StateEngineAdapter` no servidor (ver “State engine” em StreamEngine); qualquer outro valor mantém o caminho legado. O `docker-compose.yml` ainda não repassa esta variável. |
+| `LIVEPLAY_STATE_ENGINE` | `0` | Qualquer valor não vazio fora de `0`/`false`/`no`/`off` liga o `StateEngineAdapter` no servidor (inclui `1`/`true`/`yes`/`on`; ver “State engine” em StreamEngine); vazio/unset/`0`/`false`/`no`/`off` mantêm o caminho legado. O `docker-compose.yml` ainda não repassa esta variável; a flag do player é a opção `stateEngine` do `mount()` (default `false`). |
 
 **Translator contract** (agreed with the translator service, use it verbatim):
 

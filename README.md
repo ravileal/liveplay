@@ -23,9 +23,10 @@ nesse caso rode `sudo chown -R 1000:1000 data` e suba de novo.
 
 ### Imagem: só o player
 
-A imagem padrão leva o player e mais nada — python 3.12 + ffmpeg + `app/` + `web/`. Saíram o modelo Argos
-(83 MB), as wheels de `ctranslate2`/`sentencepiece` (234 MB) e `test/` (49,8 MB): de 356 MB comprimidos
-(1,32 GB em disco) para 215 MB (808 MB em disco).
+A imagem padrão leva o player e mais nada — python 3.12 + ffmpeg + `app/` + `web/` + bundle do player
+(`packages/player-ui/dist`) + módulo/contrato do state-engine (copiado mas só usado com a flag). Saíram o
+modelo Argos (83 MB), as wheels de `ctranslate2`/`sentencepiece` (234 MB) e `test/` (49,8 MB): de 356 MB
+comprimidos (1,32 GB em disco) para 215 MB (808 MB em disco).
 
 - Quem traduz é o serviço `translator` do stack: `TRANSLATOR_MODE=http` + `TRANSLATOR_URL=http://translator:8080`.
   Nada de modelo é baixado no build.
@@ -91,8 +92,8 @@ ETAs e a lista de arquivos. Clique no arquivo de vídeo para abrir o player (HLS
 
 O servidor traz o motor de estados isolado (`packages/state-engine/`) atrás de uma flag **desligada por padrão**:
 
-- `LIVEPLAY_STATE_ENGINE=0` (padrão: vazio, `0`, `false`, `no` ou `off`) usa o caminho legado; o módulo nem é importado.
-- `LIVEPLAY_STATE_ENGINE=1` (`true`/`yes`/`on` também valem) instancia o `StateEngineAdapter`
+- `LIVEPLAY_STATE_ENGINE` vazia/unset, `0`, `false`, `no` ou `off` (após strip/lowercase) usa o caminho legado; o módulo nem é importado.
+- Qualquer outro valor não vazio liga (incluindo `1`/`true`/`yes`/`on`) e instancia o `StateEngineAdapter`
   (`app/state_engine_adapter.py`), que traduz `ensure_hls`, `hls_seek_demand`, `hls_ready_file`, `_coalesce`,
   `_restart_at_locked` e `stop_session` para o chart `serverDelivery` (eventos/estados/efeitos do contrato) com o
   `ServerBridge`: single-flight por chave, epoch e cancelamento. O throttle só é observado
@@ -101,13 +102,14 @@ O servidor traz o motor de estados isolado (`packages/state-engine/`) atrás de 
 - As rotas, payloads, `/api/health`, `VERSION` e `CONTRACT` não mudam com a flag. A imagem já leva
   `packages/state-engine/{python/state_engine,contract}`; o `docker-compose.yml` ainda não repassa a variável, então
   o stack sobe legado por padrão.
-- **Rollback**: desligue a flag (`LIVEPLAY_STATE_ENGINE=0` ou remova a variável) e reinicie o processo/container;
-  volta ao caminho legado sem migração e sem mexer em `HLS_DIR`, dados ou rotas. A flag é lida no boot do
-  `StreamEngine`, então a troca exige restart.
+- **Rollback**: desligue a flag (`LIVEPLAY_STATE_ENGINE=0`, `false`/`no`/`off`, ou remova a variável) e reinicie o
+  processo/container; volta ao caminho legado sem migração e sem mexer em `HLS_DIR`, dados ou rotas. A flag é lida
+  no boot do `StreamEngine`, então a troca exige restart.
 - **Limites atuais**: sem fila de prioridade nem worker pool (só single-flight por chave/canal no `ServerBridge` e
-  serialização por segmento no adapter); a integração do player ainda não existe (Onda 6); fechar uma conexão TCP
-  crua no meio de uma espera não é sinal de cancelamento nem no legado nem com a flag — o cancelamento do contrato
-  é o stop explícito (`DELETE /api/local/hls?ref=…` ou `DELETE /api/torrents/{hash}/{index}/hls`).
+  serialização por segmento no adapter); a integração do player (`stateEngine`) é independente e também default off;
+  fechar uma conexão TCP crua no meio de uma espera não é sinal de cancelamento nem no legado nem com a flag — o
+  cancelamento do contrato é o stop explícito (`DELETE /api/local/hls?ref=…` ou `DELETE /api/torrents/{hash}/{index}/hls`).
+  As flags do servidor e do player ficam desligadas por padrão até decisão explícita de rollout.
 - **Como rodar os testes do servidor com a flag**:
 
   ```bash
@@ -120,8 +122,55 @@ O servidor traz o motor de estados isolado (`packages/state-engine/`) atrás de 
   O E2E (`test_state_engine_server_e2e.py`) precisa de `ffmpeg`/`ffprobe` externos (é pulado sem eles) e sobe
   `app/main.py` real como subprocesso com `LIVEPLAY_STATE_ENGINE=1`: play inicial, seek dentro/além da fronteira,
   gap para trás, throttle real (estado `T`) e cancelamento/limpeza. O mapeamento completo estado ↔ remux/HLS,
-  rollback, limites e evidências medidas estão em `docs/state-engine/integration-liveplay.md`; o contrato do
+  chaves, rollback, limites e evidências medidas estão em `docs/state-engine/integration-liveplay.md`; o contrato do
   servidor está em `CONTRACT.md` (“State engine”).
+
+### Motor de estados no player (flag `stateEngine`)
+
+O cliente também pode rodar sobre o motor de estados, atrás de uma opção **desligada por padrão** no `mount()`:
+
+- `stateEngine` default `false` (ausente ou qualquer outro valor); liga com `true`, `1`, `'1'`, `'true'`, `'on'`
+  ou `'yes'`. A biblioteca não lê `location`/`history`: `?stateEngine=1` é só o mapa do host de desenvolvimento/E2E
+  (o harness de Chromium traduz o parâmetro para a opção); não é contrato de produção.
+- **Flag desligada**: o caminho legado fica intocado, nenhum adapter é criado (`player.stateEngine === null`) e o
+  bundle é o mesmo; é a referência de paridade. **Flag ligada**: `packages/player-ui/src/state-engine-adapter.js`
+  usa o chart real `clientPlayer` (`createDefinition`/`createRuntime`/`createStrategies`/`playerStrategies`) e
+  delega os cinco efeitos às funções existentes (`loadSource`, `startLoad`, `sendSeekDemand`, `refreshLoading`,
+  `stopSession`). Estados: `idle`, `loading.*`, `ready.playing`/`ready.paused`, `seeking.requesting`/`waiting`,
+  `stalled`, `ended`, `error`; eventos `LOAD`/`MANIFEST_READY`/`PLAY`/`PAUSE`/`SEEK`/`SEGMENT_PENDING`/
+  `SEGMENT_READY`/`BUFFER_EMPTY`/`BUFFER_READY`/`FAILED`/`ENDED`/`DISPOSE`; cancelamento por canal (`seek` aborta o
+  `fetch`/`cancelSeek`, `manifest` chama `hls.stopLoad`) e resposta velha rejeitada por epoch (`STALE_EPOCH`).
+  `destroy()` cancela canais, limpa observers/timers e emite exatamente um `stop-session` (`DELETE` da sessão).
+- O chart vem do contrato (`packages/state-engine/contract/charts/client-player.json`): lido com `node:fs` em Node
+  >= 18 e injetado como define no build do bundle (sem cópia do chart no código); definição/strategies só são
+  criadas com a flag ligada. O bundle não usa `Object.hasOwn` (ES2019).
+- **Rollback**: desligar `stateEngine` (opção `false`, omitida ou default) volta ao caminho legado sem migração; a
+  flag é independente de `LIVEPLAY_STATE_ENGINE` e `CONTRACT`/`VERSION` não mudam.
+- **Dívidas conhecidas com a flag ligada** (pinadas em teste; pré-6.2): `seekTo()` de `loading`/`ended`/`error` é
+  rejeitado pelo chart (legado aplica); `retry()` de `stalled` cai em `startHls` e o chart fica `stalled` até o
+  próximo `BUFFER_READY`; `cancelSeek()` avulso mantém o adapter em `seeking.requesting`/`seekView().pending` até
+  o próximo `SEEK`/`ENDED`/`DISPOSE`; `clientPlayer` v1 não tem evento/mapeamento de `PREFETCH` (J11 usa o chart
+  mínimo de teste do módulo). Detalhes em `docs/state-engine/integration-liveplay.md`.
+- **Como rodar os testes do player com a flag** (comparação off × on e E2E real):
+
+  ```bash
+  node --test test/state-engine-adapter.test.mjs test/state-engine-journey.test.mjs
+  node --test test/state-engine-player-parity.test.mjs
+  node --test test/*.mjs
+  bash packages/state-engine/scripts/test-all.sh
+
+  # E2E real Chromium + app/main.py + ffmpeg/ffprobe (duas execuções ~2 min)
+  cd test/browser
+  npm install puppeteer-core@23      # uma vez; node_modules é ignorado
+  node state_engine_e2e.js           # SE_E2E_ONLY=gap-backward SE_E2E_MODES=on para recorte
+  ```
+
+  O E2E sobe o servidor real com `LIVEPLAY_STATE_ENGINE=1` e roda os 8 cenários nos dois modos do player
+  (`stateEngine=1` e `0`: play inicial, seek dentro/além da fronteira, gap 4:22, arraste de 40 passos,
+  pausa/retomada com throttle, storm de 12 seeks e destroy pendente), medindo antes/durante/depois com asserção
+  positiva e negativa. O mapeamento completo, paridade, evidências medidas, limites e rollback estão em
+  `docs/state-engine/integration-liveplay.md`; o contrato do player está em `CONTRACT.md` (“Motor de estados no
+  player”).
 
 ### Legendas
 
