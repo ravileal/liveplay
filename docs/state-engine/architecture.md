@@ -95,11 +95,15 @@ contrato JSON v1 vive em `packages/state-engine/contract/`.
   assinante é isolada e reportada (`onError` opcional e retorno de `emit`) sem
   derrubar o motor nem os demais assinantes. `createObserver().size` é o número
   de assinaturas ativas.
-- `dispose` processa o evento `DISPOSE` quando possível e, mesmo que o reducer o
-  rejeite (ex.: `seeking` sem `payload.position`, onde o exit usa `keyFrom`),
-  cancela todos os canais, limpa a fila, limpa observadores/assinaturas e ignora
-  promises/eventos tardios. É idempotente; `dispatch` após dispose é ignorado e
-  `subscribe` após dispose falha explicitamente. O runtime atual não agenda
+- `dispose` cancela primeiro os canais pré-existentes (`cancelAll`) e só então
+  despacha o evento `DISPOSE` quando não está em drain; os efeitos gerados pelo
+  `DISPOSE` (ex.: `stop-session`) executam com um signal novo, não rastreado e
+  não abortado, para que o request de cleanup possa completar. Mesmo que o
+  reducer rejeite `DISPOSE` (ex.: `seeking` sem `payload.position`, onde o exit
+  usa `keyFrom`), o teardown limpa a fila, limpa observadores/assinaturas e
+  ignora promises/eventos tardios. É idempotente; `dispatch` reentrante durante
+  o dispose é rejeitado (guard `disposing`), `dispatch` após dispose é ignorado
+  e `subscribe` após dispose falha explicitamente. O runtime atual não agenda
   timers próprios (o `clock` injetado é aceito/validado para efeitos temporizados
   futuros), então não deixa timer pendente.
 - Chamadas reentrantes do observer respeitam a fila; `dispose` chamado durante o

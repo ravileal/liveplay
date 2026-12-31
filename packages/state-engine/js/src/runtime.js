@@ -87,6 +87,28 @@ export function createRuntime(options = {}) {
       });
   }
 
+  function sendToTransport(effect, signal) {
+    let pending;
+    try {
+      pending = transport.send(effect, {
+        signal,
+        epochId: effect.epochId,
+        key: effect.key,
+        channel: effect.channel,
+      });
+    } catch {
+      return undefined;
+    }
+    return Promise.resolve(pending).then(
+      (responseEvent) => {
+        if (disposed || disposing) return undefined;
+        scheduleResponse(responseEvent);
+        return undefined;
+      },
+      () => undefined,
+    );
+  }
+
   function executeEffects(effects) {
     for (const effect of effects) {
       if (disposed) return;
@@ -94,27 +116,15 @@ export function createRuntime(options = {}) {
         cancellation.cancel(effect.channel);
         continue;
       }
+      if (disposing) {
+        // Teardown effects (DISPOSE) use a fresh untracked signal so cleanup
+        // requests such as stop-session can complete after dispose returns.
+        sendToTransport(effect, new AbortController().signal);
+        continue;
+      }
       cancellation.start(effect.channel, ({ signal }) => {
-        if (disposed) return undefined;
-        let pending;
-        try {
-          pending = transport.send(effect, {
-            signal,
-            epochId: effect.epochId,
-            key: effect.key,
-            channel: effect.channel,
-          });
-        } catch {
-          return undefined;
-        }
-        return Promise.resolve(pending).then(
-          (responseEvent) => {
-            if (disposed) return undefined;
-            scheduleResponse(responseEvent);
-            return undefined;
-          },
-          () => undefined,
-        );
+        if (disposed || disposing) return undefined;
+        return sendToTransport(effect, signal);
       });
     }
   }
@@ -150,7 +160,7 @@ export function createRuntime(options = {}) {
   }
 
   function dispatch(event) {
-    if (disposed) return getState();
+    if (disposed || disposing) return getState();
     queue.push(event);
     drain();
     return getState();
@@ -169,15 +179,16 @@ export function createRuntime(options = {}) {
 
   function dispose() {
     if (disposed || disposing) return;
+    disposing = true;
+    // Cancel pre-existing channels before the DISPOSE transition is applied;
+    // its cleanup effects run on fresh untracked signals below.
+    cancellation.cancelAll();
     if (!draining) {
-      disposing = true;
-      try {
-        dispatch({ type: "DISPOSE" });
-      } finally {
-        disposing = false;
-      }
+      queue.push({ type: "DISPOSE" });
+      drain();
     }
     disposed = true;
+    disposing = false;
     cancellation.cancelAll();
     queue = [];
     try {

@@ -75,9 +75,12 @@ read-only → commit.
   evento, é rejeitada por epoch e não muda estado nem notifica observer.
 - Observer recebe `{ state, previousState, event, effects }`; assinante que
   lança exceção não derruba a fila nem os demais; unsubscribe para notificações.
-- `dispose` cancela todos os canais, limpa timers/observers/assinaturas e
-  ignora promise pendente; mesmo quando o reducer rejeita `DISPOSE` (ex.:
-  `seeking` sem `payload.position`), o teardown de canais/observers acontece
+- `dispose` cancela primeiro os canais pré-existentes; os efeitos gerados pelo
+  `DISPOSE` (ex.: `stop-session`) rodam em signal novo não rastreado que
+  permanece não abortado e completa o request, enquanto dispatch reentrante
+  durante o dispose é rejeitado. Limpa timers/observers/assinaturas e ignora
+  promises pendentes; mesmo quando o reducer rejeita `DISPOSE` (ex.: `seeking`
+  sem `payload.position`), o teardown de canais/observers acontece
   independentemente e respostas tardias não mudam estado nem notificam.
 - `activeChannels()` do runtime/registry zera após conclusão, cancelamento e
   dispose; efeito `op: "cancel"` não é enviado ao transporte.

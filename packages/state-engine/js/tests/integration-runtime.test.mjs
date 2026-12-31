@@ -586,7 +586,7 @@ test("dispose from seeking cleans up even when the reducer rejects DISPOSE for m
   assert.deepEqual(runtime.activeChannels(), []);
 });
 
-test("dispose dispatches DISPOSE when accepted and still tears down after the transition", async () => {
+test("dispose aborts old channels first, lets DISPOSE stop-session complete and rejects reentrant dispatch", async () => {
   const transport = new FakeTransport();
   const clock = new FakeClock();
   const observer = createObserver();
@@ -599,21 +599,55 @@ test("dispose dispatches DISPOSE when accepted and still tears down after the tr
     observer,
   });
   const seen = [];
-  runtime.subscribe((entry) => seen.push(entry));
+  let reentrantState = null;
+  runtime.subscribe((entry) => {
+    seen.push(entry);
+    if (entry.event.type === "DISPOSE") {
+      reentrantState = runtime.dispatch({ type: "LOAD" });
+    }
+  });
+  let atStopSend = null;
+  const originalSend = transport.send.bind(transport);
+  transport.send = (effect, context) => {
+    if (effect.op === "stop-session") {
+      atStopSend = {
+        oldManifestAborted: transport.calls[0].context.signal.aborted,
+        oldPlaybackAborted: transport.calls[1].context.signal.aborted,
+        stopSignal: context.signal,
+      };
+    }
+    return originalSend(effect, context);
+  };
 
   runtime.dispatch({ type: "LOAD" });
   assert.equal(transport.calls.length, 2);
   assert.deepEqual(runtime.getState(), { value: "loading.manifest", context: {}, epochId: 1 });
+  const oldManifestSignal = transport.calls[0].context.signal;
+  const oldPlaybackSignal = transport.calls[1].context.signal;
+  assert.equal(oldManifestSignal.aborted, false);
+  assert.equal(oldPlaybackSignal.aborted, false);
 
   runtime.dispose();
 
-  // DISPOSE de loading.manifest transita para idle e emite stop-session (enviado antes do teardown).
+  // Canais pré-existentes foram abortados ANTES de o efeito stop-session ser enviado.
+  assert.ok(atStopSend);
+  assert.equal(atStopSend.oldManifestAborted, true);
+  assert.equal(atStopSend.oldPlaybackAborted, true);
+  assert.equal(oldManifestSignal.aborted, true);
+  assert.equal(oldPlaybackSignal.aborted, true);
+
+  // DISPOSE de loading.manifest transita para idle e emite stop-session com signal novo não abortado.
   assert.deepEqual(runtime.getState(), { value: "idle", context: {}, epochId: 1 });
   const sessionCall = transport.calls.find((call) => call.effect.op === "stop-session");
   assert.ok(sessionCall);
   assert.equal(sessionCall.effect.channel, "session");
   assert.equal(sessionCall.effect.key, "session");
-  assert.equal(sessionCall.context.signal.aborted, true);
+  assert.equal(sessionCall.context.signal, atStopSend.stopSignal);
+  assert.equal(sessionCall.context.signal.aborted, false);
+
+  // Dispatch reentrante durante dispose foi rejeitado (nenhum LOAD extra).
+  assert.deepEqual(reentrantState, { value: "idle", context: {}, epochId: 1 });
+  assert.equal(transport.calls.length, 3);
   assert.deepEqual(runtime.activeChannels(), []);
   assert.equal(observer.size, 0);
   assert.equal(clock.pending(), 0);
@@ -622,11 +656,18 @@ test("dispose dispatches DISPOSE when accepted and still tears down after the tr
   assert.equal(seen[1].event.type, "DISPOSE");
   assert.equal(seen[1].state.value, "idle");
 
-  // Resposta tardia do manifesto não reabre estado.
+  // O request de cleanup completa normalmente sem ser abortado.
+  assert.equal(transport.respond(sessionCall.index, { type: "STOPPED", epochId: 1 }), true);
+  await transport.calls[sessionCall.index].deferred.promise;
+  assert.equal(transport.calls[sessionCall.index].deferred.settled, true);
+  assert.equal(sessionCall.context.signal.aborted, false);
+
+  // Resposta tardia do manifesto não reabre estado nem reativa observer.
   assert.equal(transport.respond(0, { type: "MANIFEST_READY", epochId: 1 }), true);
   await flushMicrotasks();
   assert.deepEqual(runtime.getState(), { value: "idle", context: {}, epochId: 1 });
   assert.equal(seen.length, 2);
+  assert.equal(sessionCall.context.signal.aborted, false);
 });
 
 test("clientPlayer seek aborts the old seek signal and discards its late SEGMENT_READY", async () => {
